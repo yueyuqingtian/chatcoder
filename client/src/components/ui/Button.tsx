@@ -70,9 +70,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     .filter(Boolean)
     .join(" ");
   return (
-    <button ref={ref} className={cls} disabled={disabled || loading} {...props}>
-      {loading ? <span className="btn-spinner" aria-hidden /> : icon}
-      {!iconOnly && children}
+    <button ref={ref} className={cls} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
+      {/* plan-20261212-1：保留文字或图标的几何尺寸，加载时相邻操作不会移位。 */}
+      {loading && icon ? (
+        <span className="btn-busy-slot" aria-hidden>{icon}<span className="btn-spinner" /></span>
+      ) : icon}
+      {loading && !icon && <span className="btn-spinner" aria-hidden />}
+      {!iconOnly && (loading && !icon ? <span className="btn-busy-label">{children}</span> : children)}
     </button>
   );
 });

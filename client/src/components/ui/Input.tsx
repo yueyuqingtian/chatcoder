@@ -12,7 +12,9 @@
  * plan-41-199：补 forwardRef —— 侧栏重命名依赖 DOM 引用做「被动失焦保活 / 恢复焦点全选」，
  * React 18 下普通函数组件接不了 ref；ref 透传到内层原生 input，既有调用行为不变。
  */
-import { forwardRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { forwardRef, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { Button } from "./Button";
+import { Tooltip } from "./Tooltip";
 import { IconX } from "../icons";
 
 export type ControlSize = "sm" | "md" | "lg";
@@ -44,14 +46,14 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({
   disabled,
   ...props
 }, ref) {
-  const [hoverClear, setHoverClear] = useState(false);
+  const decorated = Boolean(prefix || suffix || clearable);
   const hasValue = value !== undefined && value !== null && String(value).length > 0;
-  const showClear = clearable && hasValue && !disabled && typeof props.onChange === "function";
+  const showClear = clearable && hasValue && !disabled && !props.readOnly && typeof props.onChange === "function";
 
   const input = (
     <input
       ref={ref}
-      className={`ui-input ${className}`.trim()}
+      className={`ui-input${!decorated && size !== "md" ? ` size-${size}` : ""} ${className}`.trim()}
       value={value}
       disabled={disabled}
       aria-invalid={invalid || undefined}
@@ -60,7 +62,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({
   );
 
   // 无装饰时直接渲染裸 input —— 调用方通常已有自己的 flex 布局
-  if (!prefix && !suffix && !clearable) return input;
+  if (!decorated) return input;
 
   const wrapCls = [
     "ui-input-wrap",
@@ -73,23 +75,25 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({
     .join(" ");
 
   return (
-    <div className={wrapCls} onMouseEnter={() => setHoverClear(true)} onMouseLeave={() => setHoverClear(false)}>
+    <div className={wrapCls}>
       {prefix && <span className="ui-input-affix">{prefix}</span>}
       {input}
-      {showClear && hoverClear && (
-        <button
-          type="button"
-          className="ui-input-affix"
-          title="清除"
-          aria-label="清除"
-          onClick={() => {
-            // 复用调用方的 onChange，保证受控语义一致
-            const ev = { target: { value: "" } } as unknown as React.ChangeEvent<HTMLInputElement>;
-            props.onChange?.(ev);
-          }}
-        >
-          <IconX size={12} />
-        </button>
+      {clearable && (
+        <Tooltip content="清除" disabled={!showClear}>
+          <Button
+            type="button" iconOnly size="xs" variant="ghost"
+            disabled={!showClear} aria-label="清除" icon={<IconX size={12} />}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              // plan-20261212-1：触发真实输入事件，清空时保留焦点以及表单校验、即时保存逻辑。
+              const field = event.currentTarget.parentElement?.querySelector("input");
+              if (!field) return;
+              field.focus({ preventScroll: true });
+              Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "");
+              field.dispatchEvent(new Event("input", { bubbles: true }));
+            }}
+          />
+        </Tooltip>
       )}
       {suffix && <span className="ui-input-affix">{suffix}</span>}
     </div>

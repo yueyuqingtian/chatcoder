@@ -10,7 +10,7 @@
  * plan-20261107-message-meta-implementation：用户时间与操作统一 hover / 键盘聚焦显示，
  * AI 由宿主确认整轮结束后常显；预留行高以免显隐推挤消息。
  */
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { useChatStore } from "../../store/chat";
 import { IconCheck } from "../icons";
 import { IxCopy, IxRollback, IxThumbUp, IxThumbDown, IxRegenerate } from "../iconkit/StackIcons";
@@ -35,6 +35,12 @@ export const MessageActions = memo(function MessageActions({ entry, onRollback, 
   const [feedback, setFeedback] = useState<"up" | "down" | null>(null);
   const sendTurn = useChatStore((s) => s.sendTurn);
 
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
   const copy = async () => {
     // 复制按归属拆分——用户消息按钮只复制用户内容，AI 按钮只复制 AI 回复
     // plan-20261107-message-meta-implementation：中途追加消息按 ID 复制，避免复制到同轮首条输入。
@@ -51,7 +57,6 @@ export const MessageActions = memo(function MessageActions({ entry, onRollback, 
     try {
       await navigator.clipboard.writeText(content);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
     } catch { /* ignore */ }
   };
 
@@ -77,14 +82,14 @@ export const MessageActions = memo(function MessageActions({ entry, onRollback, 
   return (
     <div className={cls} data-owner={ownerId}>
       {scope === "user" && time}
-      <div className="msg-action-buttons">
-        <Tooltip title="复制" side="top">
+      <div className="msg-action-buttons" role="group" aria-label={scope === "user" ? "提问操作" : "回复操作"}>
+        <Tooltip content={copied ? "已复制" : "复制"} side="top">
           <Button size="xs" iconOnly className={`msg-action${copied ? " active" : ""}`} aria-label="复制" onClick={copy}
-            icon={copied ? <IconCheck size={13} /> : <IxCopy size={14} />} />
+            icon={copied ? <IconCheck size={15} /> : <IxCopy size={15} />} />
         </Tooltip>
         {!copyOnly && scope === "user" && (onRollback || inherited) && (
           <Tooltip title="撤销该轮及之后的对话与改动" side="top">
-            <Button size="xs" iconOnly className="msg-action danger" aria-label="撤销该轮及之后的对话与改动" disabled={inherited} onClick={inherited ? undefined : onRollback} icon={<IxRollback size={14} />} />
+            <Button size="xs" iconOnly className="msg-action danger" aria-label="撤销该轮及之后的对话与改动" disabled={inherited} onClick={inherited ? undefined : onRollback} icon={<IxRollback size={15} />} />
           </Tooltip>
         )}
         {!copyOnly && scope === "ai" && (
@@ -95,7 +100,7 @@ export const MessageActions = memo(function MessageActions({ entry, onRollback, 
                 aria-label="赞"
                 aria-pressed={feedback === "up"}
                 onClick={() => setFeedback(feedback === "up" ? null : "up")}
-                icon={<IxThumbUp size={14} />} />
+                icon={<IxThumbUp size={15} />} />
             </Tooltip>
             <Tooltip title="踩" side="top">
               <Button size="xs" iconOnly
@@ -103,10 +108,10 @@ export const MessageActions = memo(function MessageActions({ entry, onRollback, 
                 aria-label="踩"
                 aria-pressed={feedback === "down"}
                 onClick={() => setFeedback(feedback === "down" ? null : "down")}
-                icon={<IxThumbDown size={14} />} />
+                icon={<IxThumbDown size={15} />} />
             </Tooltip>
             <Tooltip title="重新生成此回复" side="top">
-              <Button size="xs" iconOnly className="msg-action" aria-label="重新生成此回复" onClick={handleRetry} icon={<IxRegenerate size={14} />} />
+              <Button size="xs" iconOnly className="msg-action" aria-label="重新生成此回复" onClick={handleRetry} icon={<IxRegenerate size={15} />} />
             </Tooltip>
           </>
         )}

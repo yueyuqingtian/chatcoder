@@ -6,8 +6,9 @@
  * 底部用户条（设置 + 更新徽标）
  */
 import { notify } from "../store/toast";
+import { SidebarList } from "./ui/SidebarList";
 import { IxNewChat, IxSearch, IxAutomation, IxExtensions, IxSettings, IxWorkflow } from "./iconkit/StackIcons";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ProjectOut, SessionOut } from "../api/client";
 import { api } from "../api/client";
@@ -16,11 +17,12 @@ import { sessionWorkflowRunning, useWorkflowStore } from "../store/workflow";
 import { useDraftsStore } from "../store/drafts";
 import { useUpdaterStore } from "../store/updater";
 import { useI18n } from "../store/i18n";
+import { TIME_BUCKETS, type TimeBucket, timeBucketOf } from "../utils/workspaceNavigation";
 import { formatRelativeTime, parseUtc } from "../utils/time";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { MergeDialog } from "./worktree/MergeDialog";
 import { WorktreeCreateDialog } from "./worktree/WorktreeCreateDialog";
-import { Button, Collapse, Empty, Input, Segmented, Tooltip } from "./ui";
+import { Badge, Button, Collapse, Empty, Input, Segmented, Tooltip } from "./ui";
 import { ProjectIcon } from "./project/ProjectIcon";
 import { WaitingIcon } from "./iconkit/WaitingIcon";
 import { usePendingInteractions } from "../store/pendingInteractions";
@@ -31,6 +33,7 @@ import {
   IconFolder, IconLayers, IconSortDesc, IconPencil,
   IconMoreHorizontal, IconPin, IconPlus, IconRefresh,
   IconFolderPlus, IconArrowDown, IconCopy, IconArchive, IconGitBranch, IconTrash, IconSpinner,
+  IconCompress, IconExpandDiagonal, IconRotateCcw,
 } from "./icons";
 
 export type NavKey = "chat" | "scheduled" | "skills" | "mcp" | "settings";
@@ -59,20 +62,6 @@ const WORKFLOW_STATE_LABEL: Record<string, string> = {
 
 const SESSION_PAGE_STEP = 5;
 const SESSION_EXPAND_ALL_THRESHOLD = 10;
-
-/** plan-20261025-shell（需求 2）：「分组」视图按最近活动时间分组（此前只是一条不分组的「任务」长列表，
- *  与「项目」视图的差别只在有没有项目行）。分组顺序固定，空组不渲染。 */
-const TIME_BUCKETS = ["today", "yesterday", "week", "month", "older"] as const;
-type TimeBucket = typeof TIME_BUCKETS[number];
-const DAY_MS = 86_400_000;
-
-function timeBucketOf(ms: number, todayStart: number): TimeBucket {
-  if (ms >= todayStart) return "today";
-  if (ms >= todayStart - DAY_MS) return "yesterday";
-  if (ms >= todayStart - 6 * DAY_MS) return "week";
-  if (ms >= todayStart - 29 * DAY_MS) return "month";
-  return "older";
-}
 
 /** 更新入口：主进程发现新版本时在设置按钮右侧出现（plan-405-1900）。
  * 三态共用同一个固定宽度胶囊槽位——可更新（点击下载）/ 下载中（胶囊底色即进度）/ 已就绪（点击重启），
@@ -210,6 +199,11 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
     if (currentRunning && currentSessionId != null) ids.add(currentSessionId);
     return ids;
   }, [wfBusyIds, currentRunning, currentSessionId]);
+  /** plan-20261213-sidebar-ux：常规侧栏「仅看运行中」的计数口径与行状态一致。 */
+  const runningCount = useMemo(
+    () => sessions.reduce((n, s) => (s.status !== "archived" && sessionBusy(s, busyIds) ? n + 1 : n), 0),
+    [sessions, busyIds],
+  );
   // plan-31-151 S3：侧栏头部拖拽/双击改由系统 -webkit-app-region:drag 处理（见 global.css），
   //   自研 useWindowDrag 已随 frame:false 伪最大化架构一并移除。
 
@@ -222,6 +216,13 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
   });
   const [collapsedProjects, setCollapsedProjects] = useState<Record<number, boolean>>(loadCollapsedProjects);
   const [projectLimits, setProjectLimits] = useState<Record<number, number>>({});
+  /** plan-20261213-sidebar-ux：与协作侧栏对齐的运行中筛选、折叠组与已归档视图状态。 */
+  const [onlyRunning, setOnlyRunning] = useState(false);
+  const [filteredClosed, setFilteredClosed] = useState<Set<number>>(() => new Set());
+  const [archived, setArchived] = useState(false);
+  const [archivedSessions, setArchivedSessions] = useState<SessionOut[]>([]);
+  const [archivedProjects, setArchivedProjects] = useState<ProjectOut[]>([]);
+  const [restoringId, setRestoringId] = useState<number | null>(null);
   /** 分组视图里各时间分组「显示更多」的条数上限（与项目下会话同一分批口径） */
   const [bucketLimits, setBucketLimits] = useState<Record<string, number>>({});
   const [renaming, setRenaming] = useState<{ id: number; value: string } | null>(null);
@@ -241,12 +242,28 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
     });
   };
   const [menuFor, setMenuFor] = useState<number | null>(null);
+  /** plan-20261213-sidebar-ux：常规侧栏「已归档」视图的数据源。
+   *  store.sessions 只含活跃会话，这里单独读取含归档的列表，供底部入口计数与归档列表使用。 */
+  const loadArchived = useCallback(async () => {
+    try {
+      const [ps, ss] = await Promise.all([
+        api.listProjects({ include_archived: true }),
+        api.listSessions(undefined, true),
+      ]);
+      setArchivedProjects(ps);
+      setArchivedSessions(ss.filter((s) => s.status === "archived"));
+    } catch { /* 归档列表读取失败不阻塞主侧栏，保留上一次结果 */ }
+  }, []);
+  useEffect(() => {
+    void loadArchived();
+  }, [loadArchived, sessions.length, archived]);
   /** plan-156-622：会话菜单的浮层坐标。
    *  旧实现用行内的 position:absolute 菜单，子会话行会被 .sb-subsessions-inner 的
    *  overflow:hidden 整体裁掉（点击后 DOM 里确实有菜单，但屏幕上看不见），
    *  用户反馈就是「三个点点击无反应」。改为 portal 到 body + fixed 定位，不受任何祖先裁切。 */
   const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
   const sessionMenuRef = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLElement | null>(null);
   /** plan-156-622：当前悬停的会话行。行内图钉默认 pointer-events:none（防隐形热区误触），
    *  只靠 CSS :hover 放开在快速移入后立即点击时会点空；用 React 状态提前放开，点击能稳定命中。 */
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
@@ -274,7 +291,9 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
     const el = viewbarRef.current;
     if (!el) return;
     const apply = (width: number) => {
-      const next = width < 236 ? "tight" : "";
+      // plan-20261213-sidebar-ux：新增「仅看运行中」「全部收起」按钮后，中等宽度也需要收起分段图标与排序文字，
+      // 否则默认 260px 侧栏的视图条会折成两行；阈值按内容宽度（不含左右内边距）计算。
+      const next = width < 300 ? "tight" : "";
       if (el.dataset.fit !== next) el.dataset.fit = next;
     };
     const cs = getComputedStyle(el);
@@ -317,14 +336,40 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
       if (el?.closest(".sb-context-menu, .sb-session-actions, .sb-project-actions, .sb-icon-btn")) return;
       closeAll();
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeAll(); };
+    // plan-20261213-pages：两个已有 portal 共享菜单键盘行为，跳过运行中不可用的操作。
+    const menu = projectMenuRef.current ?? sessionMenuRef.current;
+    const options = () => Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(.disabled)') ?? []);
+    options()[0]?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented) return;
+      if (e.key === "Escape" || e.key === "Tab") {
+        if (e.key === "Escape") e.preventDefault();
+        closeAll();
+        menuButton.current?.focus({ preventScroll: true });
+        return;
+      }
+      if (!menu?.contains(e.target as Node)) return;
+      const items = options();
+      const index = items.indexOf(e.target as HTMLElement);
+      if (index < 0) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (!e.repeat) items[index].click();
+        return;
+      }
+      if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+      e.preventDefault();
+      const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+        : (index + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      items[next].focus();
+    };
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey);
     };
-  }, [anyMenuOpen]);
+  }, [anyMenuOpen, menuFor, projectMenuFor]);
 
   // ── S1：重命名编辑期间，仅“用户主动点击别处”才允许 blur 提交 ──
   useEffect(() => {
@@ -477,13 +522,13 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
       }
       return null;
     };
-    const live = sessions.filter((s) => s.status !== "archived");
+    const live = sessions.filter((s) => s.status !== "archived" && (!onlyRunning || sessionBusy(s, busyIds)));
     /* plan-156-623：子会话与主会话同一套置顶语义——置顶后同样移到「置顶」分区。
        此前只把 sessions 里的主会话放进分区，子会话置顶后原地不动，
        用户点了置顶除了图钉变个色看不到别的变化，自然判定为「没反应」。 */
     const liveChildren = Object.values(subsessionsByParent)
       .flat()
-      .filter((c) => c.status !== "archived");
+      .filter((c) => c.status !== "archived" && (!onlyRunning || sessionBusy(c, busyIds)));
     const pinned = [...live, ...liveChildren].filter((s) => s.pinned).sort((a, b) => {
       const r = byRunning(a, b);
       if (r !== null) return r;
@@ -502,7 +547,7 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
     });
     return { pinnedSessions: pinned, filteredSessions: rest };
     // 依赖用 busyIds（含当前会话的运行态）——此前写成 wfBusyIds，当前会话开始运行时列表不会重排
-  }, [sessions, subsessionsByParent, sort, busyIds]);
+  }, [sessions, subsessionsByParent, sort, busyIds, onlyRunning]);
 
   /** plan-20261025-shell（需求 2）：分组视图的时间分组（沿用上面的排序：组内运行中在前、其余按最近活动）。
    *  运行中的会话一律归入「今天」——它此刻就在动，不该因为上次落库较早被分到更早的组里。 */
@@ -546,6 +591,8 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
    *  菜单挂载后由 useLayoutEffect 量实际尺寸并夹回视口内。 */
   const openSessionMenu = (e: React.MouseEvent<HTMLElement>, id: number) => {
     if (menuFor === id) { closeSessionMenu(); return; }
+    menuButton.current = e.currentTarget;
+    setProjectMenuFor(null);
     const row = (e.currentTarget as HTMLElement).closest(".sb-session") as HTMLElement | null;
     if (!row) return;
     const r = row.getBoundingClientRect();
@@ -553,13 +600,23 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
     setMenuFor(id);
   };
 
-  const isProjectOpen = (p: ProjectOut) => {
-    if (collapsedProjects[p.id] === true) return false;
-    if (collapsedProjects[p.id] === false) return true;
-    return p.id === currentProjectId;
+  const isProjectOpen = (id: number) => {
+    // plan-20261213-sidebar-ux：仅看运行中时沿用协作侧栏的独立折叠集合，项目默认展开。
+    if (onlyRunning) return !filteredClosed.has(id);
+    if (collapsedProjects[id] === true) return false;
+    if (collapsedProjects[id] === false) return true;
+    return id === currentProjectId;
   };
 
   const toggleProject = (id: number) => {
+    if (onlyRunning) {
+      setFilteredClosed((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id); else next.add(id);
+        return next;
+      });
+      return;
+    }
     setCollapsedProjects((prev) => {
       const next = { ...prev };
       const currentlyOpen = prev[id] === false || (prev[id] === undefined && id === currentProjectId);
@@ -581,6 +638,60 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
       return next;
     });
   };
+
+  /** plan-20261213-sidebar-ux：与协作侧栏一致的一键展开 / 收起全部项目。 */
+  const allClosed = !projects.some((p) => !p.archived && isProjectOpen(p.id));
+  const toggleAllFold = () => {
+    if (onlyRunning) return;
+    const allIds = projects.filter((p) => !p.archived).map((p) => p.id);
+    const collapseAll = !allClosed;
+    setCollapsedProjects((prev) => {
+      const next = { ...prev };
+      for (const id of allIds) next[id] = collapseAll;
+      saveCollapsedProjects(next);
+      return next;
+    });
+    setProjectLimits({});
+  };
+
+  /** plan-20261213-sidebar-ux：恢复已归档会话并返回列表（与协作侧栏的恢复行为一致）。 */
+  const restoreArchivedSession = async (s: SessionOut) => {
+    if (restoringId != null) return;
+    setRestoringId(s.id);
+    try {
+      await api.updateSession(s.id, { status: "active" });
+      await loadBootstrap();
+      setArchived(false);
+    } catch (e) {
+      useChatStore.setState({ error: "恢复失败：" + String(e) });
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  /** 已归档视图按项目分组（含已归档项目，便于解析名称与图标），组内按最近活动倒序。 */
+  const archivedGroups = useMemo(() => {
+    if (!archived) return [];
+    const lookup = new Map<number, ProjectOut>();
+    for (const p of projects) lookup.set(p.id, p);
+    for (const p of archivedProjects) lookup.set(p.id, p);
+    const sorted = archivedSessions.slice().sort((a, b) =>
+      (parseUtc(b.last_activity_at) - parseUtc(a.last_activity_at)) || (b.id - a.id));
+    const map = new Map<string, {
+      key: string; name: string; icon: ProjectOut["icon"]; color: ProjectOut["color"]; items: SessionOut[];
+    }>();
+    for (const s of sorted) {
+      const p = s.project_id != null ? lookup.get(s.project_id) : undefined;
+      const key = p ? String(p.id) : "none";
+      const group = map.get(key) ?? {
+        key, name: p ? (p.name || shortPath(p.path)) : "未归属项目",
+        icon: p?.icon ?? null, color: p?.color ?? null, items: [],
+      };
+      group.items.push(s);
+      map.set(key, group);
+    }
+    return [...map.values()];
+  }, [archived, archivedSessions, archivedProjects, projects]);
 
   /** plan-20261009-ui U1：不再直接弹系统选目录——先打开项目弹窗（名称 / 文件夹 / 图标 / 颜色 / 索引） */
   const handleNewProject = () => openProjectDialog({ mode: "create" });
@@ -633,7 +744,9 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
     // plan-156-623：已置顶的子会话移到「置顶」分区，父组里不再重复显示。
     // plan-522-2209：children 的计算必须在等待态判定之前——父行的等待态要聚合子会话。
     const children = !child && s.side_parent_id == null
-      ? [...(subsessionsByParent[s.id] || [])].filter((c) => !c.pinned).sort((a, b) => a.id - b.id)
+      ? [...(subsessionsByParent[s.id] || [])]
+        .filter((c) => !c.pinned && (!onlyRunning || sessionBusy(c, busyIds)))
+        .sort((a, b) => a.id - b.id)
       : [];
     const busy = sessionBusy(s, busyIds);
     // plan-522-2209：等待态优先级最高，且父行要连带子会话——
@@ -717,17 +830,10 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
             }} />
         ) : (
           <Tooltip content={s.title || `会话 ${s.id}`}>
-          <span className="sb-session-title"
-            onMouseEnter={(e) => {
-              // S1：标题溢出时 hover 跑马灯浏览全文（测量后写 CSS 变量，不改 state 避免重渲染）
-              const el = e.currentTarget;
-              const dx = el.scrollWidth - el.clientWidth;
-              if (dx <= 2) return;
-              el.style.setProperty("--marquee-x", `-${dx}px`);
-              el.style.setProperty("--marquee-dur", `${Math.min(6, Math.max(1, dx / 36)).toFixed(2)}s`);
-              el.classList.add("is-marquee");
+          <span className="sb-session-title" role="button" tabIndex={0} aria-current={isCurrent ? "page" : undefined}
+            onKeyDown={(e) => {
+              if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.currentTarget.click(); }
             }}
-            onMouseLeave={(e) => e.currentTarget.classList.remove("is-marquee")}
           >
             <span className="sb-title-inner">{s.title || t("sidebar.new_task")}</span>
           </span>
@@ -815,13 +921,14 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
             style={menuPos ?? undefined}
             role="menu"
             aria-label={t("sidebar.ctx_more")}
-            onClick={closeSessionMenu}
+            onClick={(e) => { e.stopPropagation(); closeSessionMenu(); }}
           >
-            <div className="context-menu-item" onClick={() => { setRenaming({ id: s.id, value: s.title || "" }); closeSessionMenu(); }}><IconPencil size={13} /> {t("sidebar.ctx_rename")}</div>
-            {!child && <div className={"context-menu-item" + (forkingSessions[s.id] ? " disabled" : "")} aria-disabled={!!forkingSessions[s.id]} onClick={() => { if (forkingSessions[s.id]) return; void forkSession(s.id); onSessionFocus(); }}><IconCopy size={13} /> {forkingSessions[s.id] ? "正在创建分支…" : t("sidebar.ctx_fork")}</div>}
-            <div className="context-menu-item" onClick={() => { togglePin(s); closeSessionMenu(); }}><IconPin size={13} /> {s.pinned ? t("sidebar.ctx_unpin") : t("sidebar.ctx_pin")}</div>
-            {!child && <div className="context-menu-item" onClick={() => { api.createWorktree(s.id); closeSessionMenu(); }}><IconGitBranch size={13} /> {t("sidebar.ctx_worktree")}</div>}
-            <div
+            <div role="menuitem" tabIndex={-1} className="context-menu-item" onClick={() => { setRenaming({ id: s.id, value: s.title || "" }); closeSessionMenu(); }}><IconPencil size={13} /> {t("sidebar.ctx_rename")}</div>
+            {!child && <div role="menuitem" tabIndex={-1} className={"context-menu-item" + (forkingSessions[s.id] ? " disabled" : "")} aria-disabled={!!forkingSessions[s.id]} onClick={() => { if (forkingSessions[s.id]) return; void forkSession(s.id); onSessionFocus(); }}><IconCopy size={13} /> {forkingSessions[s.id] ? "正在创建分支…" : t("sidebar.ctx_fork")}</div>}
+            <div role="menuitem" tabIndex={-1} className="context-menu-item" onClick={() => { togglePin(s); closeSessionMenu(); }}><IconPin size={13} /> {s.pinned ? t("sidebar.ctx_unpin") : t("sidebar.ctx_pin")}</div>
+            {!child && <div role="menuitem" tabIndex={-1} className="context-menu-item" onClick={() => { api.createWorktree(s.id); closeSessionMenu(); }}><IconGitBranch size={13} /> {t("sidebar.ctx_worktree")}</div>}
+            <div role="menuitem" tabIndex={-1}
+              aria-disabled={sessionBusy(s, busyIds)}
               className={"context-menu-item" + (sessionBusy(s, busyIds) ? " disabled" : "")}
               onClick={() => {
                 if (sessionBusy(s, busyIds)) return;
@@ -830,7 +937,7 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
               }}
             ><IconArchive size={13} /> {t("sidebar.ctx_archive")}</div>
             <div className="context-menu-divider" />
-            <div className="context-menu-item danger" onClick={() => { setConfirmDelete(s); closeSessionMenu(); }}><IconTrash size={13} /> {t("sidebar.ctx_delete")}</div>
+            <div role="menuitem" tabIndex={-1} className="context-menu-item danger" onClick={() => { setConfirmDelete(s); closeSessionMenu(); }}><IconTrash size={13} /> {t("sidebar.ctx_delete")}</div>
           </div>,
           document.body,
         )}
@@ -854,6 +961,41 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
 
   /** 列表入口（可直接传给 `.map`：不能把下标误当成 child 参数） */
   const renderSession = (s: SessionOut) => renderSessionRow(s, false);
+
+  /** plan-20261213-sidebar-ux：已归档视图的会话行——点击整行或行尾恢复按钮都会恢复并回到列表。 */
+  const renderArchivedRow = (s: SessionOut, g: { icon: ProjectOut["icon"]; color: ProjectOut["color"] }) => {
+    const busy = restoringId === s.id;
+    const restore = () => { if (!busy) void restoreArchivedSession(s); };
+    return (
+      <div key={s.id} className={"sb-session sb-archived-row" + (busy ? " is-busy" : "")} onClick={restore}>
+        <span className="sb-session-slot">
+          <ProjectIcon icon={g.icon} color={g.color} size={14} />
+        </span>
+        <Tooltip content={s.title || `会话 ${s.id}`}>
+          <span className="sb-session-title" role="button" tabIndex={0}
+            aria-label={t("sidebar.restore_session") + " " + (s.title || "")}
+            onKeyDown={(e) => {
+              if (e.key === " " || e.key === "Enter") { e.preventDefault(); restore(); }
+            }}>
+            <span className="sb-title-inner">{s.title || t("sidebar.new_task")}</span>
+          </span>
+        </Tooltip>
+        <span className="sb-session-trail">
+          <span className="sb-session-time">{formatRelativeTime(s.last_activity_at, language)}</span>
+          <Tooltip content={t("sidebar.restore_session")} side="top">
+            <button
+              type="button"
+              className="sb-session-actions sb-session-archive"
+              aria-label={t("sidebar.restore_session")}
+              onClick={(e) => { e.stopPropagation(); restore(); }}
+            >
+              <IconRotateCcw size={14} />
+            </button>
+          </Tooltip>
+        </span>
+      </div>
+    );
+  };
 
   /** 项目行：普通项目与工作树共用同一套结构与样式（问题3——
    * 工作树此前被塞在父项目子层级、额外缩进且名称变灰，与普通项目割裂）。
@@ -881,9 +1023,12 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
         {/* plan-20261017-sbwt：名称与标签放进同一主区，悬停操作以叠加层浮在右侧并淡出主区尾部，
             不再参与排版——此前操作按钮 display:none→flex 会挤压名称与标签造成跳变 */}
         <span className="sb-project-main">
-          <Tooltip content={isWorktree ? `${p.worktree_branch || ""} · ${p.path}` : p.path}>
-            <span className="sb-project-name">
-              {displayName}
+          <Tooltip content={[displayName, branchTag, p.path].filter(Boolean).join(" · ")}>
+            <span className="sb-project-name" role="button" tabIndex={0} aria-expanded={isProjectOpen(p.id)}
+              onKeyDown={(e) => {
+                if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.currentTarget.click(); }
+              }}>
+              <span className="sb-title-inner">{displayName}</span>
             </span>
           </Tooltip>
           {branchTag && (
@@ -896,29 +1041,33 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
         <span className="sb-project-tools">
           {!isWorktree && (
             <Tooltip content="新建工作树" side="top">
-              <span
+              <button type="button"
                 className="sb-project-actions"
                 aria-label="新建工作树"
                 onClick={(e) => { e.stopPropagation(); handleCreateWorktree(p); }}
               >
                 <IconGitBranch size={12} />
-              </span>
+              </button>
             </Tooltip>
           )}
           <Tooltip content={t("sidebar.new_task_at_project")} side="top">
-            <span
+            <button type="button"
               className="sb-project-actions"
               aria-label={t("sidebar.new_task_at_project")}
               onClick={(e) => { e.stopPropagation(); handleNewTaskAt(p.id); }}
             >
               <IconPlus size={12} />
-            </span>
+            </button>
           </Tooltip>
-          <span
+          <button type="button"
             className="sb-project-actions"
+            aria-label={t("sidebar.ctx_more") + " · " + displayName}
+            aria-haspopup="menu" aria-expanded={menuOpen}
             onClick={(e) => {
               e.stopPropagation();
               if (menuOpen) { setProjectMenuFor(null); return; }
+              menuButton.current = e.currentTarget;
+              closeSessionMenu();
               // 与会话菜单同一口径：贴行右缘、行下方展开，挂载后再按实际尺寸夹回视口
               const row = (e.currentTarget as HTMLElement).closest(".sb-project") as HTMLElement | null;
               if (!row) return;
@@ -928,43 +1077,43 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
             }}
           >
             <IconMoreHorizontal size={13} />
-          </span>
+          </button>
         </span>
         {projectMenuFor === p.id && createPortal(
           <div
             ref={projectMenuRef}
             className="context-menu sb-context-menu sb-floating-menu"
             style={projectMenuPos ?? undefined}
-            role="menu"
+            role="menu" aria-label={displayName}
             // portal 的点击仍沿 React 树冒泡：拦在这里，避免点菜单项时连带触发项目行的展开 / 收起
             onClick={(e) => { e.stopPropagation(); setProjectMenuFor(null); }}
           >
             {!isWorktree && (
-              <div className="context-menu-item" onClick={() => openProjectDialog({ mode: "edit", projectId: p.id })}>
+              <div role="menuitem" tabIndex={-1} className="context-menu-item" onClick={() => openProjectDialog({ mode: "edit", projectId: p.id })}>
                 <IconPencil size={13} /> 编辑项目
               </div>
             )}
-            <div className="context-menu-item" onClick={() => window.chatcoderAPI?.openPath?.(p.path)}><IconFolder size={13} /> {t("sidebar.ctx_open_in_folder")}</div>
+            <div role="menuitem" tabIndex={-1} className="context-menu-item" onClick={() => window.chatcoderAPI?.openPath?.(p.path)}><IconFolder size={13} /> {t("sidebar.ctx_open_in_folder")}</div>
             {isWorktree ? (
               <>
-                <div className="context-menu-item" onClick={() => { setMergeDirection("to_main"); setMergeWorktree(p); }}>
+                <div role="menuitem" tabIndex={-1} className="context-menu-item" onClick={() => { setMergeDirection("to_main"); setMergeWorktree(p); }}>
                   <IconGitBranch size={13} /> 合并到主工作区
                 </div>
-                <div className="context-menu-item" onClick={() => { setMergeDirection("from_main"); setMergeWorktree(p); }}>
+                <div role="menuitem" tabIndex={-1} className="context-menu-item" onClick={() => { setMergeDirection("from_main"); setMergeWorktree(p); }}>
                   <IconGitBranch size={13} /> 从主工作区更新
                 </div>
                 <div className="context-menu-divider" />
-                <div className="context-menu-item danger" onClick={() => setDropWorktree(p)}>
+                <div role="menuitem" tabIndex={-1} className="context-menu-item danger" onClick={() => setDropWorktree(p)}>
                   <IconTrash size={13} /> 删除工作树
                 </div>
               </>
             ) : (
               <>
-                <div className="context-menu-item" onClick={() => { handleCreateWorktree(p); }}>
+                <div role="menuitem" tabIndex={-1} className="context-menu-item" onClick={() => { handleCreateWorktree(p); }}>
                   <IconGitBranch size={13} /> {t("sidebar.ctx_worktree")}
                 </div>
                 <div className="context-menu-divider" />
-                <div className="context-menu-item danger" onClick={() => { api.updateProject(p.id, { archived: true }).then(() => loadBootstrap()); }}><IconArchive size={13} /> {t("sidebar.ctx_archive_project")}</div>
+                <div role="menuitem" tabIndex={-1} className="context-menu-item danger" onClick={() => { api.updateProject(p.id, { archived: true }).then(() => loadBootstrap()); }}><IconArchive size={13} /> {t("sidebar.ctx_archive_project")}</div>
               </>
             )}
           </div>,
@@ -1059,6 +1208,19 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
     );
   };
 
+  /** plan-20261213-sidebar-ux：仅看运行中时只展示含运行会话的项目 / 工作树，并默认展开。 */
+  const runningProjectIds = useMemo(() => {
+    if (!onlyRunning) return null;
+    const ids = new Set<number>();
+    for (const s of filteredSessions) if (s.project_id != null) ids.add(s.project_id);
+    return ids;
+  }, [onlyRunning, filteredSessions]);
+  const displayProjects = runningProjectIds
+    ? visibleProjects.filter((p) =>
+      runningProjectIds.has(p.id) ||
+      (worktreesByParent.get(p.id) ?? []).some((wt) => runningProjectIds.has(wt.id)))
+    : visibleProjects;
+
   return (
     <nav className="sidebar sb sb-v2">
       {/* 头部占位：logo / 折叠 / 前进后退由 App 层的 WindowNavCluster 悬浮在此位置，折叠前后坐标恒定 */}
@@ -1067,14 +1229,15 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
       {/* 主导航 */}
       <div className="sb-nav">
         {navItems.map((item) => (
-          <div key={item.key}
-            className={`sb-nav-item${item.key === active ? " active" : ""}`}
+          <Button key={item.key} type="button" block size="lg" variant="ghost"
+            aria-current={item.key !== "chat" && item.key === active ? "page" : undefined}
+            className={`sb-nav-item${item.key !== "chat" && item.key === active ? " active" : ""}`}
             onClick={() => (item.key === "search" ? openCommandCenter() : onChange(item.key as NavKey))}
-            title={item.label}>
+            aria-label={item.label}>
             <span className="sb-nav-icon">{item.icon}</span>
             <span className="sb-nav-label">{item.label}</span>
             {item.shortcut && <kbd className="sb-kbd">{item.shortcut}</kbd>}
-          </div>
+          </Button>
         ))}
       </div>
 
@@ -1082,71 +1245,141 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
         <>
           {/* 分组|项目切换 + 操作图标 */}
           <div className="sb-viewbar" ref={viewbarRef}>
-            {/* plan-20261009-ui U4：分组 / 项目切换改用统一胶囊分段控件（滑块随选中项平移） */}
-            <Segmented
-              size="sm"
-              value={view}
-              onChange={setView}
-              aria-label={t("sidebar.view_project")}
-              options={[
-                { value: "group", label: t("sidebar.view_group"), icon: <IconLayers size={13} /> },
-                { value: "project", label: t("sidebar.view_project"), icon: <IconFolder size={13} /> },
-              ]}
-            />
-            <div className="sb-view-actions">
-              {/* plan-20261025-shell（需求 2）：排序改为一键切换——按钮上直接写着当前方式（最近 / 名称），
-                  点一下换成另一种；此前是图标 + 二级菜单，看不出当前按什么排、切换要点两次，菜单里的名称图标还画错了 */}
-              <Tooltip content={sort === "recent" ? "当前按最近活动排序，点击改为按名称" : "当前按名称排序，点击改为按最近活动"}>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="sb-sort-toggle"
-                  icon={<IconSortDesc size={14} />}
-                  aria-label={sort === "recent" ? "排序：按最近活动（点击切换为按名称）" : "排序：按名称（点击切换为按最近活动）"}
-                  onClick={() => setSort(sort === "recent" ? "name" : "recent")}
-                >
-                  <span key={sort} className="sb-sort-label">{sort === "recent" ? t("sidebar.sort_recent_short") : t("sidebar.sort_name_short")}</span>
+            {archived ? (
+              /* plan-20261213-sidebar-ux：归档视图顶栏与协作侧栏同款（标题 + 返回列表）。 */
+              <div className="co-row co-between co-grow">
+                <strong>{t("sidebar.archived_count", { count: archivedSessions.length })}</strong>
+                <Button size="xs" variant="subtle" onClick={() => setArchived(false)}>
+                  {t("sidebar.back_to_list")}
                 </Button>
-              </Tooltip>
-              <Tooltip content={t("sidebar.new_project")}><button className="sb-icon-btn" onClick={handleNewProject}><IconFolderPlus size={14} /></button></Tooltip>
-            </div>
+              </div>
+            ) : (
+              <>
+                {/* plan-20261009-ui U4：分组 / 项目切换改用统一胶囊分段控件（滑块随选中项平移） */}
+                <Segmented
+                  size="sm"
+                  value={view}
+                  onChange={setView}
+                  aria-label={t("sidebar.view_project")}
+                  options={[
+                    { value: "group", label: t("sidebar.view_group"), icon: <IconLayers size={13} /> },
+                    { value: "project", label: t("sidebar.view_project"), icon: <IconFolder size={13} /> },
+                  ]}
+                />
+                <div className="sb-view-actions">
+                  {/* plan-20261213-sidebar-ux：对齐协作侧栏的「仅看运行中」筛选入口 */}
+                  {(runningCount > 0 || onlyRunning) && (
+                    <Tooltip content={onlyRunning ? t("sidebar.show_all_sessions") : t("sidebar.only_running_tip", { count: runningCount })}>
+                      <Button
+                        size="xs"
+                        variant={onlyRunning ? "subtle" : "ghost"}
+                        className="sb-run-toggle"
+                        aria-pressed={onlyRunning}
+                        aria-label={t("sidebar.only_running_aria", { count: runningCount })}
+                        onClick={() => setOnlyRunning(!onlyRunning)}
+                      >
+                        <IconSpinner size={12} />
+                        <span>{runningCount}</span>
+                      </Button>
+                    </Tooltip>
+                  )}
+                  {/* plan-20261025-shell（需求 2）：排序改为一键切换——按钮上直接写着当前方式（最近 / 名称），
+                      点一下换成另一种；此前是图标 + 二级菜单，看不出当前按什么排、切换要点两次，菜单里的名称图标还画错了 */}
+                  <Tooltip content={sort === "recent" ? "当前按最近活动排序，点击改为按名称" : "当前按名称排序，点击改为按最近活动"}>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      className="sb-sort-toggle"
+                      icon={<IconSortDesc size={14} />}
+                      aria-label={sort === "recent" ? "排序：按最近活动（点击切换为按名称）" : "排序：按名称（点击切换为按最近活动）"}
+                      onClick={() => setSort(sort === "recent" ? "name" : "recent")}
+                    >
+                      <span key={sort} className="sb-sort-label">{sort === "recent" ? t("sidebar.sort_recent_short") : t("sidebar.sort_name_short")}</span>
+                    </Button>
+                  </Tooltip>
+                  {/* plan-20261213-sidebar-ux：对齐协作侧栏的「全部展开 / 收起项目」 */}
+                  {view === "project" && !onlyRunning && (
+                    <Tooltip content={allClosed ? t("sidebar.expand_all_projects") : t("sidebar.collapse_all_projects")}>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        iconOnly
+                        className="sb-fold-toggle"
+                        icon={allClosed ? <IconExpandDiagonal size={14} /> : <IconCompress size={14} />}
+                        aria-label={allClosed ? t("sidebar.expand_all_projects") : t("sidebar.collapse_all_projects")}
+                        onClick={toggleAllFold}
+                      />
+                    </Tooltip>
+                  )}
+                  <Tooltip content={t("sidebar.new_project")}><button className="sb-icon-btn" aria-label={t("sidebar.new_project")} onClick={handleNewProject}><IconFolderPlus size={14} /></button></Tooltip>
+                </div>
+              </>
+            )}
           </div>
 
           {/* 列表区 */}
-          <div className="sb-list">
+          <SidebarList>
             {/* plan-20261016-ux（问题 9）：置顶分区——在「项目 / 任务」标题之上；置顶会话从项目列表移出。
                 plan-156-623：子会话置顶后同样进这里（`child` 只用于限制菜单项，缩进由 inPinnedSection 关掉）。 */}
-            {pinnedSessions.length > 0 && (
+            {!archived && pinnedSessions.length > 0 && (
               <div className="sb-pinned">
                 <div className="sb-section-label">{t("sidebar.section_pinned")}</div>
                 {pinnedSessions.map((p) => renderSessionRow(p, p.side_parent_id != null, true, true))}
               </div>
             )}
-            {/* plan-20261019-motion-sweep：分组 / 项目切换时内容整体淡入（key=view 让两种视图各自挂载一次）。
+            {archived ? (
+              /* plan-20261213-sidebar-ux：已归档视图——按项目分组展示归档会话，点击恢复并返回列表。 */
+              <div key="archived" className="sb-view-pane">
+                {archivedGroups.length === 0 && (
+                  <Empty size="sm" title={t("sidebar.empty_archived")} />
+                )}
+                {archivedGroups.map((g) => (
+                  <section key={g.key} className="sb-archived-group">
+                    <div className="sb-archived-project">
+                      <ProjectIcon icon={g.icon} color={g.color} size={14} />
+                      <span className="sb-archived-project-name">{g.name}</span>
+                      <span className="sb-archived-project-count">{g.items.length}</span>
+                    </div>
+                    <div className="sb-project-children">
+                      {g.items.map((s) => renderArchivedRow(s, g))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : (
+            /* plan-20261019-motion-sweep：分组 / 项目切换时内容整体淡入（key=view 让两种视图各自挂载一次）。
                 包一层不影响布局：内部仍是自上而下的块流，与此前直接铺在 .sb-list 里一致。
-                plan-20261025-shell：切换排序同样重播一次淡入，列表换序不再是一帧硬跳 */}
-            <div key={`${view}-${sort}`} className="sb-view-pane">
+                plan-20261025-shell：切换排序同样重播一次淡入，列表换序不再是一帧硬跳 */
+            <div key={`${view}-${sort}-${onlyRunning ? "run" : "all"}`} className="sb-view-pane">
             {view === "project" ? (
               <>
-                <div className="sb-section-label">{t("sidebar.section_projects")}</div>
-                {visibleProjects.map((p) => (
-                  <div key={p.id} className="sb-project-group">
-                    {renderProjectRow(p, false)}
-                    {/* plan-20261019-motion-sweep：项目展开 / 收起走 Collapse（lazy：收起过渡结束才卸载会话行，
-                        children 用函数——收起的项目不构造会话行元素）。此前是 `isProjectOpen && …` 条件渲染，
-                        点一下整块瞬间出现 / 消失。 */}
-                    <Collapse open={isProjectOpen(p)} lazy>{() => renderProjectChildren(p)}</Collapse>
-                    {/* 问题3：工作树与父项目**同级**、紧随其后（不再嵌在父项目子层级），
-                        独立折叠不随父项目收起；样式与普通项目完全一致，仅多一个「工作树」标识 */}
-                    {(worktreesByParent.get(p.id) ?? []).map((wt) => (
-                      <div key={`wt-${wt.id}`} className="sb-project-group sb-worktree-entry">
-                        {renderProjectRow(wt, true)}
-                        <Collapse open={isProjectOpen(wt)} lazy>{() => renderProjectChildren(wt, true)}</Collapse>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-                {visibleProjects.length === 0 && (
+                <div className="sb-section-label">{onlyRunning ? t("sidebar.section_running") : t("sidebar.section_projects")}</div>
+                {displayProjects.map((p) => {
+                  const showSelf = !runningProjectIds || runningProjectIds.has(p.id);
+                  const wts = (worktreesByParent.get(p.id) ?? [])
+                    .filter((wt) => !runningProjectIds || runningProjectIds.has(wt.id));
+                  return (
+                    <div key={p.id} className="sb-project-group">
+                      {renderProjectRow(p, false)}
+                      {/* plan-20261019-motion-sweep：项目展开 / 收起走 Collapse（lazy：收起过渡结束才卸载会话行，
+                          children 用函数——收起的项目不构造会话行元素）。此前是 `isProjectOpen && …` 条件渲染，
+                          点一下整块瞬间出现 / 消失。 */}
+                      {showSelf && <Collapse open={isProjectOpen(p.id)} lazy>{() => renderProjectChildren(p)}</Collapse>}
+                      {/* 问题3：工作树与父项目**同级**、紧随其后（不再嵌在父项目子层级），
+                          独立折叠不随父项目收起；样式与普通项目完全一致，仅多一个「工作树」标识 */}
+                      {wts.map((wt) => (
+                        <div key={`wt-${wt.id}`} className="sb-project-group sb-worktree-entry">
+                          {renderProjectRow(wt, true)}
+                          <Collapse open={isProjectOpen(wt.id)} lazy>{() => renderProjectChildren(wt, true)}</Collapse>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+                {onlyRunning && displayProjects.length === 0 && pinnedSessions.length === 0 && (
+                  <Empty size="sm" title={t("sidebar.empty_running")} />
+                )}
+                {!onlyRunning && visibleProjects.length === 0 && (
                   <Empty size="sm" title={t("sidebar.empty_projects")}
                     action={<button className="btn btn-secondary btn-sm" onClick={handleNewProject}><IconPlus size={13} /> {t("sidebar.new_project")}</button>} />
                 )}
@@ -1157,7 +1390,7 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
                     行首是所属项目的图标；按名称排序时时间分组没有意义，退回一条「任务」列表 */}
                 {sort === "name" ? (
                   <>
-                    <div className="sb-section-label">{t("sidebar.section_tasks")}</div>
+                    <div className="sb-section-label">{onlyRunning ? t("sidebar.section_running") : t("sidebar.section_tasks")}</div>
                     {filteredSessions.map((s) => renderSessionRow(s, false, false, true))}
                   </>
                 ) : (
@@ -1169,13 +1402,18 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
                   ))
                 )}
                 {filteredSessions.length === 0 && pinnedSessions.length === 0 && (
-                  <Empty size="sm" title={t("sidebar.empty_sessions")}
-                    action={<button className="btn btn-secondary btn-sm" onClick={() => onChange("chat")}><IconPlus size={13} /> {t("sidebar.create_first_task")}</button>} />
+                  onlyRunning ? (
+                    <Empty size="sm" title={t("sidebar.empty_running")} />
+                  ) : (
+                    <Empty size="sm" title={t("sidebar.empty_sessions")}
+                      action={<button className="btn btn-secondary btn-sm" onClick={() => onChange("chat")}><IconPlus size={13} /> {t("sidebar.create_first_task")}</button>} />
+                  )
                 )}
               </>
             )}
             </div>
-          </div>
+            )}
+          </SidebarList>
         </>
       )}
 
@@ -1194,6 +1432,20 @@ export function Sidebar({ active, onChange, onSessionFocus }: SidebarProps) {
           onWorktreeCreated(parent, res.name, res.branch);
         }}
       />
+
+      {/* plan-20261213-sidebar-ux：底部「已归档」入口，排版对齐协作侧栏的底部两行结构 */}
+      <div className="sb-archived-entry">
+        <button
+          type="button"
+          className={"sb-user-settings sb-archived-toggle" + (archived ? " active" : "")}
+          aria-pressed={archived}
+          onClick={() => setArchived(!archived)}
+        >
+          <IconArchive size={16} />
+          <span>{archived ? t("sidebar.back_to_list") : t("sidebar.archived")}</span>
+          {!archived && archivedSessions.length > 0 && <Badge size="xs">{archivedSessions.length}</Badge>}
+        </button>
+      </div>
 
       {/* 底部设置入口 */}
       <div className="sb-userbar">

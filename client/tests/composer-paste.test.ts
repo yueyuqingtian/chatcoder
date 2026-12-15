@@ -49,4 +49,11 @@ assert.equal(getPastedFiles({
   getData: () => boundary,
 }).length, 1);
 
-console.log("通过：长文本字符/行数阈值、三类换行、UTF-8 原文保真、唯一文件名、大文本及真实附件优先回归");
+// plan-20261213-collab-queue-attachments：clipboard.items 无文件时回退读取 clipboard.files。
+assert.deepEqual(getPastedFiles({
+  items: [] as unknown as DataTransferItemList,
+  files: [image] as unknown as FileList,
+  getData: () => "",
+}), [image]);
+
+console.log("通过：长文本字符/行数阈值、三类换行、UTF-8 原文保真、唯一文件名、大文本、clipboard.files 兜底及真实附件优先回归");

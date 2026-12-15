@@ -1,4 +1,4 @@
-import { Children, isValidElement, type ReactNode } from "react";
+import { Children, createElement, isValidElement, type ReactNode } from "react";
 
 /** plan-20261101-performance：复制从数据树读取，离屏行卸载后仍能复制完整内容。 */
 export function nodeText(node: ReactNode): string {
@@ -6,6 +6,18 @@ export function nodeText(node: ReactNode): string {
   if (Array.isArray(node)) return node.map(nodeText).join("");
   if (isValidElement<{ children?: ReactNode }>(node)) return nodeText(node.props.children);
   return "";
+}
+
+/** plan-20261213-2：围栏内的 code 必须保留高亮节点与预览标记，并跳过行内代码的交互样式。 */
+export function fencedCode(child: ReactNode): ReactNode {
+  if (!isValidElement<{
+    children?: ReactNode;
+    className?: string;
+    node?: { tagName?: string; data?: { meta?: unknown } };
+  }>(child) || child.props.node?.tagName !== "code") return child;
+  const { className, node, children } = child.props;
+  const meta = node.data?.meta;
+  return createElement("code", { className, "data-meta": typeof meta === "string" ? meta : undefined }, children);
 }
 
 export function tableRows(node: ReactNode): string[][] {

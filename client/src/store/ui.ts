@@ -3,11 +3,15 @@
  * 持久化到 localStorage + 主进程 ui-prefs.json 双通道（plan-73-344），启动时自动应用 CSS 变量。
  */
 import { create } from "zustand";
+import {
+  APPEARANCE_DEFAULTS, applyAppearance, normalizeAppearance,
+  type AppearancePrefs, type LegacyFontSizes,
+} from "./appearance";
 import { normalizeQueueMessageMode, type QueueMessageMode } from "../components/composer/queueDelivery";
 
 export type Language = "zh" | "en";
 
-export interface UiPrefs {
+export interface UiPrefs extends AppearancePrefs {
   /** 左侧面板宽度(px) */
   leftPanelWidth: number;
   /** 右侧面板宽度(px) */
@@ -26,18 +30,12 @@ export interface UiPrefs {
   chatFontFamily: string;
   /** 全局界面字体（plan-20261017-ux-overhaul 阶段 C），取值见 UI_FONT_OPTIONS */
   uiFontFamily: string;
-  /** 对话字号(px) */
-  chatFontSize: number;
   /** 对话气泡最大宽度(%) */
   chatBubbleWidth: number;
   /** 消息行高倍率 */
   chatLineHeight: number;
-  /** 主界面基础字号(px) */
-  uiBaseFontSize: number;
   /** 内容区最大宽度(px)，默认 1000、上限 1600，0=不限（铺满） */
   contentMaxWidth: number;
-  /** 左面板文字大小(px) */
-  sidebarFontSize: number;
   /** 左面板图标大小(px) */
   sidebarIconSize: number;
   /** 左面板聚焦颜色 */
@@ -65,6 +63,7 @@ const STORAGE_KEY = "chatcoder.ui-prefs";
 const SAVED_AT_KEY = "chatcoder.ui-prefs.saved-at";
 
 const DEFAULTS: UiPrefs = {
+  ...APPEARANCE_DEFAULTS,
   leftPanelWidth: 260,
   rightPanelWidth: 400,
   glassmorphism: false,
@@ -74,12 +73,9 @@ const DEFAULTS: UiPrefs = {
   shadowStrength: 1,
   chatFontFamily: "system",
   uiFontFamily: "inter",
-  chatFontSize: 14,
   chatBubbleWidth: 70,
   chatLineHeight: 1.62,
-  uiBaseFontSize: 13,
   contentMaxWidth: 860,
-  sidebarFontSize: 14,
   sidebarIconSize: 16,
   sidebarFocusColor: "",
   language: "zh",
@@ -151,7 +147,7 @@ function loadPrefs(): UiPrefs {
   // plan-73-344：偏好有两个落盘通道——localStorage 与主进程 ui-prefs.json，取 savedAt 较新者。
   // 原因：Chromium 的 DOMStorage 是异步提交，app.exit 强退 / 多实例锁竞争下最后一次写入
   // 可能未落盘；备份通道为 fs.writeFileSync 同步写，故备份更新时以其为准并回写本地。
-  let stored: Partial<UiPrefs> | null = null;
+  let stored: (Partial<UiPrefs> & LegacyFontSizes) | null = null;
   let localAt = 0;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -173,7 +169,7 @@ function loadPrefs(): UiPrefs {
       /* 本地回写失败不阻断：本次仍以备份值启动 */
     }
   }
-  if (!stored) return DEFAULTS;
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return DEFAULTS;
   // 内容展示宽度：上一版曾用百分比保存（<=100），现恢复为 px；残留百分比值迁回默认 1000。
   // 0（不限）与合理的像素值保持不变。
   if (typeof stored.contentMaxWidth === "number") {
@@ -182,17 +178,15 @@ function loadPrefs(): UiPrefs {
     }
     if (stored.contentMaxWidth > 1600) stored.contentMaxWidth = 1600;
   }
-  // S1（plan-41-197）：左栏字号/图标默认值上修（12→14 / 14→16）。
-  // 旧默认值（12/14）视作“用户未自定义”，迁移到新默认；手动调过的值保持不变。
-  if (stored.sidebarFontSize === 12) stored.sidebarFontSize = 14;
-  if (stored.sidebarIconSize === 14) stored.sidebarIconSize = 16;
+  // 已保存过新偏好时，不能再把用户选中的 14px 图标误判为老版本的默认值。
+  const legacy = stored.globalFontSize === undefined;
+  if (legacy && stored.sidebarIconSize === 14) stored.sidebarIconSize = 16;
   // plan-20261121-flow-typography：一次性把旧默认值（13px / 2.2 / 1000px）平滑迁移至新阅读基线（14px / 1.62 / 860px）。
   // 用 localStorage 一次性标记避免覆盖用户此后手动调回的偏好。
   const TYPO_MIGRATED_KEY = "chatcoder.ui-prefs.typo-v2";
   let typoMigrated = false;
   try { typoMigrated = localStorage.getItem(TYPO_MIGRATED_KEY) === "1"; } catch { typoMigrated = true; }
   if (!typoMigrated) {
-    if (stored.chatFontSize === 13) stored.chatFontSize = DEFAULTS.chatFontSize;
     if (stored.chatLineHeight === 2.2 || stored.chatLineHeight === 1.7) {
       stored.chatLineHeight = DEFAULTS.chatLineHeight;
     }
@@ -210,7 +204,10 @@ function loadPrefs(): UiPrefs {
   stored.motionLevel = "full";
   stored.panelDragLayout = "realtime";
   stored.panelDragAutoDegrade = false;
-  return { ...DEFAULTS, ...stored };
+  const appearance = normalizeAppearance(stored);
+  // 迁移后不再把旧字号随下一次保存写回桌面备份。
+  const { chatFontSize, sidebarFontSize, uiBaseFontSize, ...prefs } = stored;
+  return { ...DEFAULTS, ...prefs, ...appearance };
 }
 
 function savePrefs(p: UiPrefs) {
@@ -251,7 +248,7 @@ export function applyUiVars(p: UiPrefs, opts?: { glassToggle?: boolean }) {
   const root = document.documentElement;
   // plan-20261020-retry-cred-perf B6：`--sidebar-w` 全仓只有定义、没有任何 CSS 消费者，
   // 不再每次应用偏好都改写 :root（那会触发一次整文档样式失效）。
-  root.style.setProperty("--fs-md", `${p.chatFontSize}px`);
+  applyAppearance(root, p);
   root.style.setProperty("--font-sans", (UI_FONT_OPTIONS[p.uiFontFamily] ?? UI_FONT_OPTIONS.inter).stack);
   // 对话字体无独立入口时跟随全局字体，避免消息区与界面字体不一致
   root.style.setProperty("--chat-font", p.chatFontFamily && p.chatFontFamily !== "system"
@@ -263,12 +260,9 @@ export function applyUiVars(p: UiPrefs, opts?: { glassToggle?: boolean }) {
     "--content-max-w",
     p.contentMaxWidth > 0 ? `${Math.min(1600, p.contentMaxWidth)}px` : "100%",
   );
-  root.style.setProperty("--ui-base-fs", `${p.uiBaseFontSize}px`);
-  root.style.setProperty("--sidebar-fs", `${p.sidebarFontSize}px`);
   root.style.setProperty("--sidebar-icon", `${p.sidebarIconSize}px`);
   if (p.sidebarFocusColor) root.style.setProperty("--sidebar-focus", p.sidebarFocusColor);
   else root.style.removeProperty("--sidebar-focus");
-  root.style.fontSize = `${p.uiBaseFontSize}px`;
   root.setAttribute("data-glass", p.glassmorphism ? "on" : "off");
   root.setAttribute("data-code-wrap", p.codeWordWrap ? "on" : "off");
   // 清理旧版本遗留的 DOM 属性（外部穿透 / 液态玻璃 / 玻璃风格 / 诊断）。
@@ -429,10 +423,16 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   setPrefs: (partial) => {
     const next = { ...get(), ...partial };
-    set(partial);
-    savePrefs(next);
+    const keys = Object.keys(partial);
+    const appearance = normalizeAppearance(next);
+    set({ ...partial, ...appearance });
+    savePrefs(get());
+    if (keys.every((key) => Object.hasOwn(APPEARANCE_DEFAULTS, key))) {
+      if (typeof document !== "undefined") applyAppearance(document.documentElement, appearance);
+      return;
+    }
     // 只有显式改毛玻璃开关才算"用户主动切换"——徽标仅在此时点亮
-    applyUiVars(next, { glassToggle: partial.glassmorphism !== undefined });
+    applyUiVars(get(), { glassToggle: partial.glassmorphism !== undefined });
   },
 
   toggleGlass: () => {
@@ -460,5 +460,5 @@ export const useUiStore = create<UiState>((set, get) => ({
 
 /** 在应用启动时调用一次 */
 export function initUi() {
-  applyUiVars(loadPrefs());
+  applyUiVars(useUiStore.getState());
 }

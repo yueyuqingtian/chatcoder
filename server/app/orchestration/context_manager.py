@@ -1374,7 +1374,8 @@ def _load_inline_image_blocks(attachments: list[dict]) -> tuple[list[dict], list
     返回 (blocks, notes)：notes 记录被跳过图片的原因，注入上下文让 AI 知情。
     """
     from app.core.config import settings
-    from app.services.doc_parser import is_image
+    from app.services.attachment_service import guess_upload_mime
+    from app.services.doc_parser import is_image, is_raster_image
 
     try:
         root = Path(settings.uploads_dir).resolve()
@@ -1388,6 +1389,10 @@ def _load_inline_image_blocks(attachments: list[dict]) -> tuple[list[dict], list
         rel = str(a.get("path") or "")
         filename = str(a.get("filename") or "")
         if not rel or not is_image(filename or rel):
+            continue
+        # plan-20261213-collab-queue-attachments：SVG 为矢量文本，直接作为 image_url 发送会被视觉 API 拒收。
+        if not is_raster_image(filename or rel):
+            notes.append(f"- {filename}: 矢量图（SVG），请通过读取工具按文本查看源码")
             continue
         if len(blocks) >= _MAX_INLINE_IMAGES:
             notes.append(f"- {filename}: 超出单次注入图片上限({_MAX_INLINE_IMAGES}张)，未直接附带")
@@ -1410,7 +1415,9 @@ def _load_inline_image_blocks(attachments: list[dict]) -> tuple[list[dict], list
         except OSError:
             notes.append(f"- {filename}: 读取失败，未直接附带")
             continue
-        mime = str(a.get("mime_type") or "") or mimetypes.guess_type(target.name)[0] or "image/png"
+        mime = str(a.get("mime_type") or "") or guess_upload_mime(target.name)
+        if mime == "application/octet-stream":
+            mime = "image/png"
         blocks.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
     return blocks, notes
 

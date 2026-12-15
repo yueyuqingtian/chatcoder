@@ -370,7 +370,7 @@ function ModelFormModal({ open, editing, targetProvider, onClose, onSaved }: { o
       }
     >
       <div className="settings-modal-form" style={{ padding: 18 }}>
-        {underProvider && <div className="settings-modal-form-row"><label>所属供应商</label><span style={{ fontSize: 12, color: "var(--text-2)" }}>{currentProviderName}（继承供应商连接与认证）</span></div>}
+        {underProvider && <div className="settings-modal-form-row"><label>所属供应商</label><span style={{ fontSize: "var(--fs-sm)", color: "var(--text-2)" }}>{currentProviderName}（继承供应商连接与认证）</span></div>}
         <div className="settings-modal-form-row"><label>模型名称 / ID</label><Input placeholder={targetProvider?.api_format === "commandcode" ? "如 zai-org/GLM-5.1 或 deepseek/deepseek-v4-pro" : "如 glm-5.2"} value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} /></div>
         {!underProvider && <div className="settings-modal-form-row"><label>协议 / Provider</label><Select value={form.provider} onChange={(v) => setForm((p) => ({ ...p, provider: v }))} options={PROVIDER_OPTS.map((p) => ({ value: p, label: p }))} aria-label="协议" /></div>}
         {!underProvider && <div className="settings-modal-form-row"><label>Base URL</label><Input placeholder="https://..." value={form.base_url} onChange={(e) => setForm((p) => ({ ...p, base_url: e.target.value }))} /></div>}

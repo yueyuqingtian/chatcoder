@@ -74,6 +74,23 @@ function showTip(el: Element, text: ReactNode, side: Side) {
   emitTip();
 }
 
+// plan-20261212-1：热力图等密集网格共用一个提示宿主，避免每个格子都挂一套事件和浮层。
+export function useCellTooltip() {
+  const current = useRef<Element | null>(null);
+  const close = () => {
+    if (current.current) hideTip(current.current);
+    current.current = null;
+  };
+  useEffect(() => close, []);
+  return {
+    show(el: Element, text: string) {
+      current.current = el;
+      showTip(el, text, "top");
+    },
+    close,
+  };
+}
+
 /** 文本在展示期间变化：就地更新，不重新计时 */
 function updateTipText(el: Element, text: ReactNode) {
   if (!tipState || tipState.el !== el || tipState.text === text) return;

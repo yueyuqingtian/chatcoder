@@ -13,7 +13,7 @@
  * 兼容：旧代码 `className="ui-select"` 由 components.css 的 .ui-select 规则承载（过渡期）。
  */
 import * as RadixSelect from "@radix-ui/react-select";
-import type { SelectHTMLAttributes } from "react";
+import type { Ref, SelectHTMLAttributes } from "react";
 import { IconCheck, IconChevronDown } from "../icons";
 import type { ControlSize } from "./Input";
 
@@ -26,12 +26,17 @@ export interface SelectOption {
   disabled?: boolean;
   /** 选项右侧的小角标（如「未安装」），只在下拉列表里显示，不进入触发器 */
   hint?: string;
+  group?: { key: string; label: string };
+  /** 触发器可保留完整名称，列表选项则可以显示分组内简称。 */
+  selectedLabel?: string;
 }
 
 interface SelectProps {
   value: string;
   onChange: (v: string) => void;
   options: SelectOption[];
+  onOpenChange?: (open: boolean) => void;
+  contentRef?: Ref<HTMLDivElement>;
   placeholder?: string;
   size?: ControlSize;
   disabled?: boolean;
@@ -46,6 +51,8 @@ export function Select({
   value,
   onChange,
   options,
+  onOpenChange,
+  contentRef,
   placeholder = "请选择",
   size = "md",
   disabled = false,
@@ -58,39 +65,53 @@ export function Select({
   // 注意不能传 undefined——那会让 Root 退化为非受控组件，父级清空选择无法同步。
   const hasEmptyOption = options.some((o) => o.value === "");
   const radixValue = value === "" && hasEmptyOption ? EMPTY_SENTINEL : value;
+  const selectedLabel = options.find((option) => option.value === value)?.selectedLabel;
+  const sections = new Map<string | null, { label?: string; options: SelectOption[] }>();
+  for (const option of options) {
+    const key = option.group?.key ?? null;
+    const section = sections.get(key) ?? { label: option.group?.label, options: [] };
+    section.options.push(option);
+    sections.set(key, section);
+  }
+
+  const renderOption = (o: SelectOption, i: number) => (
+    <RadixSelect.Item
+      key={o.value === "" ? `${EMPTY_SENTINEL}-${i}` : o.value}
+      className="ui-select-item"
+      value={o.value === "" ? EMPTY_SENTINEL : o.value}
+      disabled={o.disabled}
+    >
+      <RadixSelect.ItemIndicator className="ui-select-item-indicator"><IconCheck size={11} /></RadixSelect.ItemIndicator>
+      <RadixSelect.ItemText>{o.label}</RadixSelect.ItemText>
+      {o.hint && <span className="ui-select-item-hint">{o.hint}</span>}
+    </RadixSelect.Item>
+  );
 
   return (
     <RadixSelect.Root
       value={radixValue}
       onValueChange={(v) => onChange(v === EMPTY_SENTINEL ? "" : v)}
       disabled={disabled}
+      onOpenChange={onOpenChange}
     >
       <RadixSelect.Trigger
         className={`ui-select-trigger${size !== "md" ? ` size-${size}` : ""} ${className}`.trim()}
         aria-label={rest["aria-label"]}
         style={style}
       >
-        <RadixSelect.Value className="ui-select-value" placeholder={placeholder} />
+        <RadixSelect.Value className="ui-select-value" placeholder={placeholder}>{selectedLabel}</RadixSelect.Value>
         <RadixSelect.Icon className="ui-select-icon">
           <IconChevronDown size={12} />
         </RadixSelect.Icon>
       </RadixSelect.Trigger>
       <RadixSelect.Portal>
-        <RadixSelect.Content className="ui-select-content" position="popper" sideOffset={4}>
+        <RadixSelect.Content className="ui-select-content" position="popper" sideOffset={4} ref={contentRef}>
           <RadixSelect.Viewport>
-            {options.map((o, i) => (
-              <RadixSelect.Item
-                key={o.value === "" ? `${EMPTY_SENTINEL}-${i}` : o.value}
-                className="ui-select-item"
-                value={o.value === "" ? EMPTY_SENTINEL : o.value}
-                disabled={o.disabled}
-              >
-                <RadixSelect.ItemIndicator className="ui-select-item-indicator">
-                  <IconCheck size={11} />
-                </RadixSelect.ItemIndicator>
-                <RadixSelect.ItemText>{o.label}</RadixSelect.ItemText>
-                {o.hint && <span className="ui-select-item-hint">{o.hint}</span>}
-              </RadixSelect.Item>
+            {[...sections].map(([key, section]) => key == null ? section.options.map(renderOption) : (
+              <RadixSelect.Group key={key}>
+                <RadixSelect.Label className="ui-select-group-label">{section.label}</RadixSelect.Label>
+                {section.options.map(renderOption)}
+              </RadixSelect.Group>
             ))}
           </RadixSelect.Viewport>
         </RadixSelect.Content>

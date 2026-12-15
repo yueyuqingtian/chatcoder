@@ -22,6 +22,7 @@ from app.core.config import settings
 from app.core.enums import MsgType, SenderType
 from app.gateway.ws import manager as ws_manager
 from app.models.registry import get_model_registry
+from app.models.response_text import strip_context_marker
 from app.models.schemas import ChatMessage, ChatRequest
 from app.orchestration.agent_events import broadcast
 from app.orchestration.call_recovery import (
@@ -70,6 +71,31 @@ _MCP_READONLY_WORDS = frozenset({
     "describe", "view", "show", "stat", "count", "history", "outline", "preview",
     "diff", "status", "resolve", "schema", "health",
 })
+
+
+async def _injected_content(_inj: dict, multimodal: bool):
+    """立即注入与初始请求采用同一绝对路径，纯文件消息不能因正文为空而被丢弃。"""
+    _txt = str(_inj.get("content") or "").strip()
+    _atts = _inj.get("attachments") or []
+    _blocks = None
+    _suffix = ""
+    if _atts and isinstance(_atts, list):
+        # plan-166-767: 注入路径直注入图片——复用 context_manager 的图片块实现，
+        # 否则运行中「立即发送」带图消息图片被静默丢弃（此前只取 content 文本）。
+        if multimodal:
+            from app.orchestration.context_manager import _load_inline_image_blocks
+            _blocks, _notes = await run_attachment_io(_load_inline_image_blocks, _atts)
+            if _blocks:
+                _suffix = f"\n（注入消息附带的 {len(_blocks)} 张图片已直接附在消息中，请直接查看）"
+        # 无论是否多模态都附上附件路径文本（read_attachment 可读），不丢信息
+        from app.orchestration.context_manager import _attachment_abs_path
+        _paths = [
+            f"- {a.get('filename') or '(未命名)'}: path=`{_attachment_abs_path(str(a['path']))}`"
+            for a in _atts if isinstance(a, dict) and a.get("path")
+        ]
+        if _paths:
+            _suffix += "\n以下附件路径均可通过 read_attachment 读取：\n" + "\n".join(_paths)
+    return _txt, _suffix, _blocks
 
 
 def _should_scan_workspace_tool(tool_name: str, args: dict | None, workspace: str) -> bool:
@@ -167,13 +193,9 @@ def _retry_exhausted_text(reason: str, attempts: int) -> str:
 
 
 async def _report_credential(db, provider, failure: CallFailure | None = None,
-                             ok_reported: set[int] | None = None) -> None:
-    """统一凭据记账（plan-20261020-retry-cred-perf R7）。
-
-    - 非 ta3：成功走 report_success（**每次**都刷新「最近一次成功」，内部节流落盘），
-      失败走 report_failure（指数退避暂缓；client 类不计入）；
-    - ta3：保持旧行为（mark_ok 每个 loop 每凭据只记一次、mark_failed 按阈值冷却）。
-    """
+                             ok_reported: set[int] | None = None, *,
+                             allow_cooldown: bool = True) -> None:
+    """plan-20261126-credential-retry：剩余重试仍需要凭据，失败先记账，预算耗尽才允许冷却。"""
     cid = getattr(provider, "credential_row_id", None)
     if cid is None:
         return
@@ -191,11 +213,13 @@ async def _report_credential(db, provider, failure: CallFailure | None = None,
             else:
                 _cred_svc.report_success(cid)
         elif legacy:
-            if _cred_svc.is_retryable_error(failure.text):
-                await _cred_svc.mark_failed(db, cid, failure.text)
+            if failure.counted and _cred_svc.is_retryable_error(failure.text):
+                if ok_reported is not None:
+                    ok_reported.discard(cid)
+                await _cred_svc.mark_failed(db, cid, failure.text, allow_cooldown=allow_cooldown)
         else:
             _cred_svc.report_failure(cid, failure.text, reset_at=failure.reset_at,
-                                     counted=failure.counted)
+                                     counted=failure.counted, allow_cooldown=allow_cooldown)
     except Exception:  # noqa: BLE001 - 记账失败不影响调用
         logger.debug("[agent] 凭据记账失败(非阻塞)", exc_info=True)
 
@@ -230,7 +254,7 @@ async def _retry_stream_call(*, db, model, state: dict, api_messages, tool_schem
                 state["provider"] = provider = _np
                 logger.warning("[agent] turn=%s 已切换到备用凭据 #%s", turn_id, _ncid)
                 await _broadcast_turn_status(
-                    session_id, turn_id, thread_id, "当前凭据不可用，已自动切换…",
+                    session_id, turn_id, thread_id, "当前凭据请求失败，已切换备用凭据…",
                 )
         except Exception:  # noqa: BLE001 - 切换失败沿用当前凭据
             logger.warning("[agent] turn=%s 凭据切换失败，沿用当前凭据重试", turn_id,
@@ -1136,9 +1160,11 @@ async def run_agent_loop(
     # 子会话：本身就是会话，靠 sessions.side_parent_id 判定——每个 turn 只查一次。
     _caller_is_subagent = bool(subagent_comm) or agent_kind != "main"
     _caller_is_subsession = False
+    _room_member = False
     try:
         from app.persistence.models.message import Session as _IdentSession
         _ident_row = await db.get(_IdentSession, session_id)
+        _room_member = getattr(_ident_row, "side_kind", None) == "bot"
         _caller_is_subsession = bool(
             _ident_row is not None and getattr(_ident_row, "side_parent_id", None)
         )
@@ -1435,27 +1461,8 @@ async def run_agent_loop(
             if injected_inputs_provider is not None:
                 try:
                     for _inj in injected_inputs_provider():
-                        _txt = str(_inj.get("content") or "").strip()
-                        _atts = _inj.get("attachments") or []
-                        _blocks = None
-                        _suffix = ""
-                        if _atts and isinstance(_atts, list):
-                            # plan-166-767: 注入路径直注入图片——复用 context_manager 的图片块实现，
-                            # 否则运行中「立即发送」带图消息图片被静默丢弃（此前只取 content 文本）。
-                            if multimodal:
-                                from app.orchestration.context_manager import _load_inline_image_blocks
-                                _blocks, _notes = await run_attachment_io(_load_inline_image_blocks, _atts)
-                                if _blocks:
-                                    _suffix = f"\n（注入消息附带的 {len(_blocks)} 张图片已直接附在消息中，请直接查看）"
-                            # 无论是否多模态都附上附件路径文本（read_attachment 可读），不丢信息
-                            _paths = [
-                                f"- {a.get('filename') or '(未命名)'}: path=`{a.get('path') or ''}`"
-                                for a in _atts if isinstance(a, dict) and a.get("path")
-                            ]
-                            if _paths:
-                                _suffix += "\n以下附件路径均可通过 read_attachment 读取：\n" + "\n".join(_paths)
-                        # plan-166-767: 纯图片（无文字）注入项只要有图片块即保留，不再被 continue 丢弃
-                        if not _txt and not _blocks:
+                        _txt, _suffix, _blocks = await _injected_content(_inj, multimodal)
+                        if not _txt and not _blocks and not _suffix:
                             continue
                         # plan-156-621：用户排队消息补一条并行分派提醒；子会话汇报等系统注入项不加。
                         # plan-20261022-release-ci：邮箱 / 子代理完成通知带 source 标记——此前只认旧的
@@ -1750,6 +1757,27 @@ async def run_agent_loop(
                 )
 
             _retry_budget = RetryBudget(_retry_plan())
+            _state = {"provider": provider}
+
+            async def _record_failed_attempt(failed_provider, failure: CallFailure) -> None:
+                if not failure.counted or (cancel_event and cancel_event.is_set()):
+                    return
+                cid = getattr(failed_provider, "credential_row_id", None)
+                if cid is not None:
+                    _failed_creds.add(cid)
+                await _report_credential(db, failed_provider, failure, _ok_reported,
+                                         allow_cooldown=_retry_budget.exhausted)
+
+            async def _retry_outcome(_attempt, _response, failure):
+                if failure is not None:
+                    await _record_failed_attempt(_state["provider"], failure)
+
+            def _retry_health(resp):
+                failure = _response_failure_reason(resp, _tool_executed)
+                if failure is not None and failure[1]:
+                    return classify_failure(failure[0])
+                return None
+
             try:
                 response = await _stream_chat_and_broadcast(
                     provider, request,
@@ -1774,10 +1802,6 @@ async def run_agent_loop(
                         thread_id=thread_id,
                         reply_language="auto",
                     )
-                # plan-248-1258 M2.2: 凭据调用成功 → 清冷却并刷新粘性（后续优先复用该凭据）
-                # plan-20261020-retry-cred-perf：走统一记账——非 ta3 每次都刷新「最近一次成功」
-                # （内部 60 秒节流落盘），ta3 保持「每个 loop 每凭据只记一次」。
-                await _report_credential(db, provider, None, _ok_reported)
                 # v19: 兜底剥离内联思考标签（流式路径已剥离则为 no-op）
                 if response.content:
                     _c, _t = _split_inline_thinking(response.content)
@@ -1809,30 +1833,10 @@ async def run_agent_loop(
                     # 重试时按降档序列降低思考强度（effort），提高拿到有效响应的概率。
                     # R7: 空响应/断流也是凭据失败——记一次并换下一个 Key（旧逻辑只在异常路径记账）
                     if _fatal:
-                        _resp_failure = CallFailure(kind=classify_failure(_reason).kind, text=_reason)
-                        _cid0 = getattr(provider, "credential_row_id", None)
-                        if _cid0 is not None:
-                            _failed_creds.add(_cid0)
-                        await _report_credential(db, provider, _resp_failure, _ok_reported)
+                        await _record_failed_attempt(provider, classify_failure(_reason))
                     _retry_waits = _retry_budget.intervals
                     if _fatal and _retry_waits:
                         _efforts = settings.agent_empty_retry_effort_list
-                        _state = {"provider": provider}
-
-                        def _health(resp):
-                            """重试响应同样过健康检查（R3）：非致命（带正文的超时/截断）不算失败。"""
-                            _rf = _response_failure_reason(resp, _tool_executed)
-                            if _rf is None or not _rf[1]:
-                                return None
-                            return CallFailure(kind=classify_failure(_rf[0]).kind, text=_rf[0])
-
-                        async def _outcome(_att, _resp, _fail):
-                            _cid = getattr(_state["provider"], "credential_row_id", None)
-                            if _fail is not None and _fail.counted and _cid is not None:
-                                _failed_creds.add(_cid)
-                            elif _fail is None:
-                                _failed_creds.clear()
-                            await _report_credential(db, _state["provider"], _fail, _ok_reported)
 
                         try:
                             _rec = await recover_model_call(
@@ -1846,7 +1850,7 @@ async def run_agent_loop(
                                     workspace=workspace, effort=_att.effort,
                                     failed_creds=_failed_creds, multimodal=multimodal,
                                 ),
-                                check=_health,
+                                check=_retry_health,
                                 intervals=_retry_waits,
                                 wait=lambda _s: _wait_retry_interval(cancel_event, _s),
                                 cancelled=lambda: bool(cancel_event and cancel_event.is_set()),
@@ -1854,7 +1858,7 @@ async def run_agent_loop(
                                 budget=_retry_budget,
                                 on_status=lambda _t: _broadcast_turn_status(
                                     session_id, turn_id, thread_id, _t),
-                                on_outcome=_outcome,
+                                on_outcome=_retry_outcome,
                             )
                         except RecoveryCancelled:
                             logger.warning(
@@ -1921,17 +1925,12 @@ async def run_agent_loop(
                     _err_msg = str(api_err)
                     # R7: 进入恢复流程前先记一次失败。client 类（溢出/function-call 400）
                     # 不计入凭据健康、也不换 Key——修请求内容才有用。
-                    _failure0 = classify_failure(_err_msg)
-                    if not _failure0.is_client:
-                        _cid0 = getattr(provider, "credential_row_id", None)
-                        if _cid0 is not None:
-                            _failed_creds.add(_cid0)
-                        await _report_credential(db, provider, _failure0, _ok_reported)
-                    if _retry_budget.attempts >= len(_repair_waits):
+                    await _record_failed_attempt(provider, classify_failure(_err_msg))
+                    if _retry_budget.exhausted:
                         raise api_err  # 未配置重试：交回外层按失败收尾
                     # plan-20261112-retry-policy-1：修复/压缩后的调用继续消耗同一次失败的剩余预算。
                     for _repair_round in range(1, 3):
-                        if _retry_budget.attempts >= len(_repair_waits):
+                        if _retry_budget.exhausted:
                             raise api_err
                         _fc_400 = (
                             "Please ensure that function call" in _err_msg
@@ -2012,23 +2011,6 @@ async def run_agent_loop(
                                 turn_id, step, _err_msg[:200],
                             )
 
-                        _state = {"provider": provider}
-
-                        def _health(resp):
-                            """R3: 恢复得到的响应同样过健康检查，空响应/断流不能当正常结果。"""
-                            _rf = _response_failure_reason(resp, _tool_executed)
-                            if _rf is None or not _rf[1]:
-                                return None
-                            return CallFailure(kind=classify_failure(_rf[0]).kind, text=_rf[0])
-
-                        async def _outcome(_att, _resp, _fail):
-                            _cid = getattr(_state["provider"], "credential_row_id", None)
-                            if _fail is not None and _fail.counted and _cid is not None:
-                                _failed_creds.add(_cid)
-                            elif _fail is None:
-                                _failed_creds.clear()
-                            await _report_credential(db, _state["provider"], _fail, _ok_reported)
-
                         try:
                             _rec = await recover_model_call(
                                 call=lambda _att: _retry_stream_call(
@@ -2041,14 +2023,14 @@ async def run_agent_loop(
                                     workspace=workspace, effort=_att.effort,
                                     failed_creds=_failed_creds, multimodal=multimodal,
                                 ),
-                                check=_health,
+                                check=_retry_health,
                                 intervals=_repair_waits,
                                 wait=lambda _s: _wait_retry_interval(cancel_event, _s),
                                 cancelled=lambda: bool(cancel_event and cancel_event.is_set()),
                                 budget=_retry_budget,
                                 on_status=lambda _t: _broadcast_turn_status(
                                     session_id, turn_id, thread_id, _t),
-                                on_outcome=_outcome,
+                                on_outcome=_retry_outcome,
                             )
                         except RecoveryCancelled:
                             logger.warning(
@@ -2096,6 +2078,11 @@ async def run_agent_loop(
                     return AgentOutput(kind="error", error=f"模型调用失败: {_final_err}",
                                        transient=_is_transient_failure_text(_final_err),
                                        retry_handled=True)
+
+            # plan-20261126-credential-retry：空响应也可能正常返回，须等响应通过检查才清零失败。
+            if not (cancel_event and cancel_event.is_set()):
+                _failed_creds.clear()
+                await _report_credential(db, provider, ok_reported=_ok_reported)
 
             # 诊断日志：每步模型输出摘要
             logger.info(
@@ -2440,7 +2427,8 @@ async def run_agent_loop(
                     # 不进入任何执行分支（子会话问用户 / 子会话再建子会话 / 子代理再派子代理）。
                     _identity_err = _deny_tool_for_identity(
                         tool_name,
-                        is_subsession=_caller_is_subsession,
+                        # plan-20261213-5：协作成员有独立的用户回答入口，仍禁止再派发子代理。
+                        is_subsession=_caller_is_subsession and not (_room_member and tool_name == "ask_user_question"),
                         is_subagent=_caller_is_subagent,
                     )
                     if _member_tool_names is not None and tool_name not in _member_tool_names:
@@ -2636,7 +2624,7 @@ async def run_agent_loop(
                     await broadcast(session_id, {
                         "event": "tool.call",
                         "payload": {"turn_id": turn_id, "agent_id": agent_id,
-                                    "tool": tool_name, "args_preview": _truncate_args(args, 200)},
+                                    "call_key": call_key, "tool": tool_name, "args_preview": _truncate_args(args, 200)},
                     })
                     await message_service.create_message(
                         db, session_id=session_id, turn_id=turn_id, thread_id=thread_id,
@@ -2860,14 +2848,12 @@ async def run_agent_loop(
                                 # 等待中的工具，表现为"提问工具还是会超时"）。
                                 # 结束方式：用户回答，或取消 turn（_poll_cancel_or_wake 命中
                                 # cancel_event 取消底层任务 → CancelledError 分支）。
-                                result, _wake_reason = await asyncio.shield(
-                                    _poll_cancel_or_wake(_exec_task, cancel_event, _wake_event)
+                                result, _wake_reason = await _poll_cancel_or_wake(
+                                    _exec_task, cancel_event, _wake_event
                                 )
                             else:
                                 result, _wake_reason = await asyncio.wait_for(
-                                    asyncio.shield(
-                                        _poll_cancel_or_wake(_exec_task, cancel_event, _wake_event)
-                                    ),
+                                    _poll_cancel_or_wake(_exec_task, cancel_event, _wake_event),
                                     timeout=settings.tool_exec_timeout_sec,  # v21: 120s → 可配置(默认600s)，长编译/测试不再被误杀
                                 )
                             # plan-474-2105：邮箱打断 → 按档位让出控制权
@@ -2896,6 +2882,11 @@ async def run_agent_loop(
                             )
                             result = ToolResult(ok=False, output="", error=f"[工具执行超时({settings.tool_exec_timeout_sec}s)] {tool_name}")
                         except asyncio.CancelledError:
+                            # A wake-detached tool may still be awaited here.
+                            # Do not swallow a wrapper cancellation and start another model call.
+                            parent_cancelling = getattr(asyncio.current_task(), "cancelling", lambda: 0)
+                            if cancel_event is not None and parent_cancelling():
+                                cancel_event.set()
                             from app.orchestration.tools.base import ToolResult
                             result = ToolResult(ok=False, output="", error="[已被用户中断]")
                         except Exception as exc:
@@ -3546,26 +3537,29 @@ async def _poll_cancel_or_wake(
     """
     if cancel_event is None and wake_event is None:
         return await task, None
-    if cancel_event is not None and cancel_event.is_set():
-        task.cancel()
-        raise asyncio.CancelledError("cancelled by user")
     waiters: dict[str, asyncio.Future] = {}
     if cancel_event is not None:
         waiters["cancel"] = asyncio.ensure_future(cancel_event.wait())
     if wake_event is not None:
         waiters["wake"] = asyncio.ensure_future(wake_event.wait())
     try:
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError("cancelled by user")
         done, _ = await asyncio.wait({task, *waiters.values()}, return_when=asyncio.FIRST_COMPLETED)
+        if "cancel" in waiters and waiters["cancel"] in done:
+            raise asyncio.CancelledError("cancelled by user")
+        if task in done:
+            return await task, None
+        return None, "mailbox"
+    except asyncio.CancelledError:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        raise
     finally:
         for w in waiters.values():
             if not w.done():
                 w.cancel()
-    if task in done:
-        return await task, None
-    if "cancel" in waiters and waiters["cancel"] in done:
-        task.cancel()
-        raise asyncio.CancelledError("cancelled by user")
-    return None, "mailbox"
 
 
 # ── plan-522-2209：工具并行执行 ──────────────────────────────
@@ -3737,7 +3731,7 @@ async def _run_parallel_batch(
                         llm_call_id=tc.get("id"),
                     ))
                     result, _ = await asyncio.wait_for(
-                        asyncio.shield(_poll_cancel_or_wake(task, cancel_event, None)),
+                        _poll_cancel_or_wake(task, cancel_event, None),
                         timeout=settings.tool_exec_timeout_sec,
                     )
             except asyncio.TimeoutError:
@@ -4011,12 +4005,6 @@ async def _anext_with_cancel(stream, cancel_event: asyncio.Event | None):
             wait_tasks = [t for t in (next_task, cancel_task) if t is not None]
             done, _ = await asyncio.wait(wait_tasks, return_when=asyncio.FIRST_COMPLETED)
             if cancel_task is not None and cancel_task in done:
-                if not next_task.done():
-                    next_task.cancel()
-                try:
-                    await next_task
-                except BaseException:
-                    pass
                 return
             yield next_task.result()
         except StopAsyncIteration:
@@ -4024,6 +4012,13 @@ async def _anext_with_cancel(stream, cancel_event: asyncio.Event | None):
         finally:
             if cancel_task is not None and not cancel_task.done():
                 cancel_task.cancel()
+            # Outer cancellation while awaiting asyncio.wait otherwise
+            # leaves the HTTP read alive until the provider's own timeout.
+            if not next_task.done():
+                next_task.cancel()
+                await asyncio.gather(next_task, return_exceptions=True)
+            elif not next_task.cancelled():
+                next_task.exception()
 
 
 async def _chat_with_cancel(provider, request, cancel_event: asyncio.Event | None):
@@ -4117,7 +4112,9 @@ async def _stream_chat_and_broadcast(provider, request, *, session_id, turn_id, 
             if _t_first_evt is None and event["type"] in ("thinking", "content") and event.get("delta"):
                 _t_first_evt = time.monotonic()
             if event["type"] == "thinking":
-                delta = event.get("delta", "")
+                delta = strip_context_marker(event.get("delta") or "")
+                if not delta:
+                    continue
                 full_thinking += delta
                 await broadcast(session_id, {
                     "event": "thinking.delta",
@@ -4125,7 +4122,9 @@ async def _stream_chat_and_broadcast(provider, request, *, session_id, turn_id, 
                                 "thread_id": thread_id},
                 })
             elif event["type"] == "content":
-                delta = event.get("delta", "")
+                delta = strip_context_marker(event.get("delta") or "")
+                if not delta:
+                    continue
                 _c, _t = _splitter.feed(delta)
                 # 思考块在正文前广播：标签块总是先于其后正文闭合
                 if _t:
@@ -4165,7 +4164,8 @@ async def _stream_chat_and_broadcast(provider, request, *, session_id, turn_id, 
                     })
                 if _c:
                     _held += _c
-                event_content = event.get("content") or ""
+                # plan-20261127-1：回显的标记也可能单独出现在结束帧，先清理再判断有效内容。
+                event_content = strip_context_marker(event.get("content") or "")
                 # plan-20261023-thinking-blank：正文与思考同理——结束帧的 content 只有含实质文字时才覆盖
                 # 流式累积值。网关截断 / 重试后常回一两个空白字符当占位，`or` 会把它当有效值，
                 # 把已经广播给用户的正文覆盖成空白（消息流里正文凭空消失）。
@@ -4177,7 +4177,7 @@ async def _stream_chat_and_broadcast(provider, request, *, session_id, turn_id, 
                 # 网关在重试 / 降档后常回一个纯空白 reasoning（如单个空格）当占位；旧写法用
                 # `or` 判定，空白是非空字符串 → 被当成有效值，把已经广播给用户的完整思考覆盖掉。
                 # 用户看到的过程就是「思考中 ticker 有内容，思考结束后展开一片空白」，落库同样只剩空格。
-                _done_thinking = event.get("thinking") or ""
+                _done_thinking = strip_context_marker(event.get("thinking") or "")
                 if _is_substantive_thinking(_done_thinking):
                     full_thinking = _done_thinking
                 signed_thinking = event.get("thinking_blocks")
@@ -5085,8 +5085,14 @@ async def _run_subagent_tool(db, *, tool_name, args, session_id, turn_id, agent,
                              or legacy_operator and not settings.operator_subagent_enabled):
             return "Error: 当前设置不允许委派界面操作，请由主代理完成。"
         profile_id = args.get("profile_id")
+        # plan-20261126-subagent-profile-id：模型有时会把编号加引号，仍应按同一编号校验成员与权限。
+        if isinstance(profile_id, str):
+            profile_id = profile_id.strip()
+            # 档案主键是 BIGINT，限制位数可避免解析超长无效参数。
+            if re.fullmatch(r"[0-9]{1,19}", profile_id):
+                profile_id = int(profile_id)
         if profile_id is not None and (type(profile_id) is not int or profile_id <= 0):
-            return "Error: profile_id 必须是可用成员的数字标识。"
+            return "Error: profile_id 请填写工具列表中可用成员的正整数编号，使用内置成员时可省略。"
         if _is_operator:
             requested_mode = "agent"
         member = team.select(profile_id, requested_mode)

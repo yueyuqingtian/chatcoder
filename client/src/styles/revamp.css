@@ -4,22 +4,54 @@
  * ═══════════════════════════════════════════════════════════ */
 
 /* ── 左侧面板：保持单列排版，只优化间距、选中态与图标（plan-91-393 用户要求不拆两列） ── */
-.sidebar.sb-v2 .sb-nav { padding: 6px 8px 6px; gap: 1px; }
+/* plan-20261213-1：新建与搜索都是即时操作，只有可停留的页面使用选中态。 */
+.sidebar.sb-v2 { --nav-inset: 10px; --sb-row-pad: 8px; }
+.sidebar.sb-v2 .sb-nav { padding: 6px var(--nav-inset) 8px; gap: 2px; }
 .sidebar.sb-v2 .sb-nav-item {
-  height: 34px; border-radius: var(--r-md); gap: 10px;
-  transition: background var(--dur-2) var(--ease-standard), transform var(--dur-spring) var(--spring-bouncy);
+  justify-content: flex-start;
+  height: var(--btn-h-lg);
+  border-color: transparent;
+  gap: var(--sb-row-gap);
+  padding-inline: var(--btn-px-xs);
+  color: var(--text-1);
+  font-size: var(--sidebar-fs);
+  font-weight: 500;
+  line-height: var(--lh-label);
+  text-align: left;
 }
-.sidebar.sb-v2 .sb-nav-item:active { transform: scale(0.97); }
-.sidebar.sb-v2 .sb-nav-item.active { background: var(--sidebar-selected); }
-/* plan-114-447：选中图标跟随文字中性色，避免「底色中性、图标彩色」的割裂 */
-.sidebar.sb-v2 .sb-nav-item.active .sb-nav-icon { color: var(--text-1); }
-.sidebar.sb-v2 .sb-kbd { opacity: 0; transition: opacity var(--dur-2) var(--ease-standard); }
-.sidebar.sb-v2 .sb-nav-item:hover .sb-kbd { opacity: 1; }
-.sidebar.sb-v2 .sb-viewbar { padding: 10px 10px 4px; margin-top: 4px; }
-.sidebar.sb-v2 .sb-section-label { font-size: 11.5px; letter-spacing: 0.02em; color: var(--text-3); padding: 8px 10px 4px; }
-.sidebar.sb-v2 .sb-session { border-radius: var(--r-md); transition: background var(--dur-2) var(--ease-standard); }
+.sidebar.sb-v2 .sb-nav-icon {
+  width: var(--sb-icon-slot);
+  justify-content: center;
+  color: var(--text-2);
+  transition: color var(--dur-2);
+}
+.sidebar.sb-v2 .sb-nav-icon svg { width: calc(var(--sidebar-icon) + 2px); height: calc(var(--sidebar-icon) + 2px); }
+.sidebar.sb-v2 .sb-nav-item:is(:hover, :focus-visible) { background: var(--sidebar-hover); }
+.sidebar.sb-v2 .sb-nav-item.active { background: var(--sidebar-selected); color: var(--action-ink); }
+.sidebar.sb-v2 .sb-nav-item:is(.active, :hover, :focus-visible) .sb-nav-icon { color: inherit; }
+.sidebar.sb-v2 .sb-kbd {
+  color: var(--text-3); background: transparent; border: none;
+  padding: 0 2px; font: inherit; font-size: 11px;
+  font-variant-numeric: tabular-nums; line-height: 1.5;
+}
+.sidebar.sb-v2 .sb-viewbar { padding: 10px var(--nav-inset) 6px; }
+.sidebar.sb-v2 .sb-list { padding: 0 var(--nav-inset) 12px; }
+.sidebar.sb-v2 .sb-section-label {
+  font-size: var(--fs-sm); font-weight: 550; line-height: 1.5;
+  color: var(--text-2); padding: 12px var(--sb-row-pad) 4px;
+}
+.sidebar.sb-v2 :is(.sb-project, .sb-session) {
+  border-radius: var(--r-md); line-height: var(--lh-label);
+  transition: background-color var(--dur-2) var(--ease-standard), color var(--dur-2);
+}
 .sidebar.sb-v2 .sb-session.active { background: var(--sidebar-selected); }
-.sidebar.sb-v2 .sb-project { border-radius: var(--r-md); }
+.sidebar.sb-v2 .sb-session.active .sb-session-title { color: var(--sidebar-focus); }
+.sidebar.sb-v2 .sb-project.current .sb-project-name { font-weight: 600; }
+.sidebar.sb-v2 .sb-project-count {
+  padding-inline: 4px; text-align: right; font-size: var(--fs-sm); font-variant-numeric: tabular-nums;
+}
+.sidebar.sb-v2 .sb-userbar { padding: 8px var(--nav-inset); }
+.sidebar.sb-v2 .sb-user-settings { gap: 10px; padding-inline: var(--sb-row-pad); font-size: var(--sidebar-fs); }
 /* plan-156-619 S1：项目行折叠箭头已移除（整行点击即展开收起），对应过渡规则一并删除。 */
 .sidebar.sb-v2 .sb-session-slot { transition: color var(--dur-2) var(--ease-standard), background var(--dur-2) var(--ease-standard); }
 .sidebar.sb-v2 .sb-user-settings { border-radius: var(--r-md); transition: background var(--dur-2) var(--ease-standard); }
@@ -28,18 +60,15 @@
 
 /* ── 消息流 ── */
 .turn-user-bubble {
-  /* plan-114-447：用户气泡中性化，强调色只留给可操作的主元素 */
-  /* plan-20261121-flow-typography：气泡收敛——line-height 1.58，补 1px 极淡边界与微影，
-     使白色气泡在 #f8f8f8 舞台上边界清晰而不笨重；与 global.css .is-collapsed 同源。 */
+  /* plan-20261212-1：沿用折叠行高，区分提问与回答；滚动重挂的历史气泡不重播入场。 */
   --ub-line-height: 1.58;
-  background: var(--bubble-user); border-radius: var(--r-lg);
+  background: color-mix(in oklab, var(--accent) 5%, var(--bubble-user)); border-radius: var(--r-lg);
   border: 1px solid var(--border-light);
-  box-shadow: var(--shadow-xs);
-  padding: 9px 14px; line-height: var(--ub-line-height);
-  animation: mo-pop-in var(--dur-3) var(--ease-out-quart) both; --pop-dy: 6px;
+  box-shadow: none;
+  padding: 10px 16px; line-height: var(--ub-line-height);
 }
-.md-body-stream > :last-child { animation: stream-in var(--dur-4) var(--ease-emphasized-decel) both; }
-@keyframes stream-in { from { opacity: 0; filter: blur(4px); transform: translateY(3px); } to { opacity: 1; filter: none; transform: none; } }
+.md-body-stream > :last-child { animation: stream-in var(--dur-2) var(--ease-emphasized-decel) backwards; }
+@keyframes stream-in { from { opacity: 0.6; } to { opacity: 1; } }
 .md-body h1, .md-body h2, .md-body h3 { letter-spacing: -0.015em; }
 .md-body pre { border-radius: var(--r-lg); }
 
@@ -79,21 +108,12 @@
 .tone-swatch.active { color: var(--text-1); }
 .tone-swatch.active .tone-swatch-dot { box-shadow: 0 0 0 2px var(--bg-main), 0 0 0 4px currentColor; }
 
-/* ── 弹窗：中性底 + 弹簧放大入场 ── */
-/* plan-128-518：进场只用 backwards 填充，不再用 both。
- * 根因：animation-fill-mode: both/forwards 会让动画结束后弹窗仍被浏览器当作“正在做 transform 动画”的元素，
- * 从而成为 position:fixed 后代的包含块——弹窗内的菜单/下拉被弹窗的 overflow:hidden 裁切，
- * 还会把弹窗正文的滚动区擑大、聚焦时自动滚动。结束帧本就是 transform:none，去掉填充视觉无差别。 */
-.ui-dialog-content[data-state="open"] { animation: dlg-in var(--dur-pop) var(--spring-soft) backwards; }
-/* 弹窗以 inset+margin 居中（见 components.css），关键帧只能用相对位移，不得写 translate(-50%) */
-@keyframes dlg-in { from { opacity: 0; transform: translateY(8px) scale(0.965); } to { opacity: 1; transform: none; } }
-
 /* ── 右侧面板：弹簧滑入 + 快捷入口卡片 ── */
 /* plan-20261018-operator-boost：填充模式用 backwards 而不是 both——both 会在动画结束后一直保留 transform，
    使 .right-panel 成为 position:fixed 后代的包含块：浏览器停泊容器（fixed 铺满视口）被收进面板范围并裁剪，
    面板展开但前台是别的标签时，停泊的网页可能只剩一部分在渲染。backwards 只在动画开始前生效，结束后不留痕。 */
-.app-pane-right:not(.collapsed) .right-panel { animation: rp-in var(--dur-pop) var(--spring-soft) backwards; }
-@keyframes rp-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+.app-pane-right:not(.collapsed) .right-panel { animation: rp-in var(--dur-pane) var(--ease-drawer) backwards; }
+@keyframes rp-in { from { opacity: 0; transform: translateX(calc(10px * var(--motion-dist))); } to { opacity: 1; transform: none; } }
 .right-panel { border-radius: var(--r-lg); border: 1px solid var(--border-light); }
 /* plan-128-518：入口页改为单层行式列表，悬停只变底色，旧的卡片位移样式已移除（见 panel.css .rp-launch-row） */
 
@@ -109,12 +129,12 @@
 .rp-tabs { position: relative; }
 .rp-tab-ind {
   position: absolute; left: 0; top: 50%; height: 28px; margin-top: -14px; border-radius: var(--r-md);
-  background: var(--color-selected); pointer-events: none; z-index: 0;
+  background: var(--bg-active); pointer-events: none; z-index: 0;
   transition: transform var(--dur-spring) var(--spring-soft), width var(--dur-spring) var(--spring-soft);
 }
 .rp-tab { position: relative; z-index: 1; }
-.rp-tab.is-active { background: transparent; }
-.rp-tab.is-active .rp-tab-ic { color: var(--accent); }
+.rp-tab.is-active { background: transparent; color: var(--text-1); }
+.rp-tab.is-active .rp-tab-ic { color: inherit; }
 
 /* ── 模型管理：plan-114-449 扁平化——分区与行项目统一在 settings-a.css 定义，此处不再覆盖 ── */
 .models-section .acct-card { background: transparent; border: none; padding: 2px 0; }
@@ -136,11 +156,6 @@
 .settings-resource-tag { border-radius: 999px; padding: 2px 10px; }
 
 /* 全局控件跟随主题色：开关、滑块、分段、复选 */
-.ui-switch-root[data-state="checked"] { background: var(--accent); }
-.ui-slider-range { background: var(--accent); }
-.ui-slider-thumb { border-color: var(--accent); transition: transform var(--dur-spring) var(--spring-bouncy); }
-.ui-slider-thumb:hover { transform: scale(1.15); }
-.ui-slider-thumb:active { transform: scale(0.92); }
 input[type="checkbox"] { accent-color: var(--accent); }
 
 /* ── 消息流细节 ── */

@@ -40,12 +40,12 @@
   transition: border-color var(--dur-2) var(--ease-standard), background var(--dur-2) var(--ease-standard);
   min-width: 0;
 }
-.ui-input-wrap:hover:not(.is-disabled) { border-color: var(--border-hover); }
-.ui-input-wrap:focus-within:not(.is-disabled) { border-color: var(--text-2); }
+.ui-input-wrap:hover:not(.is-disabled, .is-invalid) { border-color: var(--control-hover); }
+.ui-input-wrap:focus-within:not(.is-disabled, .is-invalid) { border-color: var(--text-2); }
 .ui-input-wrap.is-disabled { border-color: var(--border-light); background: var(--bg-hover); cursor: not-allowed; }
 .ui-input-wrap.is-invalid { border-color: var(--color-destructive); }
-.ui-input-wrap.size-sm { min-height: var(--ctl-h-sm); }
-.ui-input-wrap.size-lg { min-height: var(--ctl-h-lg); }
+.ui-input.size-sm, .ui-input-wrap.size-sm { min-height: var(--ctl-h-sm); }
+.ui-input.size-lg, .ui-input-wrap.size-lg { min-height: var(--ctl-h-lg); }
 
 /* 内嵌 input 去掉自身边框，视觉边界由外层 wrap 承载 */
 .ui-input-wrap > .ui-input,
@@ -57,6 +57,8 @@
   flex: 1;
   border-radius: 0;
 }
+.ui-input-wrap .btn-icon-only { margin-inline-end: calc(4px - var(--ctl-px)); border-color: transparent; }
+.ui-input-wrap .btn-icon-only:disabled { opacity: 0; pointer-events: none; }
 .ui-input-affix {
   display: inline-flex;
   align-items: center;
@@ -83,7 +85,7 @@
 .ui-input::placeholder,
 .ui-textarea::placeholder { color: var(--text-3); }
 .ui-input:hover:not(:disabled),
-.ui-textarea:hover:not(:disabled) { border-color: var(--border-hover); }
+.ui-textarea:hover:not(:disabled) { border-color: var(--control-hover); }
 .ui-input:disabled,
 .ui-textarea:disabled { border-color: var(--border-light); background: var(--bg-hover); color: var(--text-3); cursor: not-allowed; }
 .ui-input[aria-invalid="true"],
@@ -99,7 +101,7 @@
 /* ── ③ Slider：轨道 4px + thumb 14 + 值常显 ─────────────────
  * plan-282-1421（图1 修复）：行容器必须有**确定宽度**。
  * .ui-card-row-control / .settings-row-control 都是 flex-shrink:0 且不声明宽度，
- * 而 Radix 的 Root 是 flex:1 —— 没有确定宽度时轨道会塌陷成"一个圆点"。
+ * 而滑块宿主 是 flex:1 —— 没有确定宽度时轨道会塌陷成"一个圆点"。
  * 故此处给出确定宽度（--slider-track-w），需要弹性时用 .is-fluid。 */
 .ui-slider-row {
   display: flex;
@@ -122,28 +124,8 @@
   user-select: none;
   touch-action: none;
 }
-.ui-slider-track {
-  position: relative;
-  flex-grow: 1;
-  height: 4px;
-  border-radius: var(--r-sm);
-  background: var(--border-strong);
-}
-.ui-slider-range { position: absolute; height: 100%; border-radius: var(--r-sm); background: var(--accent); }
-.ui-slider-thumb {
-  display: block;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: none;
-  cursor: pointer;
-  transition: box-shadow var(--dur-2) var(--ease-standard), transform var(--dur-2) var(--ease-standard);
-}
-.ui-slider-thumb:hover { box-shadow: 0 0 0 4px var(--bg-hover); }
-.ui-slider-thumb:active { transform: scale(1.08); }
-.ui-slider-thumb:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--bg-active); }
-.ui-slider-root[data-disabled] { opacity: 0.5; }
+.ui-slider-root .n-slider { padding-block: calc((var(--ctl-h-md) - var(--n-rail-height)) / 2); }
+.ui-slider-root .n-slider .n-slider-handle { transition-duration: var(--dur-2); }
 .ui-slider-value {
   flex-shrink: 0;
   min-width: 40px;
@@ -179,7 +161,7 @@
   white-space: nowrap;
   text-align: left;
 }
-.ui-select-trigger:hover { border-color: var(--border-hover); }
+.ui-select-trigger:hover { border-color: var(--control-hover); }
 .ui-select-trigger[data-state="open"] { border-color: var(--text-2); }
 .ui-select-trigger:disabled { border-color: var(--border-light); background: var(--bg-hover); color: var(--text-3); cursor: not-allowed; }
 .ui-select-trigger.size-sm { min-height: var(--ctl-h-sm); font-size: 12px; }
@@ -298,41 +280,23 @@
 .ui-radio:disabled { cursor: not-allowed; opacity: 0.6; }
 .ui-check-label { font-size: var(--fs-md, 13px); color: var(--text-1); line-height: 1.4; }
 
-/* ── ⑥ Switch（Radix）：32×18，thumb 14 ───────────────────── */
+/* plan-20261212-1：固定开关命中区，轨道和手柄沿用 Naive UI 的按压反馈。 */
 .ui-switch-root {
-  position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
-  width: 32px;
-  height: 18px;
-  flex-shrink: 0;
-  padding: 0;
-  border: none;
-  border-radius: 999px;
-  background: var(--border-strong);
-  cursor: pointer;
-  outline: none;
-  transition: background var(--dur-2) var(--ease-standard);
+  min-height: 24px;
+  vertical-align: middle;
 }
-.ui-switch-root:hover:not(:disabled) { background: var(--text-3); }
-/* 视觉 18px 高不变，命中区上下各扩 3px → 24px */
-.ui-switch-root::after { content: ""; position: absolute; inset: -3px 0; }
-.ui-switch-root[data-state="checked"] { background: var(--accent); }
-.ui-switch-root:disabled { opacity: 0.5; cursor: not-allowed; }
-.ui-switch-thumb {
-  display: block;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-  transform: translateX(2px);
-  transition: transform var(--dur-3) var(--ease-emphasized-decel);
-  /* plan-24-106 M4：移除 will-change —— 开关在设置页/侧栏常驻渲染，
-     固定 will-change 会让每个 thumb 长期占用独立合成层显存（R5-6），
-     而它的动画只是一次 8px 位移，transition 本身已足够流畅。 */
+.ui-switch-root .n-switch.n-switch--active .n-switch__button { background-color: var(--accent-contrast); }
+.ui-switch-root .n-switch:focus-visible .n-switch__rail {
+  box-shadow: 0 0 0 3px var(--bg-active);
 }
-.ui-switch-root[data-state="checked"] .ui-switch-thumb { transform: translateX(16px); }
+.ui-switch-root .n-switch .n-switch__rail,
+.ui-switch-root .n-switch .n-switch__button {
+  transition-duration: var(--dur-3);
+  transition-timing-function: var(--ease-standard);
+}
 
 /* ── ⑦ IconButton：收敛 sb-icon-btn / titlebar-btn / icon-btn ─ */
 .ui-icon-btn {
@@ -392,13 +356,13 @@
   justify-content: space-between;
   gap: var(--sp-5);
   padding: var(--row-pad-y) var(--sp-5);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-light);
   min-width: 0;
 }
 .ui-card > .ui-card-row:last-child { border-bottom: none; }
 .ui-card-row.is-disabled { opacity: 0.45; pointer-events: none; }
 .ui-card-row-info { flex: 1; min-width: 0; }
-.ui-card-row-title { font-size: 13px; font-weight: 500; color: var(--text-1); line-height: 1.45; }
+.ui-card-row-title { font-size: var(--fs-label); font-weight: 550; color: var(--text-1); line-height: var(--lh-label); overflow-wrap: anywhere; }
 .ui-card-row-desc { font-size: 12px; color: var(--text-3); line-height: 1.5; margin-top: 2px; }
 .ui-card-row-control { flex-shrink: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-3); min-width: 0; }
 
@@ -427,7 +391,7 @@
 }
 .ui-list > .ui-list-row:last-child { border-bottom: none; }
 .ui-list-row-info { flex: 1; min-width: 0; }
-.ui-list-row-name { font-size: 13px; font-weight: 500; color: var(--text-1); }
+.ui-list-row-name { font-size: var(--fs-label); font-weight: 550; color: var(--text-1); line-height: var(--lh-label); overflow-wrap: anywhere; }
 .ui-list-row-desc { font-size: 12px; color: var(--text-3); margin-top: 2px; line-height: 1.5; word-break: break-word; }
 .ui-list-row-actions { display: flex; align-items: center; gap: var(--sp-3); flex-shrink: 0; }
 /* plan-20261121-file-tree-settings：工具条与列表行对齐，复选框独占一列。 */
@@ -476,7 +440,7 @@
 .ui-pop.ui-taginput-pop { min-width: 176px; max-width: 240px; }
 .ui-taginput-pop-title { padding: 2px 4px 6px; font-size: 11.5px; line-height: 1.4; color: var(--text-3); }
 .ui-taginput-pop-list { display: flex; flex-direction: column; max-height: 200px; overflow-y: auto; }
-.ui-taginput-pop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 3px 2px 3px 6px; border-radius: var(--r-sm); }
+.ui-taginput-pop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 4px 6px 4px var(--action-inset-x); border-radius: var(--r-md); }
 .ui-taginput-pop-row:hover { background: var(--bg-hover); }
 .ui-taginput-pop-label { font-size: 12px; line-height: 1.4; color: var(--text-1); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 测量层：宽度 0 的外壳 + 隐藏的内联行，只为拿真实像素宽，不参与布局、不产生页面滚动。
@@ -497,24 +461,30 @@
      plan-20261009-ui U4：改为两侧对称预留（both-edges）——只在右侧预留时，内容中心比整页中心偏左半个槽位（3px），
      与「填充式页面」（无槽位）互相切换时内容横向跳 3px；对称预留后两类页面的内容中心重合。 */
   scrollbar-gutter: stable both-edges;
-  padding: var(--sp-7) var(--sp-7) 0;
+  padding: clamp(16px, 3.2vh, 32px) clamp(16px, 3vw, 32px) 0;
 }
 .ui-page-inner {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-5);
+  gap: var(--sp-6);
   max-width: var(--page-max-w);
   margin: 0 auto;
   padding-bottom: var(--sp-7);
 }
 .ui-page-inner.is-wide { max-width: var(--page-max-w-wide); }
 .ui-page-inner.is-xwide { max-width: var(--page-max-w-xwide); }
-/* 标题区高度固定为「标题 28 + 间距 2 + 副标题 18」= 48px：副标题缺省时按一行空位占位，各页卡片区起点恒定（plan-20261009-ui U4） */
-.ui-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); min-height: 48px; }
-.ui-page-title { font-size: 20px; font-weight: 600; color: var(--text-1); line-height: 28px; letter-spacing: -0.2px; }
-.ui-page-subtitle { font-size: 12px; color: var(--text-3); line-height: 18px; margin-top: 2px; }
-.ui-page-head-actions { display: flex; align-items: center; gap: var(--sp-3); flex-shrink: 0; }
-.ui-page-cards { display: flex; flex-direction: column; gap: var(--sp-5); }
+/* plan-20261212-1：长标题与页头操作可以独立换行，页面滚动仍由 ui-page 持有。 */
+.ui-page-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-4); min-height: 56px; }
+.ui-page-heading { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.ui-page-symbol {
+  display: grid; place-items: center; flex: none; width: 42px; height: 42px;
+  border-radius: var(--r-lg); background: var(--bg-hover); color: var(--text-2);
+}
+.ui-page-title { margin: 0; font-size: var(--fs-page); font-weight: 650; color: var(--text-strong); line-height: 1.35; letter-spacing: -0.02em; }
+.ui-page-subtitle { color: var(--text-2); font-size: var(--fs-label); line-height: var(--lh-description); margin-top: 4px; }
+.ui-page-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.ui-page-head-actions:empty { display: none; }
+.ui-page-cards { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
 /* S19（plan-41-197c）：填充式页面——页面自身不滚动（overflow hidden），
    限宽层撑满剩余高度，卡片区成为可伸缩容器，由内容组件内部的滚动区
    （如记忆页 .mem-scroll）承担上下滑动。用于「头部控制区固定 + 列表独立滑动」的页面。
@@ -524,18 +494,13 @@
 .ui-page-inner.is-fill { flex: 1; min-height: 0; height: 100%; padding-bottom: 0; }
 .ui-page-inner.is-fill > .ui-page-cards { flex: 1; min-height: 0; }
 
-/* ── ⑨b 设置页统一排版（plan-114-450，参照 Qoder）──
- * 页头：标题加大到 22px，说明一行灰字，右上角放该页主操作（PANELS.actions）；
- * 分组：卡片外一行小号灰色组标题（右侧可挂该组操作），下面一张圆角卡片；卡片内为「标题说明 / 控件」行。 */
-.ui-page-title { font-size: 22px; line-height: 30px; letter-spacing: -0.3px; }
-.ui-page-subtitle { font-size: 13px; line-height: 20px; margin-top: 4px; }
-.ui-page-head { min-height: 54px; margin-bottom: var(--sp-2); }
+/* ── 设置分组 ── */
 .ui-section { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
-.ui-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); min-height: 28px; padding: 0 2px; }
+.ui-section-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); min-height: 28px; padding: 0 2px; }
 .ui-section-head-text { min-width: 0; }
-.ui-section-title { margin: 0; font-size: 13px; font-weight: 500; color: var(--text-3); line-height: 20px; }
+.ui-section-title { margin: 0; font-size: var(--fs-heading); font-weight: 600; color: var(--text-1); line-height: var(--lh-label); }
 .ui-section-desc { font-size: 12px; color: var(--text-3); line-height: 1.5; margin-top: 2px; }
-.ui-section-actions { display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; }
+.ui-section-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; max-width: 100%; }
 .ui-section > .ui-card { border-color: var(--border-light, var(--border)); }
 .ui-card.is-flush { padding: 0; }
 /* 卡片里的行：更舒展的行高，与参考图「一项一行」节奏一致 */
@@ -693,15 +658,13 @@
  * 只动 transform + opacity，绝不触碰布局属性；
  * 位移量走 --motion-dist（动画档位缩放），关闭档为 0 → 瞬时但仍达终态。
  * 方向由修饰类决定（up / left / none），避免在 CSS 里做表达式判断。 */
-/* plan-353-1738 M3：时长 3 档 → 4 档（页面/模态专用），位移 6px → 10px。
-   此前页面级误用展开/折叠档的 180ms，叠加 6px 位移量，观感只剩「闪现」；
-   改 240ms + 10px 后位移与淡入都能被看见。 */
+/* plan-20261213-2：页面切换和工具标签共用同一段短距离入场。 */
 .ui-page-transition {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  animation: ui-page-in-up var(--dur-4) var(--ease-emphasized-decel) both;
+  animation: ui-page-in-up var(--dur-view) var(--ease-emphasized-decel) backwards;
 }
 .ui-page-transition.no-fill { height: auto; }
 .ui-page-transition.dir-left { animation-name: ui-page-in-left; }
@@ -715,11 +678,11 @@
    面板位置（屏幕右缘外）并被宽度为 0 的面板裁掉，网页完全不出帧：截图超时、点击变慢。 */
 .ui-tab-enter { animation: ui-page-in-up var(--dur-4) var(--ease-emphasized-decel) backwards; }
 @keyframes ui-page-in-up {
-  from { opacity: 0; transform: translateY(var(--pt-dist, calc(10px * var(--motion-dist, 1)))); }
+  from { opacity: 0; transform: translateY(var(--pt-dist, calc(6px * var(--motion-dist, 1)))); }
   to { opacity: 1; transform: none; }
 }
 @keyframes ui-page-in-left {
-  from { opacity: 0; transform: translateX(var(--pt-dist, calc(10px * var(--motion-dist, 1)))); }
+  from { opacity: 0; transform: translateX(var(--pt-dist, calc(6px * var(--motion-dist, 1)))); }
   to { opacity: 1; transform: none; }
 }
 @keyframes ui-page-in-fade {

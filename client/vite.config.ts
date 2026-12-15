@@ -38,6 +38,12 @@ const backendWsTarget = backendTarget.replace(/^http/, "ws");
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), pdfAssets()],
+  // plan-20261212-1：Naive UI 使用预编译渲染函数，桌面端无需 Vue 调试和服务端水合诊断。
+  define: {
+    __VUE_OPTIONS_API__: true,
+    __VUE_PROD_DEVTOOLS__: false,
+    __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,
+  },
   // 桌面版用 file:// 加载,必须用相对路径,否则资源找不到导致黑屏
   base: "./",
   // plan-73-323：宠物窗口作为第二个 HTML 入口（独立置顶浮窗）——

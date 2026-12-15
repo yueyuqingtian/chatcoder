@@ -56,7 +56,7 @@ function useAutoScroll<T extends HTMLElement>(dep: unknown) {
 export function ThinkingExpanded({ text }: { text: string }) {
   const ref = useAutoScroll<HTMLDivElement>(text);
   return (
-    <div className="tc-output thinking-output" ref={ref}>
+    <div className="tc-output thinking-output" ref={ref} tabIndex={0} role="region" aria-label="思考正文">
       <pre className="tc-plain thinking-pre">{text}</pre>
     </div>
   );

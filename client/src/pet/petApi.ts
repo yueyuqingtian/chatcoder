@@ -118,13 +118,12 @@ export interface PetAPI {
   /** 写入偏好（与设置页共用主进程同一份真相） */
   setPref(patch: Partial<PetPref>): Promise<PetPref>;
   setInteractive(on: boolean): Promise<boolean>;
-  /** 开始拖拽：传「鼠标在窗口客户区内的偏移」（抓取点语义）与启动帧初判的行走方向。
-   *  此后主进程自行轮询光标定位窗口**并持续判定行走方向**，渲染层不再上报坐标。 */
-  dragBegin(offsetX: number, offsetY: number, initialDir?: "left" | "right" | null): Promise<{ ok: boolean }>;
+  /** 按下即提交抓取点（plan-20261125-01），由主进程判定轻点或拖动。 */
+  dragBegin(offsetX: number, offsetY: number, useSystemButton: boolean): Promise<{ ok: boolean }>;
   /** 开始缩放：传当前 scale，主进程按光标纵向位移 1:1 调整（窗口尺寸不变） */
   scaleBegin(startScale: number): Promise<{ ok: boolean }>;
   /** 交互提前收尾（渲染层监听 pointerup 时调用；主进程也会自行判定按键松开） */
-  interactionEnd(): Promise<boolean>;
+  interactionEnd(cancelled?: boolean): Promise<boolean>;
   /** 光标在窗口客户区内的坐标（DIP）；窗口已销毁返回 null。
    *  用于悬停态兜底：透明穿透窗口快速移出时会丢 mouseleave，需按真实光标位置校正。 */
   cursorClient(): Promise<{ x: number; y: number } | null>;
@@ -144,8 +143,9 @@ export interface PetAPI {
   onAssets(cb: (payload: PetAssetsPayload) => void): () => void;
   /** 主窗焦点态：未聚焦且任务完成时播 waving 提醒 */
   onMainFocus(cb: (focused: boolean) => void): () => void;
-  /** 交互结束（主进程判定按键松开后通知）：渲染层据此复位拖拽/缩放的视觉态 */
-  onInteractionEnded(cb: (payload: { kind?: string }) => void): () => void;
+  /** 交互结束：轻点切换面板，拖拽复位视觉态（plan-20261125-01）。 */
+  onInteractionEnded(cb: (payload: { kind?: string; clicked?: boolean }) => void): () => void;
+  onDragStarted(cb: (dir: "left" | "right" | null) => void): () => void;
   /** 拖拽行走方向（主进程按光标水平位移判定，仅方向变化时推送） */
   onDragDir(cb: (dir: "left" | "right" | null) => void): () => void;
   /** 系统唤醒/解锁后的状态重放：复位交互残留并立即校准命中态 */

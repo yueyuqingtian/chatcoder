@@ -7,7 +7,7 @@
  * - 最终回答（Markdown/产物/摘要）与计划卡始终展示
 
  */
-import { useCallback, memo, useEffect, useRef, useState, useMemo, Fragment, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, memo, useEffect, useRef, useMemo, Fragment, type KeyboardEvent } from "react";
 import { useRunningTicker } from "./useRunningTicker";
 import { MessageActions } from "./MessageActions";
 import type { SubagentMetaLite } from "./SubagentCard";
@@ -20,9 +20,9 @@ import { WorkflowNotice } from "../workflow/WorkflowNotice";
 import { PluginSlot } from "../../plugins/registry";
 import { MarkdownContent } from "../MarkdownContent";
 import { DismissibleErrorCard } from "./ErrorCard";
-import { IconRotateCcw, IconArrowToggle } from "../icons";
+import { IconClock, IconRotateCcw, IconArrowToggle } from "../icons";
 import { Tooltip } from "../ui";
-import { motionDisabled } from "../ui/usePresence";
+import { ProcessCollapse } from "./ChatCollapse";
 import type { FlowSegment, TimelineEntry, TurnItem } from "./timeline";
 import {
   msgText,
@@ -184,8 +184,7 @@ function WorkTimer({
     onToggleCollapsed?.();
   };
 
-  // plan-20261016-ux（问题 8）：外包一层整行容器，下边画浅色分隔线，把「工作过程」与下方内容分出层次
-  // （对齐参考图 4）；运行中同样显示，整轮结束时不出现线条跳入。可点击区域仍只是文字本身。
+  // plan-20261213-2：有过程可回看时明确标识折叠入口，时长是辅助信息。
   return (
     <div className="turn-worktime-bar">
       <Tooltip content={collapsed ? "展开工作过程" : "折叠工作过程"} disabled={!toggleable}>
@@ -197,79 +196,16 @@ function WorkTimer({
           tabIndex={toggleable ? 0 : undefined}
           aria-expanded={toggleable ? !collapsed : undefined}
         >
-          <span>{label ? `用时 ${label}` : "执行过程"}</span>
+          <IconClock size={15} />
+          {canCollapse && <span className="turn-worktime-label">工作过程</span>}
+          {label && <span>{canCollapse ? "· " : "用时 "}{label}</span>}
           {canCollapse && (
             <span className={`turn-worktime-arrow${toggleable ? "" : " is-hidden"}`} aria-hidden>
-              <IconArrowToggle open={!collapsed} size={11} />
+              <IconArrowToggle open={!collapsed} size={12} />
             </span>
           )}
         </div>
       </Tooltip>
-    </div>
-  );
-}
-
-/** 过程段的折叠容器（plan-586-2374）：折叠态不再保留内部 DOM。
- *
- *  为什么不用 ui/Collapse 直接替换 `.turn-process-container`：`.ui-collapse` 的样式在
- *  components.css 里、`.turn-process-container` 在 global.css 里，两者都是单类选择器且
- *  components.css 晚加载——类名叠在一起时 transition / grid-template-rows / 折叠态的
- *  margin 负值补偿（global.css:4897）会互相覆盖，无法保证视觉零差异。
- *  因此这里保留现有外壳与 `.turn-process-inner`（同一套 grid 0fr↔1fr 过渡），只补上
- *  ui/Collapse 的 lazy 挂载语义：展开时同一次渲染就挂上内容（过渡从 0fr 起步），
- *  收起时先播完过渡再卸载（绝不 0 动画瞬跳）。安全性前提：折叠态容器高度恒为 0
- *  （global.css:1102-1108），卸载内部 DOM 不改变虚拟列表测到的高度，不会引发总高跳变。
- *  children 传函数：已卸载时不会被调用，不为不可见内容白白构造 React 元素。 */
-function ProcessCollapse({ collapsed, children }: { collapsed: boolean; children: () => ReactNode }) {
-  /** 内容是否挂载：展开即挂载，收起过渡结束才卸载 */
-  const [mounted, setMounted] = useState(!collapsed);
-  /** 收起过渡期间的内容快照（与 ui/Collapse 的 frozen 同语义）：
-   *  收起那一刻起内容冻结为最后一次展开态，避免 200ms 动画途中数据更新让文字变样。 */
-  const frozen = useRef<ReactNode>(null);
-
-  // 派生状态：展开时同一次渲染里就挂上内容，高度过渡从 0 开始而不是先空转再突然撑开
-  if (!collapsed && !mounted) setMounted(true);
-
-  // 兜底卸载：transitionend 在「动画效果：关闭」档或元素被隐藏时可能不触发
-  useEffect(() => {
-    if (!collapsed || !mounted) return;
-    const finish = () => {
-      frozen.current = null; // 卸载后不留快照，避免长期持有已废弃的元素树
-      setMounted(false);
-    };
-    if (motionDisabled()) {
-      finish();
-      return;
-    }
-    // 减弱档（×0.6）时过渡同比缩短；读不到系数时按完整时长
-    const scale = Number(getComputedStyle(document.documentElement).getPropertyValue("--motion-scale"));
-    const wait = 200 * (Number.isFinite(scale) && scale > 0 ? scale : 1) + 160;
-    const timer = window.setTimeout(finish, wait);
-    return () => window.clearTimeout(timer);
-  }, [collapsed, mounted]);
-
-  // 展开期每次都取最新内容并更新快照；收起过渡期沿用快照
-  let body: ReactNode = null;
-  if (!collapsed) {
-    body = children();
-    frozen.current = body;
-  } else if (mounted) {
-    body = frozen.current;
-  }
-
-  return (
-    <div
-      className={`turn-process-container${collapsed ? " collapsed" : ""}`}
-      onTransitionEnd={(e) => {
-        // 只认本容器自己的高度过渡（段内折叠块会冒泡上来）
-        if (collapsed && e.target === e.currentTarget && e.propertyName === "grid-template-rows") {
-          frozen.current = null;
-          setMounted(false);
-        }
-      }}
-    >
-      {/* plan-353-1738 M4a：内层承载 flex + gap 布局，外层（grid）只负责 0fr↔1fr 的真实高度过渡 */}
-      <div className="turn-process-inner">{body}</div>
     </div>
   );
 }

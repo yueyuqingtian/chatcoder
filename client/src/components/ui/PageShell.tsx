@@ -27,6 +27,7 @@ export function PageActions({ children }: { children: ReactNode }) {
 interface PageShellProps {
   /** 页面标题；与 subtitle/actions 同时缺省时不渲染标题区（供自带标题区的内容组件使用） */
   title?: ReactNode;
+  icon?: ReactNode;
   /** 仅在承载真实信息时传入——无实义时不渲染，避免"无意义文案" */
   subtitle?: ReactNode;
   /** standard=常规表单页(720)；wide=图表/表格类(880)；xwide=列很多的数据表页(1080，仅使用统计)。
@@ -40,7 +41,7 @@ interface PageShellProps {
   children: ReactNode;
 }
 
-export function PageShell({ title, subtitle, width = "standard", actions, fill = false, children }: PageShellProps) {
+export function PageShell({ title, icon, subtitle, width = "standard", actions, fill = false, children }: PageShellProps) {
   // S18（plan-41-197b）：标题区按需渲染——模型页自带标题区，外层若再渲染一次标题会出现双标题叠加。
   const hasHead = Boolean(title || subtitle || actions);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -49,9 +50,12 @@ export function PageShell({ title, subtitle, width = "standard", actions, fill =
       <div className={`ui-page-inner${width === "wide" ? " is-wide" : width === "xwide" ? " is-xwide" : ""}${fill ? " is-fill" : ""}`}>
         {hasHead && (
           <div className="ui-page-head">
-            <div style={{ minWidth: 0 }}>
-              {title ? <h1 className="ui-page-title">{title}</h1> : null}
-              {subtitle ? <div className="ui-page-subtitle">{subtitle}</div> : null}
+            <div className="ui-page-heading">
+              {icon && <span className="ui-page-symbol" aria-hidden>{icon}</span>}
+              <div style={{ minWidth: 0 }}>
+                {title ? <h1 className="ui-page-title">{title}</h1> : null}
+                {subtitle ? <div className="ui-page-subtitle">{subtitle}</div> : null}
+              </div>
             </div>
             {/* 槽位常驻（为空时不占宽），避免内容组件投送按钮时页头重排 */}
             <div className="ui-page-head-actions" ref={setSlot}>{actions}</div>

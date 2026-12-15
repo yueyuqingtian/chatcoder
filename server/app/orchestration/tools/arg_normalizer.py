@@ -23,6 +23,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.models.response_text import strip_context_markers_from_args
+
 # 同义参数组：组内任一名字出现在调用里、而本工具 schema 恰好只认组内的另一个名字时，改成那个名字。
 # 组与组可以重叠（如 dir 既可能是 path 也可能是 cwd），由「schema 里唯一候选」消解歧义。
 ALIAS_GROUPS: tuple[tuple[str, ...], ...] = (
@@ -163,7 +165,8 @@ def _coerce(name: str, value: Any, spec: dict, notes: list[str], where: str) -> 
                     parsed = None
                 if isinstance(parsed, list):
                     notes.append(f"{label} 由 JSON 字符串改为数组")
-                    return parsed
+                    # plan-20261127-1：嵌套 JSON 在此才解码，可能还带着模型回显的标记。
+                    return strip_context_markers_from_args(parsed)
             if "string" in _types_of(items) and s:
                 notes.append(f"{label} 由单个字符串包成数组")
                 return [value]
@@ -182,7 +185,7 @@ def _coerce(name: str, value: Any, spec: dict, notes: list[str], where: str) -> 
                 return value
             if isinstance(parsed, dict):
                 notes.append(f"{label} 由 JSON 字符串改为对象")
-                return parsed
+                return strip_context_markers_from_args(parsed)
         return value
 
     if "string" in types and not isinstance(value, str):

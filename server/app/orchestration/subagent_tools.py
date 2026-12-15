@@ -78,8 +78,12 @@ def apply_team_tools(schemas: list[dict], team, *, manage_existing: bool = False
         properties.pop("explore", None)
         ids = [member.id for member in available if member.id is not None]
         if ids:
-            properties["profile_id"] = {"type": "integer", "enum": ids,
-                                        "description": "选择成员，省略时使用该模式的内置成员。"}
+            properties["profile_id"] = {
+                "type": "integer",
+                "enum": ids,
+                "description": "指定成员时填写上方列表中与 mode 匹配的整数编号（不加引号）。"
+                               "使用该模式的内置成员时可省略。",
+            }
         if "agent" in modes:
             properties["write_scope"] = {
                 "type": "array", "items": {"type": "string"}, "maxItems": 40,

@@ -1,8 +1,16 @@
 import { api, resolveFileUrl, type AttachmentInfo } from "../../api/client";
 import { openGallery } from "../../store/gallery";
 import { usePanelStore } from "../../store/panel";
-import { IconPaperclip, IconX } from "../icons";
-import { Tooltip } from "../ui";
+import { FileIcon } from "../iconkit/FileIcon";
+import { IconX } from "../icons";
+import { Button, Tooltip } from "../ui";
+
+function formatFileSize(bytes?: number): string {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes >= 100 * 1024 ? 0 : 1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export async function uploadComposerFiles(files: File[]) {
   const uploaded: AttachmentInfo[] = [];
@@ -17,14 +25,30 @@ export async function uploadComposerFiles(files: File[]) {
   return { uploaded, failures };
 }
 
-export function ComposerAttachments({ files, sessionId, uploading, onRemove }: {
+export function AttachmentFailures({ failures, onRemove }: {
+  failures: string[];
+  onRemove: (index: number) => void;
+}) {
+  if (!failures.length) return null;
+  return <div className="composer-file-errors" role="alert">
+    {failures.map((msg, i) => <div key={msg + i}>
+      <span>{msg}</span>
+      <Button size="xs" variant="ghost" aria-label={"移除失败项 " + msg} icon={<IconX size={12} />}
+        onClick={() => onRemove(i)}>移除失败项</Button>
+    </div>)}
+  </div>;
+}
+
+export function ComposerAttachments({ files, sessionId, uploading, onRemove, onPreview }: {
   files: AttachmentInfo[];
   sessionId: number | null;
   uploading?: boolean;
   onRemove?: (index: number) => void;
+  onPreview?: (file: AttachmentInfo) => void;
 }) {
   const show = (file: AttachmentInfo) => {
     if (file.type !== "image" && !file.mime_type.startsWith("image/")) {
+      if (onPreview) return onPreview(file);
       usePanelStore.getState().openResource({ source: "upload", file_id: file.file_id, filename: file.filename }, sessionId);
       return;
     }
@@ -36,25 +60,30 @@ export function ComposerAttachments({ files, sessionId, uploading, onRemove }: {
   if (!files.length && !uploading) return null;
   return (
     <div className="composer-attachments" data-question-control>
-      {files.map((file, index) => (
-        <div key={file.file_id} className={`composer-attach-chip${file.type === "image" ? " image" : ""}`}>
-          <Tooltip content={file.filename}>
-            <button className="btn-ghost attach-chip-name" type="button" onClick={() => show(file)}>
-              {file.type === "image" ? <img src={resolveFileUrl(file.url)} alt="" className="attach-chip-thumb" />
-                : <IconPaperclip size={11} />}
-              <span>{file.filename}</span>
-            </button>
-          </Tooltip>
-          {onRemove && (
-            <Tooltip content="移除附件">
-              <button className="remove" type="button" aria-label={`移除附件 ${file.filename}`}
-                onClick={() => onRemove(index)}>
-                <IconX size={10} />
+      {files.map((file, index) => {
+        const sizeText = formatFileSize(file.size);
+        const tip = sizeText ? `${file.filename} · ${sizeText}` : file.filename;
+        const isImg = file.type === "image" || file.mime_type.startsWith("image/");
+        return (
+          <div key={file.file_id} className={`composer-attach-chip${isImg ? " image" : ""}`}>
+            <Tooltip content={tip}>
+              <button className="btn-ghost attach-chip-name" type="button" onClick={() => show(file)}>
+                {isImg ? <img src={resolveFileUrl(file.url)} alt="" className="attach-chip-thumb" />
+                  : <FileIcon name={file.filename} size={14} />}
+                <span>{file.filename}</span>
               </button>
             </Tooltip>
-          )}
-        </div>
-      ))}
+            {onRemove && (
+              <Tooltip content="移除附件">
+                <button className="remove" type="button" aria-label={`移除附件 ${file.filename}`}
+                  onClick={() => onRemove(index)}>
+                  <IconX size={10} />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+        );
+      })}
       {uploading && <span className="composer-attach-uploading" role="status">附件上传中…</span>}
     </div>
   );

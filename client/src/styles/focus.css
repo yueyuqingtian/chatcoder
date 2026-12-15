@@ -70,3 +70,25 @@ textarea:focus-visible {
   outline: none;
   box-shadow: none;
 }
+
+/* plan-20261212-1：键盘定位与指针悬停同样清楚，弹层关闭后不留下额外描边。 */
+.btn:is(.btn-ghost, .btn-outline, .btn-subtle, .btn-secondary):focus-visible,
+.ui-icon-btn:focus-visible,
+.sb-nav-item:focus-visible {
+  background: var(--key-bg);
+  color: var(--text-1);
+}
+.btn:is(.btn-primary, .btn-danger):focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  filter: brightness(1.12);
+}
+.ui-input-wrap > .ui-input:is(:hover, :focus, :disabled) { background: transparent; }
+:is(.ui-input, .ui-textarea)[aria-invalid="true"]:is(:hover, :focus) { border-color: var(--error); }
+@media (forced-colors: active) {
+  :is(button, [role="slider"], [role="switch"], [role="tab"], [role="button"], [role^="menuitem"]):focus-visible,
+  .cmd-center-item[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

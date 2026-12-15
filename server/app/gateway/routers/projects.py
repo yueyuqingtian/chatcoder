@@ -1,5 +1,9 @@
 """项目（工作目录）路由；plan-282-1441（#5）追加工作树管理端点。"""
+from contextlib import suppress
 from pathlib import Path
+import re
+import subprocess
+import threading
 from typing import Literal
 from starlette.concurrency import run_in_threadpool
 from app.services.preview_service import (
@@ -13,6 +17,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.ripgrep_env import locate_ripgrep
 from app.gateway.schemas import ProjectCreate, ProjectOut, ProjectUpdate
 from app.orchestration.rules_loader import scan_rules_docs
 from app.persistence.database import get_db
@@ -156,19 +162,112 @@ async def project_file_search(
 ):
     """plan-771-3177：搜索当前会话工作目录，同时保留输入框原有按路径补全。"""
     workspace = await file_ops_service.resolve_workspace_root(db, project_id, session_id=session_id)
-    needle = q.strip().casefold()
+    needle = q.strip()
     if not needle:
         return []
     return await run_in_threadpool(_search_project_files, workspace, needle, limit, show_hidden, mode, extension)
 
 
+def _search_project_rg(
+    root: Path, needle: str, limit: int, show_hidden: bool, mode: str, suffix: str, rg_path: str,
+) -> list[str] | None:
+    """流式读取 rg 结果，达到数量上限立即回收进程；rg 不可用时返回 None。"""
+    # rg 会拆分含换行符的查询；多行字面量继续使用原搜索逻辑。
+    if mode == "content" and any(ch in needle for ch in "\r\n\0"):
+        return None
+    excluded = {".git", "node_modules", "__pycache__"} if show_hidden else _SEARCH_EXCLUDE_DIRS
+    cmd = [rg_path, "--no-config", "--null", "--no-ignore", "--color", "never"]
+    if show_hidden:
+        cmd.append("--hidden")
+    # plan-771-3177：保持文件选择器的原有过滤规则，不额外应用 Git 忽略规则。
+    if suffix and re.fullmatch(r"[\w.+-]+", suffix):
+        cmd.extend(("--iglob", f"*.{suffix}"))
+    for name in sorted(excluded):
+        cmd.extend(("--glob", f"!**/{name}/**"))
+    if mode == "content":
+        cmd.extend(("--files-with-matches", "--fixed-strings", "--ignore-case",
+                    "--max-filesize", str(TEXT_LIMIT), "--", needle, "."))
+    else:
+        cmd.extend(("--files", "--", "."))
+
+    try:
+        proc = subprocess.Popen(
+            cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, ValueError):
+        return None
+    expired = threading.Event()
+
+    def stop() -> None:
+        with suppress(OSError):
+            proc.kill()
+
+    def expire() -> None:
+        expired.set()
+        stop()
+
+    watchdog = threading.Timer(5, expire)
+    watchdog.daemon = True
+    watchdog.start()
+    files: list[str] = []
+    folded = needle.casefold()
+    pending = b""
+    scanned = 0
+    try:
+        assert proc.stdout is not None
+        while chunk := proc.stdout.read1(64 * 1024):
+            *names, pending = (pending + chunk).split(b"\0")
+            for raw in names:
+                scanned += 1
+                if scanned > 200_000 or expired.is_set():
+                    return None if expired.is_set() else files
+                try:
+                    rel = Path(raw.decode("utf-8")).as_posix()
+                except UnicodeDecodeError:
+                    continue
+                path = Path(rel)
+                if (not path.parts or path.is_absolute() or ".." in path.parts
+                        or any(part in excluded for part in path.parts[:-1])
+                        or (not show_hidden and any(part.startswith(".") for part in path.parts))
+                        or (suffix and not path.name.casefold().endswith("." + suffix))):
+                    continue
+                if mode == "content":
+                    try:
+                        safe_project_path(root, rel)
+                    except (OSError, ValueError, HTTPException):
+                        continue
+                elif folded not in rel.casefold():
+                    continue
+                files.append(rel)
+                if len(files) >= limit:
+                    return files
+        return files if proc.wait() in (0, 1) and not expired.is_set() else None
+    except OSError:
+        return None
+    finally:
+        watchdog.cancel()
+        proc.stdout.close()
+        if proc.poll() is None:
+            stop()
+        proc.wait()
+
+
 def _search_project_files(root: Path, needle: str, limit: int, show_hidden: bool, mode: str, extension: str) -> list[str]:
     import os
 
+    suffix = extension.strip().casefold().lstrip(".")
+    rg = locate_ripgrep() if settings.enhanced_search else None
+    if rg is not None:
+        fast = _search_project_rg(root, needle, limit, show_hidden, mode, suffix, rg.path)
+        # rg 自动识别 Unicode BOM；非 ASCII 未命中时保留旧版 GB18030 解码兜底。
+        if fast is not None and (fast or mode != "content" or needle.isascii()):
+            return fast
+
+    needle = needle.casefold()
     results: list[str] = []
     scanned = 0
     bytes_left = 64 * 1024 * 1024
-    suffix = extension.strip().casefold().lstrip(".")
     for dirpath, dirnames, filenames in os.walk(root):
         if show_hidden:
             # 即使开启 show_hidden，也避免递归进入 .git 对象库与 node_modules 造成阻塞

@@ -1,10 +1,20 @@
-/** Switch —— 统一开关（Radix Switch）
- *
- * 签名与旧实现保持兼容：`checked` + `onChange(v: boolean)`，
- * 因此 settings/shared.tsx 的 Sw、NavPages 的 SwitchRow 可直接改为 re-export，
- * 消除此前三套并行实现（ui/Switch.tsx、.ui-switch、.sp-switch）。
- */
-import * as RadixSwitch from "@radix-ui/react-switch";
+import { h } from "vue";
+import { NSwitch, type SwitchProps as NSwitchProps } from "naive-ui/es/switch";
+import { NaiveHost } from "./NaiveHost";
+import { useControlLabel } from "./ControlLabel";
+
+// plan-20261212-1：运行时切换主题无需重建控件，颜色交给当前窗口的设计令牌。
+const theme = {
+  railColor: "var(--control-rail)",
+  railColorActive: "var(--accent)",
+  buttonColor: "var(--control-thumb)",
+  buttonBoxShadow: "0 1px 3px rgb(0 0 0 / 18%)",
+  boxShadowFocus: "none",
+  railWidthSmall: "36px",
+  railHeightSmall: "20px",
+  buttonHeightSmall: "16px",
+  buttonWidthSmall: "16px",
+} satisfies NSwitchProps["themeOverrides"];
 
 interface SwitchProps {
   checked: boolean;
@@ -15,15 +25,16 @@ interface SwitchProps {
 }
 
 export function Switch({ checked, onChange, disabled = false, className = "", ...rest }: SwitchProps) {
+  const label = useControlLabel(rest["aria-label"]);
   return (
-    <RadixSwitch.Root
-      className={`ui-switch-root ${className}`.trim()}
-      checked={checked}
-      disabled={disabled}
-      onCheckedChange={onChange}
-      aria-label={rest["aria-label"]}
-    >
-      <RadixSwitch.Thumb className="ui-switch-thumb" />
-    </RadixSwitch.Root>
+    <NaiveHost className={`ui-switch-root ${className}`.trim()} node={h(NSwitch, {
+      size: "small",
+      value: checked,
+      disabled,
+      "aria-disabled": disabled,
+      ...label,
+      themeOverrides: theme,
+      onUpdateValue: (value: boolean | string | number) => onChange(value === true),
+    })} />
   );
 }

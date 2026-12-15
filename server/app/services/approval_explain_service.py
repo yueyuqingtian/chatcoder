@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import logging
 
+from app.models.response_text import strip_context_marker
+
 logger = logging.getLogger(__name__)
 
 # 解释输出的条目上限（前端按行渲染；提示词已约束条数，此处兜底截断防跑飞）
@@ -168,7 +170,7 @@ async def explain_approval(db, approval_id: str) -> None:
         async for event in provider.stream_structured(request):
             etype = event.get("type")
             if etype == "content":
-                delta = event.get("delta") or ""
+                delta = strip_context_marker(event.get("delta") or "")
                 if not delta:
                     continue
                 collected += delta

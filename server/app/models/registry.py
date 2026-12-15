@@ -584,12 +584,13 @@ async def _pick_credential(db: AsyncSession, provider, exclude: set[int] | None 
     exclude = exclude or set()
     pid = db_provider_id or provider.id
     creds = await credential_service.list_credentials(db, pid)
+    candidates = [c for c in creds if c.id not in exclude]
     strategy = getattr(provider, "credential_strategy", None) or "sticky"
     fmt = (provider.api_format or "openai").lower()
     if fmt == "ta3":
         # ta3 保持现状：旧的粘性/轮转排序与冷却硬过滤（既有单测与线上行为不变）
         avail = credential_service.available_credentials(
-            creds, strategy=strategy, provider_id=pid, rotate=True,
+            candidates, strategy=strategy, provider_id=pid, rotate=True,
         )
         # v47 修复：额度耗尽会让凭据进入冷却，而这里是**硬过滤**——全部凭据都在冷却时
         # avail 为空，上层直接返回 provider_credential_unavailable，请求根本没发出去
@@ -598,18 +599,16 @@ async def _pick_credential(db: AsyncSession, provider, exclude: set[int] | None 
         # 让远端来判定是否真的没有额度；真正的失败会再次上报，不会卡死在本地。
         # 用 order_credentials 而非 rank_credentials：前者不创建进程内健康状态，
         # ta3 继续沿用自己那套"粘性/优先级"语义，不引入新的记账副作用。
-        # exclude 里的凭据不参与兜底，否则重试会无限撞同一个 Key。
+        # plan-20261126-credential-retry：先排除已试凭据，避免它们挡住冷却中的备用账号。
         if not avail:
-            _enabled = [c for c in creds
-                        if getattr(c, "is_active", True) and c.id not in exclude]
+            _enabled = [c for c in candidates if getattr(c, "is_active", True)]
             if _enabled:
                 avail = credential_service.order_credentials(
                     _enabled, strategy=strategy, rotate=False, provider_id=pid,
                 )
     else:
         # 非 ta3：健康排序——暂缓者只排到队尾、不做硬过滤，也不再推进轮转游标
-        avail = credential_service.rank_credentials(creds, strategy=strategy)
-    avail = [c for c in avail if c.id not in exclude]
+        avail = credential_service.rank_credentials(candidates, strategy=strategy)
     for c in avail:
         if c.api_key:
             return c, c.api_key
@@ -813,7 +812,7 @@ class ModelRegistry:
                 api_format=api_format, provider=provider,
             ), "provider_credential"
         if p is not None:
-            _attach_credential_meta(p, provider.id, chosen.id)
+            _attach_credential_meta(p, provider.id, chosen.id, legacy=(api_format == "ta3"))
         return p, reason, chosen.id
 
     async def get_provider_for_agent(

@@ -31,7 +31,7 @@ const dependencies: Record<string, unknown> = {
   "../ui": { Tooltip: childrenView },
   "../ui/usePresence": { motionDisabled: () => false },
   "../ui/ViewportBlock": { ViewportBlock: childrenView },
-  "../icons": { IconRotateCcw: empty, IconArrowToggle: empty },
+  "../icons": { IconClock: empty, IconRotateCcw: empty, IconArrowToggle: empty },
   "../../perf/metrics": { recordComponentRender: empty },
   "../MarkdownContent": { MarkdownContent: childrenView },
   "./MessageActions": { MessageActions: ({ scope }: { scope: string }) => createElement("span", null, `${scope}操作`) },
@@ -47,15 +47,20 @@ const dependencies: Record<string, unknown> = {
   "../../plugins/registry": { PluginSlot: ({ slot, meta, nodes }: { slot: string; meta?: { name: string }; nodes?: unknown }) =>
     createElement("span", null, slot === "subagent-card" ? `子代理：${meta?.name}` : slot === "tool-tree" ? JSON.stringify(nodes) : slot) },
 };
-const source = readFileSync(new URL("../src/components/chat/TurnGroup.tsx", import.meta.url), "utf8");
-const compiled = ts.transpileModule(source, { fileName: "TurnGroup.tsx",
-  compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
-const componentModule = { exports: {} as { TurnGroup: typeof TurnGroupComponent } };
-new Function("require", "module", "exports", compiled)((id: string) => {
-  if (Object.hasOwn(dependencies, id)) return dependencies[id];
-  if (id === "react" || id === "react/jsx-runtime") return require(id);
-  throw new Error(`未隔离的组件依赖：${id}`);
-}, componentModule, componentModule.exports);
+function loadView<T>(fileName: string): T {
+  const source = readFileSync(new URL("../src/components/chat/" + fileName, import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, { fileName,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const componentModule = { exports: {} as T };
+  new Function("require", "module", "exports", compiled)((id: string) => {
+    if (Object.hasOwn(dependencies, id)) return dependencies[id];
+    if (id === "react" || id === "react/jsx-runtime") return require(id);
+    throw new Error(`未隔离的组件依赖：${id}`);
+  }, componentModule, componentModule.exports);
+  return componentModule.exports;
+}
+dependencies["./ChatCollapse"] = loadView("ChatCollapse.tsx");
+const { TurnGroup } = loadView<{ TurnGroup: typeof TurnGroupComponent }>("TurnGroup.tsx");
 
 const msg = (id: number, type: string, content: Record<string, unknown>): MessageOut => ({
   id, session_id: 1, turn_id: 10, thread_id: null, sender_type: "agent", sender_id: 1,
@@ -67,7 +72,7 @@ const final = msg(6, MsgType.Text, { text: "最终汇报" });
 function render(messages: MessageOut[], overrides: Partial<Props> = {}): string {
   const entry = timeline.buildTimeline(messages)[0];
   assert.equal(entry.kind, "turn");
-  return renderToStaticMarkup(createElement(componentModule.exports.TurnGroup, {
+  return renderToStaticMarkup(createElement(TurnGroup, {
     entry, isRunning: false, globalRunning: false, latestUserId: 0, flowErrorTurnId: null,
     hiddenTurnErrors: [], turnStatus: "completed", ...overrides,
   }));

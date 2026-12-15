@@ -13,12 +13,12 @@
   background: var(--surface-dialog);
   border: 1px solid var(--surface-inset-border);
   border-radius: var(--r-pop);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, calc(0.18 * var(--shadow-strength, 1))), 0 4px 14px rgba(0, 0, 0, calc(0.08 * var(--shadow-strength, 1)));
+  box-shadow: var(--shadow-lg);
 }
 /* plan-128-518：overflow:clip 禁止程序化滚动——弹窗内浮层聚焦时浏览器会尝试“把焦点项滚入可视区”，
  * overflow:hidden 仍可被滚动（弹窗被推走、变大），clip 则根本不可滚动；旧浏览器回落 hidden。 */
 .ui-dialog-content { overflow: hidden; overflow: clip; }
-.ui-dialog-content[data-state="open"] { animation: mo-pop-in var(--dur-spring-long) var(--spring-soft) backwards; --pop-dy: 10px; }
+.ui-dialog-content[data-state="open"] { animation: mo-pop-in var(--dur-4) var(--ease-emphasized-decel) backwards; --pop-dy: 6px; }
 .ui-dialog-content[data-state="closed"] { animation: mo-pop-out var(--dur-2) var(--ease-emphasized-accel) both; --pop-dy: 6px; }
 .ui-dialog-head {
   align-items: center;
@@ -27,7 +27,7 @@
   background: transparent;
 }
 .ui-dialog-title { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; color: var(--text-1); line-height: 1.35; }
-.ui-dialog-subtitle { font-size: 12.5px; color: var(--text-2); margin-top: 4px; }
+.ui-dialog-subtitle { font-size: var(--fs-label); line-height: var(--lh-description); color: var(--text-2); margin-top: 4px; }
 .ui-dialog-close { width: var(--ic-btn-md); height: var(--ic-btn-md); border-radius: var(--r-ctl); color: var(--text-2); }
 .ui-dialog-body { padding: 10px 24px 18px; }
 .ui-dialog-footer {
@@ -165,7 +165,7 @@
   text-align: left;
   cursor: pointer;
   user-select: none;
-  transition: background var(--dur-1) var(--ease-standard), color var(--dur-1) var(--ease-standard);
+  transition: var(--transition-feedback);
 }
 .pop-item:hover,
 .pop-item.is-hl,
@@ -317,6 +317,7 @@
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
+  word-break: keep-all;
   font-variant-numeric: tabular-nums;
 }
 .ui-badge.bd-xs { height: var(--badge-h-xs); padding: 0 6px; font-size: 10.5px; }
@@ -345,10 +346,11 @@
   gap: 2px;
   padding: 3px;
   border-radius: var(--r-md);
-  background: color-mix(in oklab, var(--text-1) 6%, transparent);
+  background: var(--bg-hover);
   isolation: isolate;
 }
-.ui-seg.seg-block { display: flex; }
+/* plan-20261213-collab-panel：极窄容器内保留完整标签和键盘切换，避免选项与滑块越过轨道。 */
+.ui-seg.seg-block { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .ui-seg.seg-block .ui-seg-item { flex: 1; justify-content: center; }
 .ui-seg-thumb {
   position: absolute;
@@ -356,11 +358,10 @@
   bottom: 3px;
   left: 0;
   z-index: 0;
-  /* 嵌套圆角：外轨 8px - 内距 3px ≈ 内块 4px（--r-sm），同心不臃肿 */
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--color-card);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px color-mix(in oklab, var(--text-1) 6%, transparent);
-  transition: transform var(--dur-spring) var(--spring-snappy), width var(--dur-spring) var(--spring-snappy);
+  transition: transform var(--dur-3) var(--ease-emphasized-decel), width var(--dur-3) var(--ease-emphasized-decel);
 }
 :root[data-theme="dark"] .ui-seg-thumb { background: color-mix(in oklab, var(--color-neutral-50) 14%, transparent); }
 .ui-seg-item {
@@ -370,7 +371,7 @@
   align-items: center;
   gap: 6px;
   border: none;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text-2);
   font: inherit;
@@ -382,7 +383,8 @@
 .ui-seg.seg-sm .ui-seg-item { height: 24px; padding: 0 10px; font-size: 12px; }
 .ui-seg.seg-md .ui-seg-item { height: 28px; padding: 0 12px; font-size: 13px; }
 .ui-seg-item:hover:not(:disabled) { color: var(--text-1); }
-.ui-seg-item.is-active { color: var(--text-1); }
+.ui-seg-item.is-active { color: var(--action-ink); }
+.ui-seg-item:focus-visible .ui-seg-label { text-decoration: underline; text-underline-offset: 3px; }
 .ui-seg-item:disabled { opacity: 0.45; cursor: not-allowed; }
 .ui-seg-count { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
@@ -587,10 +589,8 @@
   background: color-mix(in oklab, var(--pick-c) 12%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--pick-c) 55%, transparent);
 }
-.pd-icon-cell.is-active .proj-ic .ph-duo { opacity: 0.32; }
 /* 单色线稿：取宿主文字色，不画底色层 */
 .proj-ic.is-mono { color: inherit; }
-.proj-ic.is-mono .ph-duo { opacity: 0 !important; }
 
 .pd-colors {
   display: flex;

@@ -584,6 +584,26 @@ class Settings(BaseSettings):
     def default_model_ready(self) -> bool:
         return bool(self.default_llm_base_url and self.default_llm_api_key and self.default_llm_model)
 
+    # ── 协作模式配置（plan-20261213-collab-overhaul）──
+    collab_default_mode: str = "relay"
+    collab_handoff_rounds: int = 4
+    collab_handoff_max_chars: int = 8000
+    collab_handoff_include_tools: bool = True
+    collab_system_prompt: str = ""
+    collab_codex_sandbox: str = "workspace-write"
+    collab_codex_approval: str = "on-request"
+    collab_codex_path: str = ""
+    collab_agy_mode: str = "auto"
+    collab_agy_skip_permissions: bool = False
+    collab_agy_sandbox: bool = False
+    collab_agy_path: str = ""
+    collab_chatcoder_approval: str = "ask"
+    collab_member_timeout_sec: int = 900
+    # plan-20261213-collab-flow-overhaul：与常规模式保持一致，默认折叠多工具调用并展示预览轮播。
+    collab_auto_expand_tools: bool = False
+    collab_auto_expand_thinking: bool = False
+    collab_show_context_bar: bool = True
+
 
 RETRY_MAX_COUNT = 20
 RETRY_MAX_INTERVAL_SECONDS = 3600

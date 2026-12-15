@@ -233,26 +233,20 @@ export function GeneralPanel() {
     });
   };
 
+  // plan-20261213-pages：失败时只保留可操作的重试入口，不让 pointer-events:none 连重试一起锁住。
+  if (loadError) return (
+    <Section>
+      <CardRow title={<span role="alert">未能加载设置</span>} desc="已暂停编辑，以免默认值覆盖已保存的配置。">
+        <Button size="sm" variant="secondary" onClick={() => void load()}>重试</Button>
+      </CardRow>
+    </Section>
+  );
+  if (!loaded) return <Section><CardRow title={<span role="status">正在加载设置…</span>} /></Section>;
+
   return (
-    <div
-      className="settings-card-stack sc-stack"
-      style={loaded ? undefined : { pointerEvents: "none", opacity: loadError ? 0.5 : 1 }}
-    >
-      {loadError && (
-        <Section>
-          <div
-            role="alert"
-            style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-3)" }}
-          >
-            <span style={{ color: "var(--warning)" }}>
-              设置加载失败，当前显示的是默认值；为避免覆盖已保存的配置，修改已暂停保存。
-            </span>
-            <Button size="sm" variant="secondary" onClick={() => void load()}>重试</Button>
-          </div>
-        </Section>
-      )}
+    <div className="settings-card-stack sc-stack">
       <Section>
-        <CardRow title={t("gp.language")} desc={t("gp.language_desc")}>
+        <CardRow className="is-compact" title={t("gp.language")} desc={t("gp.language_desc")}>
           <Select
             value={ui.language}
             onChange={(v) => ui.setLanguage(v as "zh" | "en")}

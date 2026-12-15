@@ -357,7 +357,7 @@ function DesktopBasicSection() {
       <Section flush>
         <CardRow title={t("dp.status")} desc={t("dp.status_desc")}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-            <span style={{ fontSize: 12, color: "var(--text-3)" }}>{statusText}</span>
+            <span style={{ fontSize: "var(--fs-sm)", color: "var(--text-3)" }}>{statusText}</span>
             {/* 内核缺失时按钮置灰，悬停说明原因；外层 span 只做事件宿主，不改变布局 */}
             <Tooltip
               content={t("dp.status.missing_hint")}

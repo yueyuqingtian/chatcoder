@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from app.core.ripgrep_env import locate_ripgrep
+
 _LABELS = {
     "pwsh": "PowerShell 7",
     "powershell": "Windows PowerShell 5",
@@ -50,13 +52,18 @@ def failure_hint(command: str, output: str, kind: str) -> str:
             hints.append(text)
 
     if is_ps and re.search(r"\bSelect-String\b[^|;]*\s-Recurse\b", cmd, re.I):
-        add("Select-String 没有 -Recurse 参数：用 `Get-ChildItem -Recurse -Include *.java | Select-String -Pattern 'x'`，"
-            "或直接用 fs_grep 工具（更快，可按扩展名过滤）。")
+        if locate_ripgrep() is not None:
+            add('Select-String 没有 -Recurse 参数：用 `rg -n -g "*.java" -- "x" .`，或用 fs_grep 工具。')
+        else:
+            add("Select-String 没有 -Recurse 参数：可直接用 fs_grep 工具按扩展名过滤。")
     if is_ps and re.search(r"(?:\|\s*|^\s*)(?:head|tail)\b", cmd):
         add("PowerShell 没有 head / tail：用 `| Select-Object -First N` / `-Last N`，读文件末尾用 `Get-Content 文件 -Tail N`。")
     if kind in ("pwsh", "powershell", "cmd") and re.search(r"(?:^|[|;&]\s*)(?:grep|sed|awk|xargs)\b", cmd):
-        add(f"当前 shell 是 {label}，没有 grep / sed / awk：搜索文件内容请用 fs_grep 工具"
-            + ("，或 Select-String。" if is_ps else "，或 findstr。"))
+        if locate_ripgrep() is not None:
+            add(f'当前 shell 是 {label}：搜索请用 `rg -n -- "关键词" .`，或用 fs_grep 工具。')
+        else:
+            add(f"当前 shell 是 {label}，没有 grep / sed / awk：搜索文件内容请用 fs_grep 工具"
+                + ("，或 Select-String。" if is_ps else "，或 findstr。"))
     if is_ps and re.search(r"(?:^|[|;&]\s*)ls\s+-[a-zA-Z]{2,}", cmd):
         add("PowerShell 的 ls 是 Get-ChildItem 的别名，不支持 -la 这类参数：用 `Get-ChildItem -Force`。")
     if kind == "powershell" and re.search(r"&&|\|\|", cmd):

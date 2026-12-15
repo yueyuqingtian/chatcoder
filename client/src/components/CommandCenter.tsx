@@ -11,9 +11,13 @@
  *    （点了没反应），现改为复用已实现的 `chatcoder:composer-prefill` 通道，
  *    把命令写入输入框并聚焦，用户可继续补参数后发送。
  */
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api/client";
+import * as Modal from "@radix-ui/react-dialog";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { api, previewApi } from "../api/client";
+import { nextResult, splitResultPath, searchScope } from "../utils/workspaceNavigation";
 import { useChatStore } from "../store/chat";
+import { useBot } from "./collaboration/store";
+import { Button, Dialog } from "./ui";
 import { usePanelStore } from "../store/panel";
 import { useI18n } from "../store/i18n";
 import { formatRelativeTime } from "../utils/time";
@@ -60,22 +64,56 @@ function openFileAt(path: string) {
   panel.setPreviewPath(path);
 }
 
-export function CommandCenter() {
+// plan-20261213-pages：新任务页没有右栏，窄窗口也会自动收起。此时只读预览，不创建会话或改变面板偏好。
+interface FileTarget { project: number; path: string; session: number | null }
+
+function FilePeek({ target, onClose }: { target: FileTarget; onClose: () => void }) {
+  const { language } = useI18n();
+  const en = language === "en";
+  const [file, setFile] = useState<{ content?: string; truncated?: boolean }>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let expired = false;
+    const request = target.session == null
+      ? api.readProjectFile(target.project, target.path)
+      : previewApi.text({ source: "project", project_id: target.project, session_id: target.session, path: target.path });
+    request.then((result) => { if (!expired) setFile(result); })
+      .catch(() => { if (!expired) setFailed(true); });
+    return () => { expired = true; };
+  }, [target]);
+  return (
+    <Dialog open onClose={onClose} size="wide" title={splitResultPath(target.path).name} subtitle={target.path}>
+      {failed ? <div role="alert">{en ? "Text preview unavailable." : "暂时无法以文本预览此文件。"}</div>
+        : !file ? <div role="status">{en ? "Loading…" : "读取中…"}</div>
+          : <>{file.truncated && <div role="status">{en ? "Partial preview" : "只预览部分内容"}</div>}
+            <pre className="cmd-file-peek">{file.content || (en ? "Empty file" : "空文件")}</pre></>}
+    </Dialog>
+  );
+}
+
+export function CommandCenter({ panelFits }: { panelFits: boolean }) {
   const { t, language } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<TabKey>("all");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const wasComposerFocusedRef = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const listId = useId();
+  const en = language === "en";
+  const [peek, setPeek] = useState<FileTarget | null>(null);
   const sessions = useChatStore((s) => s.sessions);
   const switchSession = useChatStore((s) => s.switchSession);
   const currentSessionId = useChatStore((s) => s.currentSessionId);
   const currentProjectId = useChatStore((s) => s.currentProjectId);
 
   // S2：文件搜索结果（「文件」tab）——debounce 200ms，避免逐键打后端
-  const [fileResults, setFileResults] = useState<string[]>([]);
-  const [fileLoading, setFileLoading] = useState(false);
+  const [search, setSearch] = useState<{ key: string; files: string[]; failed?: boolean } | null>(null);
+  const fileQuery = tab === "file" && open ? query.trim() : "";
+  const fileKey = searchScope(currentProjectId, currentSessionId, fileQuery);
+  // 结果必须属于当前关键字、项目与工作树；下一请求尚在防抖时，Enter 也不能打开上一轮的文件。
+  const fileResults = search?.key === fileKey ? search.files : [];
+  const fileLoading = !!fileKey && search?.key !== fileKey;
 
   const slashCommands = useMemo(() => [
     { cmd: "/plan", desc: t("cmd.slash_plan") },
@@ -88,7 +126,12 @@ export function CommandCenter() {
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (e.isComposing || e.repeat || e.defaultPrevented) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (!(document.activeElement instanceof HTMLElement && document.activeElement.closest(".cmd-center"))) {
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }
+        setPeek(null);
         e.preventDefault();
         setOpen((v) => !v);
         setQuery("");
@@ -106,40 +149,40 @@ export function CommandCenter() {
 
   // 新建任务（Ctrl+N 或面板内「新建任务」）时命令中心若开着，一并收起
   useEffect(() => {
-    const onNewTask = () => setOpen(false);
+    const onNewTask = () => { opener.current = null; setOpen(false); setPeek(null); };
     window.addEventListener("chatcoder:new-task", onNewTask);
     return () => window.removeEventListener("chatcoder:new-task", onNewTask);
   }, []);
 
   useEffect(() => {
-    if (open) {
-      const el = document.activeElement;
-      wasComposerFocusedRef.current = !!(el && el.tagName === "TEXTAREA" && el.closest(".composer-input"));
-      setTimeout(() => inputRef.current?.focus(), 10);
-    } else setQuery("");
-  }, [open]);
-
-  // S2：文件搜索（仅「文件」tab 且有查询时请求；项目切换/关闭弹窗自动清理）
-  useEffect(() => {
-    if (!open || tab !== "file") return;
-    const q = query.trim();
-    if (!q || currentProjectId == null) { setFileResults([]); setFileLoading(false); return; }
-    let cancelled = false;
-    setFileLoading(true);
+    if (!fileKey || currentProjectId == null) { setSearch(null); return; }
+    const controller = new AbortController();
+    const { signal } = controller;
     const timer = window.setTimeout(() => {
-      api.projectFileSearch(currentProjectId, q, 60)
-        .then((list) => { if (!cancelled) setFileResults(list ?? []); })
-        .catch(() => { if (!cancelled) setFileResults([]); })
-        .finally(() => { if (!cancelled) setFileLoading(false); });
+      api.projectFileSearch(currentProjectId, fileQuery, 60, false, { sessionId: currentSessionId, signal })
+        .then((files) => { if (!signal.aborted) setSearch({ key: fileKey, files }); })
+        .catch(() => { if (!signal.aborted) setSearch({ key: fileKey, files: [], failed: true }); });
     }, 200);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [open, tab, query, currentProjectId]);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [fileKey, fileQuery, currentProjectId, currentSessionId]);
 
-  const closeAndRestoreFocus = () => {
+  const runEntry = (entry: Entry) => {
+    // 普通关闭才返回发起位置；执行跳转后焦点由目标控件接手。
+    opener.current = null;
     setOpen(false);
-    if (wasComposerFocusedRef.current) {
-      window.dispatchEvent(new CustomEvent("chatcoder:focus-composer"));
+    entry.run();
+  };
+
+  const openResult = (path: string) => {
+    if (currentProjectId == null) return;
+    opener.current = null;
+    setOpen(false);
+    if (!panelFits || currentSessionId == null || useBot.getState().enabled) {
+      setPeek({ project: currentProjectId, path, session: currentSessionId });
+      return;
     }
+    window.dispatchEvent(new CustomEvent("chatcoder:leave-settings"));
+    openFileAt(path);
   };
 
   const groups = useMemo<Group[]>(() => {
@@ -158,8 +201,9 @@ export function CommandCenter() {
           label: s.title || `会话 #${s.id}`,
           hint: formatRelativeTime(s.last_activity_at, language),
           run: () => {
+            if (useBot.getState().enabled) useBot.getState().toggle(false);
             if (s.id !== currentSessionId) void switchSession(s.id);
-            window.dispatchEvent(new CustomEvent("chatcoder:focus-composer"));
+            window.dispatchEvent(new CustomEvent("chatcoder:leave-settings"));
           },
         }));
       if (matches.length > 0) out.push({ title: t("cmd.recent_tasks"), items: matches });
@@ -217,117 +261,132 @@ export function CommandCenter() {
   }, [query, tab, sessions, currentSessionId, switchSession, t, language, slashCommands]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
-  useEffect(() => { setActive(0); }, [query, tab]);
+  const count = tab === "file" ? fileResults.length : flat.length;
+  const selected = Math.max(0, Math.min(active, count - 1));
+  const optionId = (i: number) => listId + "-option-" + i;
+  useEffect(() => { setActive(0); }, [query, tab, currentProjectId, currentSessionId]);
+  useEffect(() => {
+    if (!open || !count) return;
+    document.getElementById(listId + "-option-" + selected)?.scrollIntoView({ block: "nearest" });
+  }, [open, selected, count, listId, tab, query]);
+  const optionProps = (idx: number) => ({
+    id: optionId(idx), role: "option", "aria-selected": idx === selected,
+    className: "cmd-center-item" + (idx === selected ? " active" : ""),
+    onMouseMove: () => { if (idx !== selected) setActive(idx); },
+    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+  });
 
+  if (peek) return <FilePeek target={peek} onClose={() => setPeek(null)} />;
   if (!open) return null;
   let rowIdx = -1;
   return (
-    <div className="cmd-center-overlay" onMouseDown={closeAndRestoreFocus}>
-      <div className="cmd-center" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="cmd-center-input-wrap">
-          <IconSearch size={15} />
-          <input
-            ref={inputRef}
-            className="cmd-center-input"
-            placeholder={t("cmd.placeholder")}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") { e.preventDefault(); closeAndRestoreFocus(); return; }
-              if (tab === "file") {
-                // S2：文件 tab 的键盘导航（↑↓ 移动、Enter 打开）
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  return;
-                }
-                if (e.key === "Enter" && fileResults.length > 0) {
-                  e.preventDefault();
-                  closeAndRestoreFocus();
-                  openFileAt(fileResults[0]);
-                  return;
-                }
-                return;
-              }
-              if (e.key === "ArrowDown") { e.preventDefault(); setActive((i) => Math.min(flat.length - 1, i + 1)); return; }
-              if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(0, i - 1)); return; }
-              if (e.key === "Enter" && flat[active]) { e.preventDefault(); closeAndRestoreFocus(); flat[active].run(); return; }
-            }}
-          />
-        </div>
-        <div className="cmd-center-tabs">
-          {([["all", t("cmd.tab_all")], ["action", t("cmd.tab_action")], ["task", t("cmd.tab_task")], ["file", t("cmd.tab_file")]] as [TabKey, string][]).map(([k, label]) => (
-            <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
-              {k === "all" && <IconLayers size={12} />}
-              {k === "action" && <IconZap size={12} />}
-              {k === "task" && <IconMessageSquare size={12} />}
-              {k === "file" && <IconFileText size={12} />}
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="cmd-center-list">
-          {tab === "file" ? (
-            currentProjectId == null ? (
-              <div className="cmd-center-empty">请先在左侧选择一个项目，再搜索项目内文件</div>
-            ) : !query.trim() ? (
-              <div className="cmd-center-empty">输入文件名或路径片段开始搜索</div>
-            ) : fileLoading ? (
-              <div className="cmd-center-empty">搜索中…</div>
-            ) : fileResults.length === 0 ? (
-              <div className="cmd-center-empty">{t("cmd.no_match")}</div>
-            ) : (
-              <div className="cmd-center-group">
-                <div className="cmd-center-group-title">文件（{fileResults.length}）</div>
-                {fileResults.map((p) => {
-                  const idx = p.lastIndexOf("/");
-                  const dir = idx >= 0 ? p.slice(0, idx) : "";
-                  const name = idx >= 0 ? p.slice(idx + 1) : p;
-                  return (
-                    <div
-                      key={p}
-                      className="cmd-center-item"
-                      onClick={() => { closeAndRestoreFocus(); openFileAt(p); }}
-                    >
-                      <span className="cmd-center-item-icon"><IconFileText size={14} /></span>
-                      <span className="cmd-center-item-label">
-                        <span className="cmd-center-file-name">{highlight(name, query.trim())}</span>
-                        {dir && <span className="cmd-center-file-dir">{dir}</span>}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )
-          ) : (
-            <>
-              {groups.map((g) => (
-                <div className="cmd-center-group" key={g.title}>
-                  <div className="cmd-center-group-title">{g.title}</div>
-                  {g.items.map((item) => {
-                    rowIdx++;
-                    const idx = rowIdx;
-                    return (
-                      <div
-                        key={idx}
-                        className={`cmd-center-item${idx === active ? " active" : ""}`}
-                        onMouseEnter={() => setActive(idx)}
-                        onClick={() => { setOpen(false); item.run(); }}
-                      >
-                        <span className="cmd-center-item-icon">{item.icon}</span>
-                        <span className="cmd-center-item-label">{highlight(item.label, query.trim())}</span>
-                        {item.hint && <span className="cmd-center-item-hint">{item.hint}</span>}
-                      </div>
-                    );
-                  })}
-                </div>
+    <Modal.Root open onOpenChange={setOpen}>
+      <Modal.Portal>
+        <Modal.Overlay className="cmd-center-overlay">
+          <Modal.Content className="cmd-center" aria-describedby={undefined}
+            onOpenAutoFocus={(e) => { e.preventDefault(); inputRef.current?.focus(); }}
+            onCloseAutoFocus={(e) => { e.preventDefault(); opener.current?.focus({ preventScroll: true }); }}
+            onEscapeKeyDown={(e) => { if (e.isComposing || e.keyCode === 229) e.preventDefault(); }}>
+            <Modal.Title className="cmd-center-heading">{t("cmd.placeholder")}</Modal.Title>
+            <div className="cmd-center-input-wrap">
+              <IconSearch size={15} />
+              <input
+                ref={inputRef}
+                className="cmd-center-input" role="combobox" aria-label={t("cmd.placeholder")}
+                aria-autocomplete="list" aria-controls={listId} aria-expanded="true"
+                aria-activedescendant={count ? optionId(selected) : undefined}
+                placeholder={t("cmd.placeholder")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229 || count === 0) return;
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setActive(nextResult(selected, count, e.key === "ArrowDown" ? 1 : -1));
+                  }
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (tab === "file") openResult(fileResults[selected]);
+                    else runEntry(flat[selected]);
+                  }
+                }}
+              />
+            </div>
+            <div className="cmd-center-tabs">
+              {([["all", t("cmd.tab_all")], ["action", t("cmd.tab_action")], ["task", t("cmd.tab_task")], ["file", t("cmd.tab_file")]] as [TabKey, string][]).map(([k, label]) => (
+                <Button key={k} variant="ghost" size="sm" aria-pressed={tab === k}
+                  onClick={() => { setTab(k); inputRef.current?.focus(); }}>
+                  {k === "all" && <IconLayers size={12} />}
+                  {k === "action" && <IconZap size={12} />}
+                  {k === "task" && <IconMessageSquare size={12} />}
+                  {k === "file" && <IconFileText size={12} />}
+                  {label}
+                </Button>
               ))}
-              {flat.length === 0 && (
-                <div className="cmd-center-empty">{t("cmd.no_match")}</div>
+            </div>
+            <div id={listId} className="cmd-center-list" role="listbox" aria-label={en ? "Results" : "搜索结果"} aria-busy={fileLoading}>
+              {tab === "file" ? (
+                currentProjectId == null ? (
+                  <div className="cmd-center-empty">{en ? "Choose a project in the sidebar first." : "请先在左侧选择项目，再搜索项目内的文件"}</div>
+                ) : !query.trim() ? (
+                  <div className="cmd-center-empty">{en ? "Search by filename or path" : "输入文件名或路径片段开始搜索"}</div>
+                ) : fileLoading ? (
+                  <div className="cmd-center-empty" role="status">{en ? "Searching…" : "搜索中…"}</div>
+                ) : search?.failed ? (
+                  <div className="cmd-center-empty" role="alert">{en ? "Unable to search. Try again." : "搜索失败，请重试。"}</div>
+                ) : fileResults.length === 0 ? (
+                  <div className="cmd-center-empty">{t("cmd.no_match")}</div>
+                ) : (
+                  <div className="cmd-center-group">
+                    <div className="cmd-center-group-title">{t("cmd.tab_file")} · {fileResults.length}</div>
+                    {fileResults.map((p, i) => {
+                      const { name, dir } = splitResultPath(p);
+                      return (
+                        <div key={p} {...optionProps(i)} onClick={() => openResult(p)}>
+                          <span className="cmd-center-item-icon"><IconFileText size={14} /></span>
+                          <span className="cmd-center-item-label is-file">
+                            <span className="cmd-center-file-name">{highlight(name, query.trim())}</span>
+                            {dir && <span className="cmd-center-file-dir">{highlight(dir, query.trim())}</span>}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              ) : (
+                <>
+                  {groups.map((g) => (
+                    <div className="cmd-center-group" key={g.title}>
+                      <div className="cmd-center-group-title">{g.title}</div>
+                      {g.items.map((item) => {
+                        rowIdx++;
+                        const idx = rowIdx;
+                        return (
+                          <div
+                            key={idx}
+                            {...optionProps(idx)}
+                            onClick={() => runEntry(item)}
+                          >
+                            <span className="cmd-center-item-icon">{item.icon}</span>
+                            <span className="cmd-center-item-label">{highlight(item.label, query.trim())}</span>
+                            {item.hint && <span className="cmd-center-item-hint">{item.hint}</span>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                  {flat.length === 0 && (
+                    <div className="cmd-center-empty">{t("cmd.no_match")}</div>
+                  )}
+                </>
               )}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+            </div>
+            <div className="cmd-center-footer" aria-hidden="true">
+              <span>↑ ↓ {en ? "Navigate" : "选择"}</span><span>Enter {en ? "Open" : "打开"}</span><span>Esc {en ? "Close" : "关闭"}</span>
+            </div>
+          </Modal.Content>
+        </Modal.Overlay>
+      </Modal.Portal>
+    </Modal.Root>
   );
 }

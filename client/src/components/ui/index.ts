@@ -28,7 +28,7 @@ export { Pagination } from "./Pagination";
 export { Section } from "./Section";
 export { Empty } from "./Empty";
 export { DadaLoader } from "./DadaLoader";
-export { Markdown, markdownComponents } from "./Markdown";
+export { Markdown, markdownComponents, MarkdownResourceContext, type MarkdownResourceHost } from "./Markdown";
 export { Menu, type MenuEntry } from "./Menu";
 export { PageTransition } from "./PageTransition";
 export { Tooltip, TooltipProvider, NativeTitleTooltip } from "./Tooltip";

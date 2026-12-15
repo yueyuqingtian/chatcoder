@@ -178,37 +178,29 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
   // plan-329-1647 S5：两个布局读（scrollWidth / clientWidth）在运动期跳过——
   // 拖分隔条/折叠面板时标签条宽度每帧都变，逐帧读会升级为强制同步布局。
   // 运动中只记账，运动结束由 PerfBus 订阅补一次。
-  useEffect(() => {
+  // plan-20261213-panel-detail：字体、标题和窗口按钮都能改变实际宽度，一次测量同步滑块和溢出状态。
+  const [ind, setInd] = useState<{ x: number; w: number } | null>(null);
+  useLayoutEffect(() => {
     const el = tabsRef.current;
-    if (!el) return;
+    if (!el || !visible) return;
     let missed = false;
     const check = () => {
       if (isBusy()) { missed = true; return; }
       missed = false;
+      const active = el.querySelector<HTMLElement>(".rp-tab.is-active");
+      const next = active ? { x: active.offsetLeft, w: active.offsetWidth } : null;
+      setInd((prev) => prev?.x === next?.x && prev?.w === next?.w ? prev : next);
       const overflow = el.scrollWidth > el.clientWidth + 2;
       setTabsOverflow(overflow);
-      // 面板被拖窄后激活的标签可能被挤出可视区：溢出时顺手把它滚回来
-      if (overflow) el.querySelector<HTMLElement>(".rp-tab.is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (overflow) active?.scrollIntoView({ block: "nearest", inline: "nearest" });
     };
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
+    el.querySelectorAll(".rp-tab").forEach((tab) => ro.observe(tab));
     const off = subscribe((busy) => { if (!busy && missed) check(); });
     return () => { ro.disconnect(); off(); };
-  }, [tabs.length]);
-
-  // 激活的标签滚入可视区（标签很多、从菜单跳转时尤其需要）
-  useEffect(() => {
-    const el = tabsRef.current?.querySelector<HTMLElement>(".rp-tab.is-active");
-    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeKey]);
-
-  // plan-91-393：激活标签的底色滑块——量出激活标签位置，滑块用弹簧曲线跟随移动
-  const [ind, setInd] = useState<{ x: number; w: number } | null>(null);
-  useLayoutEffect(() => {
-    const el = tabsRef.current?.querySelector<HTMLElement>(".rp-tab.is-active");
-    setInd(el ? { x: el.offsetLeft, w: el.offsetWidth } : null);
-  }, [activeKey, tabs.length]);
+  }, [activeKey, tabs, visible]);
 
   // 滚轮纵转横：标签过多时直接滚轮浏览
   const onTabsWheel = (e: React.WheelEvent) => {
@@ -367,13 +359,11 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
     return [...extRows, ...microApps.map((app) => renderMicroAppItem(app, () => openMicroAppTab(app), role))];
   };
 
-  /** 启动卡（方案 C）：微应用不占固定标签，所以它**不进** entries（entries 同时是「＋」菜单的
-   *  固定标签清单），而是在同一张 2×2/3 列卡表里单列一张卡，点它展开已装应用列表。
-   *  无 role：这枚按钮的语义就是 button，`role="listitem"` 会覆盖它、让 aria-expanded 变成非法属性。 */
+  // plan-20261213-2：展开入口放在工具列表末尾，让清单紧挨按钮且不挤动其他工具。
   const microAppTile = (
     <Tooltip key="microapp" content={showAppsList ? "收起列表" : "展开已装微应用列表"} side="bottom">
-      <button
-        type="button"
+      <Button
+        type="button" variant="ghost" size="lg"
         className={"rp-launch-tile is-app" + (showAppsList ? " is-open" : "")}
         aria-expanded={showAppsList}
         aria-controls={showAppsList ? APPS_LIST_ID : undefined}
@@ -381,8 +371,9 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
       >
         <span className="rp-launch-ic"><IxExtensions size={18} /></span>
         <span className="rp-launch-name">微应用</span>
-        {microAppCountLabel && <Badge size="xs" variant="soft" className="rp-launch-tag">{microAppCountLabel}</Badge>}
-      </button>
+        <IconChevronDown size={13} className="rp-apps-chevron" />
+        {microAppCountLabel && <Badge size="xs" variant="soft" className="rp-launch-tag">{microAppCount}</Badge>}
+      </Button>
     </Tooltip>
   );
 
@@ -398,23 +389,21 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
     ...(debugEnabled ? [{ id: "debug" as const, title: t("rp.tab_debug"), desc: t("rp.desc_debug"), onPick: () => handleAdd("debug") }] : []),
   ];
 
-  /** 启动卡的单张磁贴（沿用原有标记，抽成函数以把微应用卡插到第 3 位）。
-   *  同样去掉 `role="listitem"`：磁贴就是按钮（见微应用卡的说明）。 */
   const launchTileOf = (en: (typeof entries)[number]) => (
     <Tooltip key={en.id} content={en.desc} side="bottom">
-      <button type="button" className="rp-launch-tile" onClick={en.onPick}>
+      <Button type="button" variant="ghost" size="lg" className="rp-launch-tile" onClick={en.onPick}>
         <span className="rp-launch-ic">{tabIcon(en.id, 18)}</span>
         <span className="rp-launch-name">{en.title}</span>
-      </button>
+      </Button>
     </Tooltip>
   );
 
   return (
     <div className="right-panel">
       <div className="rp-head">
-        <div className={"rp-tabs" + (tabsOverflow ? " is-overflow" : "")} ref={tabsRef} onWheel={onTabsWheel} role="tablist">
+        <div className={"rp-tabs" + (tabsOverflow ? " is-overflow" : "")} ref={tabsRef} onWheel={onTabsWheel} role="tablist" aria-label="右侧工具">
           {ind && <span className="rp-tab-ind" aria-hidden style={{ transform: `translateX(${ind.x}px)`, width: ind.w }} />}
-          {tabs.map((tTab) => {
+          {tabs.map((tTab, index) => {
             const key = panelTabKey(tTab);
             const label = tabLabel(tTab);
             const active = activeKey === key;
@@ -424,17 +413,33 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
                 className={`rp-tab${active ? " is-active" : ""}`}
                 role="tab"
                 aria-selected={active}
-                tabIndex={0}
+                tabIndex={active ? 0 : -1}
                 onClick={() => setActiveTab(key)}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveTab(key); } }}
+                onKeyDown={(e) => {
+                  // plan-20261213-1：关闭按钮自行消费按键，避免空格关闭标签时又激活它。
+                  if (e.target !== e.currentTarget) return;
+                  const last = tabs.length - 1;
+                  let next = index;
+                  switch (e.key) {
+                    case "ArrowLeft": next = index === 0 ? last : index - 1; break;
+                    case "ArrowRight": next = index === last ? 0 : index + 1; break;
+                    case "Home": next = 0; break;
+                    case "End": next = last; break;
+                    case "Enter": case " ": break;
+                    default: return;
+                  }
+                  e.preventDefault();
+                  setActiveTab(panelTabKey(tabs[next]));
+                  tabsRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus({ preventScroll: true });
+                }}
               >
-                <span className="rp-tab-ic">{tabIcon(tTab.id, 14)}</span>
+                <span className="rp-tab-ic">{tabIcon(tTab.id, 15)}</span>
                 <span className="rp-tab-label">{label}</span>
                 {tTab.id === "browser" && browserAgentBusy && <span className="rp-tab-ai-dot" aria-label="AI 正在操作浏览器" />}
                 <Tooltip content={t("rp.close_tab")} side="bottom">
-                  <button type="button" className="rp-tab-close" aria-label={`${t("rp.close_tab")}：${label}`} onClick={(e) => { e.stopPropagation(); closeTab(key); }}>
-                    <IconX size={11} />
-                  </button>
+                  <Button variant="ghost" size="xs" type="button" tabIndex={active ? 0 : -1} className="rp-tab-close" aria-label={`${t("rp.close_tab")}：${label}`} onClick={(e) => { e.stopPropagation(); closeTab(key); }}>
+                    <IconX size={12} />
+                  </Button>
                 </Tooltip>
               </div>
             );
@@ -548,6 +553,8 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
                 key={`${bKey}:${key}`}
                 className={isActive ? "ui-tab-enter" : keepAlive ? "rp-keepalive" : ""}
                 style={{ display: isActive || keepAlive ? "block" : "none", height: "100%" }}
+                role="tabpanel"
+                aria-label={isActive ? tabLabel(tTab) : undefined}
                 aria-hidden={!isActive || undefined}
               >
                 {(tTab.id !== "subagent" || keepMessageView) && <GuardedPanelContent tabKey={`${bKey}:${key}`} tab={tTab} sessionId={bucketSessionId(bKey)} visible={isActive} />}
@@ -559,22 +566,13 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
           <div className="rp-launch">
             <div className="rp-launch-inner">
               <div className="rp-launch-head">
-                <div className="rp-launch-title">{t("rp.launch_title")}</div>
+                <h2 className="rp-launch-title">{t("rp.launch_title")}</h2>
                 <div className="rp-launch-sub">{t("rp.launch_sub")}</div>
               </div>
-              {/* plan-693-2868（方案 C）：卡表沿用原有磁贴，「微应用」插在第 3 位（同预览稿
-                  docs/app1/10-microapp-quick-entry.html）；其余磁贴顺序不变。
-                  不声明 role="list"：磁贴是按钮，配 list 就必须给 listitem，而 listitem 会覆盖 button 语义。 */}
               <div className="rp-launch-list">
-                {entries.slice(0, 2).map(launchTileOf)}
+                {entries.map(launchTileOf)}
                 {microAppTile}
-                {entries.slice(2).map(launchTileOf)}
               </div>
-              {/* plan-693-2868（方案 C）：点「微应用」卡就地展开已装列表——展开/收起统一走 ui/Collapse
-                  （不给 {open && <X/>} 硬切）；`.in-gap` + 容器的 --collapse-gap 让折叠态不多占一份 gap。
-                  每行是整行宽度，240px 最窄面板里也不会换行、不会横向溢出。
-                  role="group" 而不是 list：行是按钮不是 listitem（review：listitem 会吃掉 button 语义），
-                  组里还会出现「正在读取 / 清单没取到」这类非列表项内容。 */}
               <Collapse open={showAppsList} lazy className="in-gap">
                 <div id={APPS_LIST_ID} className="rp-apps" role="group" aria-label="已装微应用">
                   {renderMicroAppBody(false)}

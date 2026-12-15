@@ -71,8 +71,8 @@ export class ErrorBoundary extends Component<Props, State> {
             <div style={{ display: "flex", color: "var(--warning)" }}>
               <IconAlertTriangle size={28} strokeWidth={1.5} />
             </div>
-            <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-1)" }}>此面板出现异常</div>
-            <div style={{ fontSize: "12px", lineHeight: 1.5, maxWidth: "320px", overflowWrap: "anywhere" }}>
+            <div style={{ fontSize: "var(--fs-label, 13px)", fontWeight: 600, color: "var(--text-1)" }}>此面板出现异常</div>
+            <div style={{ fontSize: "var(--fs-sm, 12px)", lineHeight: 1.5, maxWidth: "320px", overflowWrap: "anywhere" }}>
               {this.state.error?.message || "未知错误"}
             </div>
             <button
@@ -101,10 +101,10 @@ export class ErrorBoundary extends Component<Props, State> {
           }}
         >
           <div style={{ display: "flex", color: "var(--warning)" }}><IconAlertTriangle size={48} strokeWidth={1.5} /></div>
-          <h1 style={{ fontSize: "20px", fontWeight: 600, margin: 0 }}>
+          <h1 style={{ fontSize: "var(--fs-page, 20px)", fontWeight: 600, margin: 0 }}>
             应用遇到意外错误
           </h1>
-          <p style={{ fontSize: "14px", color: "var(--text-2)", maxWidth: "500px", textAlign: "center" }}>
+          <p style={{ fontSize: "var(--fs-md, 14px)", color: "var(--text-2)", maxWidth: "500px", textAlign: "center" }}>
             {this.state.error?.message || "未知错误"}
           </p>
           <button
@@ -116,7 +116,7 @@ export class ErrorBoundary extends Component<Props, State> {
               background: "var(--accent-dim, #f0f0ff)",
               color: "var(--accent, #4f46e5)",
               cursor: "pointer",
-              fontSize: "14px",
+              fontSize: "var(--fs-md, 14px)",
             }}
           >
             重新加载

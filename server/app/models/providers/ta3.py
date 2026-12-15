@@ -160,6 +160,18 @@ def _is_block_response(status: int, text: str) -> bool:
     return any(m in low for m in _BLOCK_MARKERS)
 
 
+# 额度类 400：自动透支/重置成功后必须原地重发一次，否则恢复了的额度本轮用不上。
+_QUOTA_ERROR_MARKERS = (
+    "user_quota_exceeded", "quota_exceeded", "quota exceeded",
+    "额度已用尽", "额度不足", "额度已耗尽",
+)
+
+
+def _is_quota_error(text: str) -> bool:
+    low = (text or "").lower()
+    return any(m in low for m in _QUOTA_ERROR_MARKERS)
+
+
 # undici 默认头（node_modules/undici/lib/web/fetch/index.js:498-503、1462-1529；
 # util.js:230-253）：官方客户端在主进程用 Node 内置 fetch 发请求，build*Headers 之外
 # 这几项由 undici 追加——我们必须显式补齐，否则请求头集合与官方不同。
@@ -1851,6 +1863,7 @@ class Ta3Provider(ModelProvider):
         client = self._ensure_client()
         _retried_after_block = False
         _retried_after_401 = False
+        _retried_after_quota = False
         try:
             while True:
                 payload = _js_json(body)
@@ -1884,15 +1897,25 @@ class Ta3Provider(ModelProvider):
                         # v36/v46: 请求报错时，若开启「额度自动重置 / 自动透支」配置，
                         # 查一次额度；有窗口 >=100% 则自动提交一次恢复（日窗→透支，周/月→重置；
                         # 带冷却，失败不影响上报）。
+                        _recovered = False
                         try:
                             from app.auth.ta3.auto_recover import maybe_auto_recover
 
-                            await maybe_auto_recover(
+                            _recovered = await maybe_auto_recover(
                                 getattr(self, "provider_row_id", None),
                                 reason=f"模型请求失败 {resp.status_code}",
                             )
                         except Exception:
                             logger.debug("[ta3] 自动透支钩子异常(忽略)", exc_info=True)
+                        # v48: 恢复动作已提交（日窗透支/周月重置返回 APPLIED）时不能直接把这一轮判死：
+                        # 旧实现提交成功后仍立刻抛错，用户看到「设置里重置成功」但请求照样失败。
+                        # 原地重发一次，让刚恢复的额度真正生效；仍失败才按原错误上报（只重发一次）。
+                        if _recovered and not _retried_after_quota and _is_quota_error(err_text):
+                            _retried_after_quota = True
+                            logger.warning(
+                                "[ta3] 额度已自动恢复，原地重发请求一次（原错误: %s）",
+                                err_text[:160])
+                            continue
                         raise RuntimeError(f"模型请求失败 {resp.status_code}：{err_text}")
                     # 官方 readModelTextResponse：content-type 为 SSE 才流式解析，否则按 JSON 读
                     _ctype = ""

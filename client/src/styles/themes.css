@@ -1,7 +1,6 @@
 /* ═══════════════════════════════════════════════════════════
  * 主题世界层（plan-114-447，取代 plan-91-393 的色调层）
- * 在 tokens.css 之后加载。世界只决定「强调色 + 场景元素 + 嗒嗒配件」，
- * 窗口底色、侧栏、悬停/选中、气泡一律保持中性——避免选一个主题就满屏同色。
+ * plan-20261213-1：强调色用于控件、选中状态和少量阅读提示，长文与内容底色保持中性。
  * 亮暗由 data-theme 决定，世界由 data-world 决定，两者正交组合。
  * ═══════════════════════════════════════════════════════════ */
 
@@ -32,7 +31,7 @@
   --ease-jelly: var(--ease-out-quart);
   --ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-snap: cubic-bezier(0.5, 0, 0.1, 1);
-  --dur-pop: calc(320ms * var(--motion-scale));
+  --dur-pop: var(--dur-3);
   /* plan-114-449：全局去弹跳——spring-* 令牌统一指向 ease-out-quart，时长收短；
      需要回弹的彩蛋显式使用 --ease-overshoot（白名单：篝火火星、游戏得分） */
   --spring-snappy: var(--ease-out-quart);
@@ -40,35 +39,45 @@
   --spring-bouncy: var(--ease-out-quart);
   --spring-wobbly: var(--ease-out-quart);
   --ease-spring: var(--ease-out-quart);
-  --dur-spring: calc(240ms * var(--motion-scale));
-  --dur-spring-long: calc(360ms * var(--motion-scale));
+  --dur-spring: var(--dur-3);
+  --dur-spring-long: var(--dur-4);
 }
 
-/* ── 世界定义：h 色相 / c 彩度（已压低，保证中性底上可读不刺眼）/ l 浅色明度 ── */
-:root[data-world="forest"]   { --world-h: 150; --world-c: 0.075; --world-l: 46%; --world-paper-h: 90;  }
-:root[data-world="campfire"] { --world-h: 45;  --world-c: 0.13;  --world-l: 58%; --world-paper-h: 60;  }
-:root[data-world="breeze"]   { --world-h: 220; --world-c: 0.08;  --world-l: 56%; --world-paper-h: 230; }
-:root[data-world="tide"]     { --world-h: 245; --world-c: 0.11;  --world-l: 46%; --world-paper-h: 240; }
-:root[data-world="sakura"]   { --world-h: 0;   --world-c: 0.07;  --world-l: 60%; --world-paper-h: 20;  }
-
-/* 有色世界：只改强调色一组令牌，不碰 --color-sidebar / --color-selected / 渐变 */
-:root[data-world]:not([data-world="graphite"]) {
-  --color-primary: oklch(var(--world-l) var(--world-c) var(--world-h));
-  --color-primary-foreground: oklch(99% 0.004 var(--world-h));
-  --accent: var(--color-primary);
-  --accent-hover: oklch(calc(var(--world-l) - 6%) var(--world-c) var(--world-h));
-  --accent-soft: color-mix(in oklab, var(--color-primary) 8%, transparent);
-  --accent-contrast: var(--color-primary-foreground);
-  --ic-accent: var(--color-primary);
-  /* 底色温：只给极低彩度的色温提示（彩度 ≤0.006），供启动页 / 空状态纸感底使用 */
-  --world-paper: oklch(97.5% 0.006 var(--world-paper-h));
+/* plan-20261213-appearance：色卡、文字链接、选中态和按钮共享一条色阶。
+   深色主题向高亮高彩端插值，避免加深按钮时失去与背景的对比。 */
+:root {
+  --palette-graphite: var(--graphite-action);
+  --palette-forest: color-mix(in oklab, #006039 var(--theme-depth), #446b58);
+  --palette-campfire: color-mix(in oklab, #9f3505 var(--theme-depth), #915737);
+  --palette-breeze: color-mix(in oklab, #006275 var(--theme-depth), #386979);
+  --palette-tide: color-mix(in oklab, #154bb5 var(--theme-depth), #496294);
+  --palette-sakura: color-mix(in oklab, #a01358 var(--theme-depth), #90526e);
 }
-:root[data-theme="dark"][data-world]:not([data-world="graphite"]) {
-  --color-primary: oklch(74% var(--world-c) var(--world-h));
-  --color-primary-foreground: oklch(18% 0.02 var(--world-h));
-  --accent-hover: oklch(80% var(--world-c) var(--world-h));
-  --accent-soft: color-mix(in oklab, var(--color-primary) 10%, transparent);
-  --world-paper: oklch(19% 0.006 var(--world-paper-h));
+:root[data-theme="dark"] {
+  --control-thumb: #d7dbe2;
+  --palette-forest: color-mix(in oklab, #60edaa var(--theme-depth), #9ec8ae);
+  --palette-campfire: color-mix(in oklab, #ffb16f var(--theme-depth), #ddb18e);
+  --palette-breeze: color-mix(in oklab, #55e4f2 var(--theme-depth), #92c4cd);
+  --palette-tide: color-mix(in oklab, #82baff var(--theme-depth), #a6bce6);
+  --palette-sakura: color-mix(in oklab, #ff93bf var(--theme-depth), #dcb0c2);
+}
+:root[data-world="graphite"] { --color-primary: var(--palette-graphite); }
+:root[data-world="forest"]   { --color-primary: var(--palette-forest);   --world-paper-h: 130; }
+:root[data-world="campfire"] { --color-primary: var(--palette-campfire); --world-paper-h: 60; }
+:root[data-world="breeze"]   { --color-primary: var(--palette-breeze);   --world-paper-h: 210; }
+:root[data-world="tide"]     { --color-primary: var(--palette-tide);     --world-paper-h: 260; }
+:root[data-world="sakura"]   { --color-primary: var(--palette-sakura);   --world-paper-h: 0; }
+:root[data-world] {
+  --color-primary-foreground: #fff;
+  --accent-hover: color-mix(in oklab, var(--accent) 91%, black);
+  --accent-soft: var(--action-tint);
+  --world-paper: oklch(97.5% 0.008 var(--world-paper-h, 80));
+}
+:root[data-theme="dark"][data-world] {
+  --color-primary-foreground: #10171b;
+  --action-tint: color-mix(in oklab, var(--accent) 10%, transparent);
+  --accent-hover: color-mix(in oklab, var(--accent) 88%, white);
+  --world-paper: oklch(19% 0.008 var(--world-paper-h, 80));
 }
 
 /* ── plan-114-448：每个世界是一幅「极淡的风景」，不是一种颜色 ──
@@ -78,124 +87,118 @@
  * plan-771-3177：侧栏只保留一个低透明度的渐变，卡片之间也能维持中性底色。
  * --world-2 为副色，供热力图、插画使用。 */
 /* plan-20261019-toolcard-v2：不再把 --color-panel 绑到世界底色——消息流 / 标题栏 / 右侧面板的底色
-   固定为中性（浅 #F8F8F8 / 深 neutral-900，见 tokens.css），不随主题世界变化；
+   固定为中性（见 tokens.css），不随主题世界变化；
    世界只保留强调色、场景渐变（首页 / 设置页）与配件。 */
-:root[data-world] { --world-2: var(--accent); }
+/* 侧栏取独立的近白/夜灰色阶，不能从 --accent 派生，否则拖主题色会连带改变侧栏。 */
+:root[data-world] {
+  --world-2: var(--accent);
+  --sidebar-hue: var(--world-paper-h, 260);
+  --color-sidebar: color-mix(in oklab, oklch(91% 0.021 var(--sidebar-hue)) var(--sidebar-depth), #fcfdff);
+}
 
 :root[data-world="graphite"] {
   --color-background: oklch(98.6% 0.001 85);
-  /* plan-20261025-shell：默认石墨主题的全局底色（左栏 + 卡片四周留白）提亮为轻透柔雾白灰，左栏不叠渐变 */
-  --color-sidebar: oklch(97.8% 0.001 260);
   --color-card: oklch(99.8% 0.001 85);
-  --world-2: oklch(62% 0.02 250);
+  --world-2: oklch(62% 0.006 260);
   /* 石墨：宣纸暖白 + 铅灰晕 + 一点墨蓝，像摊开的速写本 */
   --world-scene:
-    radial-gradient(60% 50% at 12% 8%, oklch(95% 0.012 80 / 0.55), transparent 70%),
-    radial-gradient(50% 45% at 92% 90%, oklch(93% 0.01 250 / 0.45), transparent 70%),
-    radial-gradient(40% 35% at 70% 20%, oklch(96% 0.006 60 / 0.4), transparent 70%);
+    radial-gradient(60% 50% at 12% 8%, oklch(95% 0.012 80 / 0.36), transparent 70%),
+    radial-gradient(50% 45% at 92% 90%, oklch(93% 0.01 250 / 0.29), transparent 70%),
+    radial-gradient(40% 35% at 70% 20%, oklch(96% 0.006 60 / 0.26), transparent 70%);
   --world-scene-side: none;
 }
 :root[data-world="forest"] {
   --color-background: oklch(98.7% 0.003 120);
-  --color-sidebar: oklch(97.8% 0.0025 135);
   --color-card: oklch(99.8% 0.002 110);
   --world-2: oklch(68% 0.09 85);
   /* 森林：左上树冠嫩绿、右上林间透光暖黄、右下苔藓灰绿、左下远山雾青、中部一抹蕨叶绿 */
   --world-scene:
-    radial-gradient(55% 45% at 8% 6%, oklch(93% 0.035 140 / 0.55), transparent 70%),
-    radial-gradient(45% 40% at 88% 10%, oklch(96% 0.035 95 / 0.55), transparent 70%),
-    radial-gradient(55% 50% at 92% 92%, oklch(93% 0.025 130 / 0.5), transparent 70%),
-    radial-gradient(50% 45% at 6% 94%, oklch(94% 0.02 190 / 0.45), transparent 70%),
-    radial-gradient(35% 30% at 55% 55%, oklch(96% 0.02 150 / 0.3), transparent 70%);
-  --world-scene-side: linear-gradient(180deg, oklch(95.2% 0.011 135 / 0.24), transparent 75%);
+    radial-gradient(55% 45% at 8% 6%, oklch(93% 0.035 140 / 0.36), transparent 70%),
+    radial-gradient(45% 40% at 88% 10%, oklch(96% 0.035 95 / 0.36), transparent 70%),
+    radial-gradient(55% 50% at 92% 92%, oklch(93% 0.025 130 / 0.33), transparent 70%),
+    radial-gradient(50% 45% at 6% 94%, oklch(94% 0.02 190 / 0.29), transparent 70%),
+    radial-gradient(35% 30% at 55% 55%, oklch(96% 0.02 150 / 0.20), transparent 70%);
+  --world-scene-side: linear-gradient(180deg, oklch(95.2% 0.011 135 / 0.14), transparent 75%);
 }
 :root[data-world="campfire"] {
   --color-background: oklch(98.7% 0.003 70);
-  --color-sidebar: oklch(97.7% 0.0025 60);
   --color-card: oklch(99.8% 0.002 75);
   --world-2: oklch(70% 0.12 85);
   /* 篝火：底部中央火光橘、火边琥珀、顶部夜空淡紫灰、两侧木炭暖灰 */
   --world-scene:
-    radial-gradient(50% 40% at 50% 100%, oklch(94% 0.045 55 / 0.6), transparent 70%),
-    radial-gradient(40% 35% at 30% 92%, oklch(95.5% 0.04 80 / 0.5), transparent 70%),
-    radial-gradient(60% 45% at 70% 0%, oklch(95% 0.015 300 / 0.45), transparent 70%),
-    radial-gradient(40% 50% at 0% 40%, oklch(95.5% 0.012 50 / 0.4), transparent 70%),
-    radial-gradient(40% 50% at 100% 50%, oklch(96% 0.02 30 / 0.35), transparent 70%);
-  --world-scene-side: linear-gradient(180deg, oklch(95.4% 0.012 60 / 0.24), transparent 75%);
+    radial-gradient(50% 40% at 50% 100%, oklch(94% 0.045 55 / 0.39), transparent 70%),
+    radial-gradient(40% 35% at 30% 92%, oklch(95.5% 0.04 80 / 0.33), transparent 70%),
+    radial-gradient(60% 45% at 70% 0%, oklch(95% 0.015 300 / 0.29), transparent 70%),
+    radial-gradient(40% 50% at 0% 40%, oklch(95.5% 0.012 50 / 0.26), transparent 70%),
+    radial-gradient(40% 50% at 100% 50%, oklch(96% 0.02 30 / 0.23), transparent 70%);
+  --world-scene-side: linear-gradient(180deg, oklch(95.4% 0.012 60 / 0.14), transparent 75%);
 }
 :root[data-world="breeze"] {
   --color-background: oklch(98.8% 0.003 210);
-  --color-sidebar: oklch(97.9% 0.0025 205);
   --color-card: oklch(99.9% 0.001 210);
   --world-2: oklch(76% 0.08 175);
   /* 煦风：天空浅蓝、云朵奶白、草坡薄荷、阳光淡柠檬，像晴天的天台 */
   --world-scene:
-    radial-gradient(70% 45% at 30% 0%, oklch(94% 0.03 225 / 0.55), transparent 70%),
-    radial-gradient(35% 25% at 75% 18%, oklch(99% 0.006 90 / 0.7), transparent 70%),
-    radial-gradient(60% 40% at 80% 100%, oklch(95% 0.03 165 / 0.5), transparent 70%),
-    radial-gradient(35% 30% at 95% 5%, oklch(97% 0.04 100 / 0.45), transparent 70%),
-    radial-gradient(40% 35% at 5% 80%, oklch(95.5% 0.02 200 / 0.4), transparent 70%);
-  --world-scene-side: linear-gradient(180deg, oklch(95.7% 0.011 205 / 0.24), transparent 75%);
+    radial-gradient(70% 45% at 30% 0%, oklch(94% 0.03 225 / 0.36), transparent 70%),
+    radial-gradient(35% 25% at 75% 18%, oklch(99% 0.006 90 / 0.45), transparent 70%),
+    radial-gradient(60% 40% at 80% 100%, oklch(95% 0.03 165 / 0.33), transparent 70%),
+    radial-gradient(35% 30% at 95% 5%, oklch(97% 0.04 100 / 0.29), transparent 70%),
+    radial-gradient(40% 35% at 5% 80%, oklch(95.5% 0.02 200 / 0.26), transparent 70%);
+  --world-scene-side: linear-gradient(180deg, oklch(95.7% 0.011 205 / 0.14), transparent 75%);
 }
 :root[data-world="tide"] {
   --color-background: oklch(98.7% 0.003 235);
-  --color-sidebar: oklch(97.7% 0.003 240);
   --color-card: oklch(99.8% 0.002 230);
   --world-2: oklch(80% 0.07 80);
   /* 潮汐：上方海天淡蓝、中部浪花青、下方沙滩米黄、角落贝壳粉 */
   --world-scene:
-    radial-gradient(70% 45% at 50% 0%, oklch(94% 0.03 240 / 0.55), transparent 70%),
-    radial-gradient(45% 35% at 15% 45%, oklch(95% 0.03 200 / 0.45), transparent 70%),
-    radial-gradient(70% 40% at 55% 100%, oklch(96.5% 0.03 85 / 0.55), transparent 70%),
-    radial-gradient(30% 25% at 92% 85%, oklch(96% 0.025 30 / 0.4), transparent 70%),
-    radial-gradient(40% 35% at 90% 30%, oklch(95% 0.025 220 / 0.35), transparent 70%);
-  --world-scene-side: linear-gradient(180deg, oklch(95.5% 0.012 240 / 0.25), transparent 75%);
+    radial-gradient(70% 45% at 50% 0%, oklch(94% 0.03 240 / 0.36), transparent 70%),
+    radial-gradient(45% 35% at 15% 45%, oklch(95% 0.03 200 / 0.29), transparent 70%),
+    radial-gradient(70% 40% at 55% 100%, oklch(96.5% 0.03 85 / 0.36), transparent 70%),
+    radial-gradient(30% 25% at 92% 85%, oklch(96% 0.025 30 / 0.26), transparent 70%),
+    radial-gradient(40% 35% at 90% 30%, oklch(95% 0.025 220 / 0.23), transparent 70%);
+  --world-scene-side: linear-gradient(180deg, oklch(95.5% 0.012 240 / 0.14), transparent 75%);
 }
 :root[data-world="sakura"] {
   --color-background: oklch(98.8% 0.003 10);
-  --color-sidebar: oklch(97.9% 0.0025 0);
   --color-card: oklch(99.9% 0.001 15);
   --world-2: oklch(72% 0.06 140);
   /* 樱时：花云粉、晨光杏、新叶嫩绿、庭院石灰紫 */
   --world-scene:
-    radial-gradient(55% 45% at 85% 5%, oklch(95% 0.03 355 / 0.6), transparent 70%),
-    radial-gradient(45% 40% at 10% 15%, oklch(96.5% 0.03 60 / 0.5), transparent 70%),
-    radial-gradient(45% 40% at 15% 95%, oklch(95.5% 0.03 135 / 0.45), transparent 70%),
-    radial-gradient(50% 40% at 90% 90%, oklch(95.5% 0.015 310 / 0.4), transparent 70%),
-    radial-gradient(35% 30% at 50% 50%, oklch(97% 0.02 0 / 0.3), transparent 70%);
-  --world-scene-side: linear-gradient(180deg, oklch(95.5% 0.011 0 / 0.24), transparent 75%);
+    radial-gradient(55% 45% at 85% 5%, oklch(95% 0.03 355 / 0.39), transparent 70%),
+    radial-gradient(45% 40% at 10% 15%, oklch(96.5% 0.03 60 / 0.33), transparent 70%),
+    radial-gradient(45% 40% at 15% 95%, oklch(95.5% 0.03 135 / 0.29), transparent 70%),
+    radial-gradient(50% 40% at 90% 90%, oklch(95.5% 0.015 310 / 0.26), transparent 70%),
+    radial-gradient(35% 30% at 50% 50%, oklch(97% 0.02 0 / 0.20), transparent 70%);
+  --world-scene-side: linear-gradient(180deg, oklch(95.5% 0.011 0 / 0.14), transparent 75%);
 }
 /* 深色：画面换成夜景，同样多层但更收敛（不透明度更低），底色近中性 */
 :root[data-theme="dark"][data-world] {
   --color-background: oklch(20% 0.002 85);
-  --color-sidebar: oklch(20.8% 0.002 260);
-  --color-card: oklch(23% 0.002 85);
+  --color-sidebar: color-mix(in oklab, oklch(13% 0.020 var(--sidebar-hue)) var(--sidebar-depth), #20242c);
+  --color-card: #21242b;
 }
-:root[data-theme="dark"][data-world="graphite"] { --world-scene: radial-gradient(60% 50% at 10% 5%, oklch(26% 0.008 250 / 0.6), transparent 70%); --world-scene-side: none; }
+:root[data-theme="dark"][data-world="graphite"] {
+  --world-scene: radial-gradient(60% 50% at 10% 5%, oklch(26% 0.008 250 / 0.39), transparent 70%); --world-scene-side: none; }
 :root[data-theme="dark"][data-world="forest"] {
-  --color-sidebar: oklch(20.8% 0.004 150);
-  --world-scene: radial-gradient(55% 45% at 8% 6%, oklch(27% 0.035 150 / 0.55), transparent 70%), radial-gradient(45% 40% at 90% 10%, oklch(27% 0.03 95 / 0.4), transparent 70%), radial-gradient(55% 50% at 92% 92%, oklch(26% 0.025 180 / 0.45), transparent 70%);
-  --world-scene-side: linear-gradient(180deg, oklch(22.8% 0.009 150 / 0.25), transparent 75%);
+  --world-scene: radial-gradient(55% 45% at 8% 6%, oklch(27% 0.035 150 / 0.36), transparent 70%), radial-gradient(45% 40% at 90% 10%, oklch(27% 0.03 95 / 0.26), transparent 70%), radial-gradient(55% 50% at 92% 92%, oklch(26% 0.025 180 / 0.29), transparent 70%);
+  --world-scene-side: linear-gradient(180deg, oklch(22.8% 0.009 150 / 0.14), transparent 75%);
 }
 :root[data-theme="dark"][data-world="campfire"] {
-  --color-sidebar: oklch(20.8% 0.005 60);
-  --world-scene: radial-gradient(50% 40% at 50% 100%, oklch(30% 0.05 50 / 0.55), transparent 70%), radial-gradient(60% 45% at 70% 0%, oklch(25% 0.02 290 / 0.5), transparent 70%), radial-gradient(40% 35% at 25% 90%, oklch(27% 0.04 75 / 0.4), transparent 70%);
-  --world-scene-side: linear-gradient(180deg, oklch(22.8% 0.010 60 / 0.25), transparent 75%);
+  --world-scene: radial-gradient(50% 40% at 50% 100%, oklch(30% 0.05 50 / 0.36), transparent 70%), radial-gradient(60% 45% at 70% 0%, oklch(25% 0.02 290 / 0.33), transparent 70%), radial-gradient(40% 35% at 25% 90%, oklch(27% 0.04 75 / 0.26), transparent 70%);
+  --world-scene-side: linear-gradient(180deg, oklch(22.8% 0.010 60 / 0.14), transparent 75%);
 }
 :root[data-theme="dark"][data-world="breeze"] {
-  --color-sidebar: oklch(20.9% 0.004 205);
-  --world-scene: radial-gradient(70% 45% at 30% 0%, oklch(27% 0.03 230 / 0.55), transparent 70%), radial-gradient(60% 40% at 80% 100%, oklch(26% 0.025 170 / 0.45), transparent 70%);
-  --world-scene-side: linear-gradient(180deg, oklch(22.9% 0.009 205 / 0.25), transparent 75%);
+  --world-scene: radial-gradient(70% 45% at 30% 0%, oklch(27% 0.03 230 / 0.36), transparent 70%), radial-gradient(60% 40% at 80% 100%, oklch(26% 0.025 170 / 0.29), transparent 70%);
+  --world-scene-side: linear-gradient(180deg, oklch(22.9% 0.009 205 / 0.14), transparent 75%);
 }
 :root[data-theme="dark"][data-world="tide"] {
-  --color-sidebar: oklch(20.8% 0.005 240);
-  --world-scene: radial-gradient(70% 45% at 50% 0%, oklch(26% 0.035 245 / 0.6), transparent 70%), radial-gradient(45% 35% at 15% 45%, oklch(26% 0.03 205 / 0.45), transparent 70%), radial-gradient(70% 40% at 55% 100%, oklch(26% 0.02 80 / 0.35), transparent 70%);
-  --world-scene-side: linear-gradient(180deg, oklch(22.8% 0.010 240 / 0.25), transparent 75%);
+  --world-scene: radial-gradient(70% 45% at 50% 0%, oklch(26% 0.035 245 / 0.39), transparent 70%), radial-gradient(45% 35% at 15% 45%, oklch(26% 0.03 205 / 0.29), transparent 70%), radial-gradient(70% 40% at 55% 100%, oklch(26% 0.02 80 / 0.23), transparent 70%);
+  --world-scene-side: linear-gradient(180deg, oklch(22.8% 0.010 240 / 0.14), transparent 75%);
 }
 :root[data-theme="dark"][data-world="sakura"] {
-  --color-sidebar: oklch(20.9% 0.004 0);
-  --world-scene: radial-gradient(55% 45% at 85% 5%, oklch(27% 0.03 355 / 0.55), transparent 70%), radial-gradient(45% 40% at 15% 95%, oklch(26% 0.025 135 / 0.4), transparent 70%), radial-gradient(50% 40% at 90% 90%, oklch(26% 0.02 310 / 0.4), transparent 70%);
-  --world-scene-side: linear-gradient(180deg, oklch(22.9% 0.009 0 / 0.25), transparent 75%);
+  --world-scene: radial-gradient(55% 45% at 85% 5%, oklch(27% 0.03 355 / 0.36), transparent 70%), radial-gradient(45% 40% at 15% 95%, oklch(26% 0.025 135 / 0.26), transparent 70%), radial-gradient(50% 40% at 90% 90%, oklch(26% 0.02 310 / 0.26), transparent 70%);
+  --world-scene-side: linear-gradient(180deg, oklch(22.9% 0.009 0 / 0.14), transparent 75%);
 }
 
 /* 风景铺设位置：主内容区、设置页底、侧栏（只在毛玻璃关闭时；开启时由桌面材质透出） */
@@ -254,7 +257,7 @@
 .settings-tex-host > * { flex: 1; min-height: 0; }
 .world-tex::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background-image: var(--world-pattern, none);
+  background-image: var(--world-pattern, none); opacity: .52;
 }
 :root[data-theme="dark"] .world-tex::before { filter: invert(1); }
 

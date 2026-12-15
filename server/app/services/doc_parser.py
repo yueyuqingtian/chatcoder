@@ -12,7 +12,10 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 # ── 支持的文件类型 ──
-IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"}
+# plan-20261213-collab-queue-attachments：补全 .avif/.jfif，并区分光栅图与 SVG。
+RASTER_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".jfif", ".gif", ".webp", ".bmp", ".avif"}
+IMAGE_EXTS = RASTER_IMAGE_EXTS | {".svg"}
+AUDIO_EXTS = {".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".opus", ".webm"}
 SPREADSHEET_EXTS = {".csv", ".tsv", ".xlsx", ".xls"}
 DOC_EXTS = {".docx", ".pdf"}
 TEXT_EXTS = {".txt", ".md", ".json", ".yaml", ".yml", ".xml", ".html", ".htm", ".log", ".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".go", ".rs", ".c", ".cpp", ".h", ".sh", ".sql"}
@@ -22,6 +25,14 @@ MAX_SPREADSHEET_ROWS = 200  # 表格最大预览行数
 
 def is_image(filename: str) -> bool:
     return Path(filename).suffix.lower() in IMAGE_EXTS
+
+
+def is_raster_image(filename: str) -> bool:
+    return Path(filename).suffix.lower() in RASTER_IMAGE_EXTS
+
+
+def is_audio(filename: str) -> bool:
+    return Path(filename).suffix.lower() in AUDIO_EXTS
 
 
 def is_spreadsheet(filename: str) -> bool:
@@ -36,13 +47,19 @@ def is_text(filename: str) -> bool:
     return Path(filename).suffix.lower() in TEXT_EXTS | {".markdown", ".mjs", ".cjs", ".jsonc", ".toml", ".ini", ".cfg", ".conf", ".css", ".scss", ".vue", ".svelte", ".bat", ".ps1", ".cs", ".kt", ".swift", ".rb", ".php", ".dart", ".lock", ".gitignore", ".env"} or not Path(filename).suffix
 
 
+def _image_mime(suffix: str) -> str:
+    ext = suffix.lower().lstrip(".")
+    if ext in ("jpg", "jfif"):
+        return "image/jpeg"
+    if ext == "svg":
+        return "image/svg+xml"
+    return f"image/{ext or 'png'}"
+
+
 def _image_to_data_url(data: bytes, suffix: str) -> str:
     """将图片字节转为 data URL。"""
-    ext = suffix.lower().lstrip(".")
-    if ext == "jpg":
-        ext = "jpeg"
     b64 = base64.b64encode(data).decode("ascii")
-    return f"data:image/{ext};base64,{b64}"
+    return f"data:{_image_mime(suffix)};base64,{b64}"
 
 
 def _parse_csv_like(data: bytes, delimiter: str = ",", max_rows: int | None = MAX_SPREADSHEET_ROWS) -> str:
@@ -167,7 +184,7 @@ def parse_file(filename: str, data: bytes, max_rows: int | None = MAX_SPREADSHEE
             "type": "image",
             "content": data_url,
             "data_url": data_url,
-            "mime": f"image/{suffix.lstrip('.').lower().replace('jpg', 'jpeg')}",
+            "mime": _image_mime(suffix),
         }
 
     if is_spreadsheet(filename):

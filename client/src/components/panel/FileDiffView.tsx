@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import Editor, { DiffEditor } from "@monaco-editor/react";
+import Editor, { DiffEditor } from "./LocalEditor";
 import type { editor as MonacoEditor } from "monaco-editor";
+import { useUiStore } from "../../store/ui";
 import type { DiffPreview } from "../../store/panel";
 import { attachManualLayout } from "./editorLayout";
 import { Button, Select, Tooltip } from "../ui";
@@ -8,6 +9,7 @@ import { IconArrowUp, IconArrowDown } from "../icons";
 
 /** plan-20261105-file-review：完整文件持续可见，修改处导航和展示模式各自独立。 */
 export function FileDiffView({ diff, language, mode, onModeChange }: { diff: DiffPreview; language: string; mode: string; onModeChange: (mode: string) => void }) {
+  const fontSize = useUiStore((s) => s.globalFontSize);
   const [changes, setChanges] = useState<MonacoEditor.ILineChange[]>([]);
   const [current, setCurrent] = useState(-1);
   const diffRef = useRef<MonacoEditor.IStandaloneDiffEditor | null>(null);
@@ -57,10 +59,12 @@ export function FileDiffView({ diff, language, mode, onModeChange }: { diff: Dif
     </div>
     <div className="file-diff-editors">
       <div className={`file-diff-editor${mode === "marked" ? " is-hidden" : ""}`} aria-hidden={mode === "marked"}>
-        <DiffEditor height="100%" language={language} original={diff.before ?? ""} modified={diff.after ?? ""} theme={theme}
-          options={{ readOnly: true, originalEditable: false, minimap: { enabled: false }, fontSize: 12,
+        <DiffEditor keepCurrentOriginalModel keepCurrentModifiedModel height="100%" language={language} original={diff.before ?? ""} modified={diff.after ?? ""} theme={theme}
+          options={{ readOnly: true, originalEditable: false, minimap: { enabled: false }, fontSize,
             renderSideBySide: mode === "side", useInlineViewWhenSpaceIsLimited: false, automaticLayout: false,
-            hideUnchangedRegions: { enabled: false }, renderOverviewRuler: true, scrollBeyondLastLine: false }}
+            hideUnchangedRegions: { enabled: false }, renderOverviewRuler: mode === "side", scrollBeyondLastLine: false,
+            lineNumbersMinChars: 2, folding: false, lineDecorationsWidth: 8, wordWrap: mode === "inline" ? "on" : "off",
+            diffWordWrap: mode === "inline" ? "on" : "off" }}
           onMount={editor => {
             attachManualLayout(editor);
             diffRef.current = editor;
@@ -72,13 +76,24 @@ export function FileDiffView({ diff, language, mode, onModeChange }: { diff: Dif
                 editor.getOriginalEditor().revealLineInCenter(Math.max(1, list[0].originalStartLineNumber));
               }
             };
+            // plan-20261213-files-unified：@monaco-editor/react 默认先回收 model 再销毁 diff。
+            // 只释放本只读视图自行创建的匿名 model，等两个内嵌编辑器都解绑后再释放。
+            const owned = editor.getModel();
             const sub = editor.onDidUpdateDiff(update);
-            editor.onDidDispose(() => { sub.dispose(); diffRef.current = null; });
+            editor.onDidDispose(() => {
+              sub.dispose();
+              if (diffRef.current === editor) diffRef.current = null;
+              queueMicrotask(() => {
+                for (const model of [owned?.original, owned?.modified]) {
+                  if (model && !model.isDisposed() && !model.isAttachedToEditor()) model.dispose();
+                }
+              });
+            });
             update();
           }}/>
       </div>
       {mode === "marked" && <div className="file-diff-editor"><Editor height="100%" language={language} value={diff.after ?? ""} theme={theme}
-        options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12, automaticLayout: false, scrollBeyondLastLine: false }}
+        options={{ readOnly: true, minimap: { enabled: false }, fontSize, automaticLayout: false, scrollBeyondLastLine: false }}
         onMount={editor => { attachManualLayout(editor); codeRef.current = editor; editor.onDidDispose(() => { if (codeRef.current === editor) codeRef.current = null; }); setCodeReady(n => n + 1); }}/></div>}
     </div>
     {diff.reason && <div className="resource-notice">{diff.reason}</div>}

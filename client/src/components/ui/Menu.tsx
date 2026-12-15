@@ -34,11 +34,14 @@ interface MenuProps {
   side?: "top" | "right" | "bottom" | "left";
   sideOffset?: number;
   className?: string;
+  /** 可由同行的右键或菜单键打开，仍使用同一个锚点、焦点归还和选项。 */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
-export function Menu({ trigger, entries, align = "end", side = "bottom", sideOffset = 4, className = "" }: MenuProps) {
+export function Menu({ trigger, entries, align = "end", side = "bottom", sideOffset = 4, className = "", open, onOpenChange }: MenuProps) {
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={`ui-menu-content ${className}`.trim()} align={align} side={side} sideOffset={sideOffset}>

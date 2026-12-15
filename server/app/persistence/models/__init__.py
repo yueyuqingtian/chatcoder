@@ -4,6 +4,7 @@ from app.persistence.models.antigravity_auth import AntigravityAuth
 from app.persistence.models.audit import AuditLog
 # plan-771-3177：内置浏览器书签与浏览历史（新表，靠 create_all 建立）
 from app.persistence.models.browser import BrowserBookmark, BrowserHistory
+from app.persistence.models.collaboration import CollaborationAccount, CollaborationRole, Room, Round
 from app.persistence.models.config import ConfigProfile
 from app.persistence.models.db_connection import DbConnection, DbPolicy
 from app.persistence.models.debug_setting import DebugSetting
@@ -92,4 +93,8 @@ __all__ = [
     "WorkflowPlanRevision",
     "BrowserBookmark",
     "BrowserHistory",
+    "Room",
+    "Round",
+    "CollaborationAccount",
+    "CollaborationRole",
 ]

@@ -1,11 +1,4 @@
-/** 设置中心：外观（v2.2 对齐 zcode 3.18 / S5 精简 plan-41-197）。
- * 主题模式、毛玻璃效果与强度、对话排版、左侧面板外观。
- *
- * S5（plan-41-197）按用户要求精简：
- *  - 毛玻璃开关不再提示「需重启生效」（开关即时生效，重启提示与真实行为不符）；
- *  - 移除「动画效果」配置（固定标准动画，动效统一由 --dur-* / --motion-scale 控制）；
- *  - 移除「面板拖拽排版 / 拖拽自动降级」（按要求固定"实时、不降级"）；
- *  - 移除左/右面板宽度滑杆（改为主界面直接拖拽分隔条，使用合理默认值）。 */
+/** 设置中心：主题、左栏底色、全局排版和会话工具卡。 */
 import { useEffect, useMemo, useState } from "react";
 import { useThemeStore, WORLDS, type Theme, type World } from "../../store/theme";
 import {
@@ -13,31 +6,23 @@ import {
   useToolCardStore, type ToolCardDefaultForm, type ToolCardSection,
 } from "../../store/toolCard";
 import { useUiStore, UI_FONT_OPTIONS } from "../../store/ui";
+import { APPEARANCE_DEFAULTS, FONT_RANGE, type AppearancePrefs } from "../../store/appearance";
 import { isFontInstalled, revalidateFonts } from "../../utils/fontProbe";
-import { CardRow, Section, Segmented, Select, Slider, Switch, type SelectOption } from "../ui";
+import { Button, CardRow, Section, Segmented, Select, Slider, Switch, Tooltip, type SelectOption } from "../ui";
+import { IconCheck, IconMoon, IconRotateCcw, IconSun } from "../icons";
 import { Dada } from "../mascot/Dada";
 
 const THEMES: Record<Theme, string> = { light: "浅色", dark: "深色" };
 
 /** plan-114-447：主题世界——名称 + 一句情绪，卡片里是戴着该世界配件的嗒嗒 */
 const WORLD_META: Record<World, { label: string; mood: string }> = {
-  graphite: { label: "石墨", mood: "安静专注，一支铅笔就够" },
-  forest: { label: "森林", mood: "沉静生长，偶尔落一片叶" },
-  campfire: { label: "篝火", mood: "夜里写代码的那点暖" },
-  breeze: { label: "煦风", mood: "轻快，发出去就像纸飞机" },
-  tide: { label: "潮汐", mood: "冷静，把问题交给漂流瓶" },
-  sakura: { label: "樱时", mood: "柔和，花瓣只落一点点" },
+  graphite: { label: "石墨", mood: "雾灰与墨黑" },
+  forest: { label: "森林", mood: "林荫与苔绿" },
+  campfire: { label: "篝火", mood: "暖沙与橙红" },
+  breeze: { label: "煦风", mood: "薄荷与湖青" },
+  tide: { label: "潮汐", mood: "浅雾与海蓝" },
+  sakura: { label: "樱时", mood: "花瓣与玫红" },
 };
-/** 卡片色标：取各世界强调色（与 themes.css 保持一致） */
-const WORLD_DOT: Record<World, string> = {
-  graphite: "oklch(30% 0.01 260)",
-  forest: "oklch(46% 0.075 150)",
-  campfire: "oklch(58% 0.13 45)",
-  breeze: "oklch(56% 0.08 220)",
-  tide: "oklch(46% 0.11 245)",
-  sakura: "oklch(60% 0.07 0)",
-};
-
 const TOOL_CARD_FORMS: Record<ToolCardDefaultForm, string> = { capsule: "胶囊", expanded: "展开" };
 const TOOL_CARD_SECTION_DESC: Record<ToolCardSection, string> = {
   git: "工具卡展开时默认展开 Git 栏，显示未提交改动、分支与提交入口",
@@ -69,6 +54,27 @@ const GLASS_STRENGTHS: Array<{ value: number; label: string; desc: string }> = [
   { value: 2, label: "深邃", desc: "透出桌面最明显（深色壁纸下更通透）" },
 ];
 
+/** plan-20261213-appearance：保留数值与还原入口的位置，拖动时轨道不能随数值长度变化。 */
+function AppearanceRange({ setting, title, desc }: { setting: keyof AppearancePrefs; title: string; desc: string }) {
+  const value = useUiStore((s) => s[setting]);
+  const setPrefs = useUiStore((s) => s.setPrefs);
+  const initial = APPEARANCE_DEFAULTS[setting];
+  const font = setting === "globalFontSize";
+  const range = font ? FONT_RANGE : { min: 0, max: 100 };
+  const format = (n: number) => font ? `${Number(n.toFixed(2))} px` : `${Number(n.toFixed(1))}%`;
+  const change = (n: number) => { if (n !== value) setPrefs({ [setting]: n }); };
+
+  return (
+    <CardRow className="appearance-range" title={title} desc={desc}>
+      <Slider {...range} step={font ? 0.01 : 0.1} value={value} onChange={change} format={format} aria-label={title} />
+      <Tooltip content={`恢复默认值（${format(initial)}）`}>
+        <Button type="button" variant="ghost" size="xs" iconOnly icon={<IconRotateCcw size={15} />}
+          aria-label={`重置${title}`} disabled={value === initial} onClick={() => change(initial)} />
+      </Tooltip>
+    </CardRow>
+  );
+}
+
 export function AppearancePanel() {
   const { theme, setTheme, world, setWorld } = useThemeStore();
   const ui = useUiStore();
@@ -86,7 +92,7 @@ export function AppearancePanel() {
   // 且本机探测确实没有的系统字体（历史配置里已移除的 harmony 之类不算，直接按默认字体展示）。
   const selectedUiFont = UI_FONT_OPTIONS[ui.uiFontFamily] ?? UI_FONT_OPTIONS.inter;
   /* plan-723-3029 R3：字体可用性探测要跑 canvas 测宽，且只缓存正向结果（未安装的系统字体每次都要重测）。
-   * 选项表原先在 render 里现算，拖「对话字号」滑块时每变一个值就重测一轮；现在按
+   * 选项表原先在 render 里现算，拖「全局字号」滑块时每变一个值就重测一轮；现在按
    * 「探测版本（revalidateFonts 后递增）+ 当前所选字体」缓存，字号/行距/宽度滑动不再触发探测。 */
   const uiFontOptions = useMemo<SelectOption[]>(
     () => Object.entries(UI_FONT_OPTIONS).map(([value, f]) => {
@@ -109,17 +115,30 @@ export function AppearancePanel() {
             value={theme}
             onChange={setTheme}
             aria-label="主题模式"
-            options={(Object.keys(THEMES) as Theme[]).map((t) => ({ value: t, label: THEMES[t] }))}
+            options={(Object.keys(THEMES) as Theme[]).map((t) => ({ value: t, label: THEMES[t], icon: t === "light" ? <IconSun /> : <IconMoon /> }))}
           />
         </CardRow>
-        <CardRow title="主题世界" desc="决定强调色、背景场景与嗒嗒的装扮；深色模式下底色保持中性" />
+        <CardRow title="主题世界" desc="改变强调色、背景场景和嗒嗒的装扮" />
         <div className="world-grid" role="radiogroup" aria-label="主题世界">
           {WORLDS.map((w) => (
-            <button
+            <Button
+              variant="outline" size="lg"
               key={w}
               type="button"
               role="radio"
+              tabIndex={world === w ? 0 : -1}
+              onKeyDown={(event) => {
+                const step = ["ArrowLeft", "ArrowUp"].includes(event.key) ? -1
+                  : ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : 0;
+                if (!step) return;
+                event.preventDefault();
+                const index = (WORLDS.indexOf(w) + step + WORLDS.length) % WORLDS.length;
+                const next = event.currentTarget.parentElement?.querySelectorAll("button")[index];
+                next?.focus();
+                next?.click();
+              }}
               aria-checked={world === w}
+              style={{ "--preview": `var(--palette-${w})` } as React.CSSProperties}
               className={"world-card" + (world === w ? " active" : "")}
               onClick={() => { setWorld(w); setWink((n) => n + 1); }}
             >
@@ -135,14 +154,17 @@ export function AppearancePanel() {
               </span>
               <span className="world-card-text">
                 <span className="world-card-name">
-                  <i className="world-card-dot" style={{ background: WORLD_DOT[w] }} />
+                  <i className="world-card-dot" aria-hidden />
                   {WORLD_META[w].label}
+                  <IconCheck className="world-card-check" size={14} />
                 </span>
                 <span className="world-card-mood">{WORLD_META[w].mood}</span>
               </span>
-            </button>
+            </Button>
           ))}
         </div>
+        <AppearanceRange setting="themeDepth" title="主题色深度" desc="向右增强文字对比和主题强调色，适用于所有主题" />
+        <AppearanceRange setting="sidebarDepth" title="左侧面板背景深度" desc="单独调整左侧底色，不改变毛玻璃的透明度" />
         <CardRow
           title="毛玻璃效果"
           desc={
@@ -183,10 +205,7 @@ export function AppearancePanel() {
             aria-label="界面字体"
           />
         </CardRow>
-        <CardRow title="对话字号" desc="对话消息的文字大小（立即生效）">
-          <Slider min={11} max={18} step={1} value={ui.chatFontSize}
-            onChange={(v) => ui.setPrefs({ chatFontSize: v })} format={(v) => `${v}px`} aria-label="对话字号" />
-        </CardRow>
+        <AppearanceRange setting="globalFontSize" title="全局字号" desc="统一调整消息、输入框、导航与面板文字，标题和注释按比例缩放" />
         <CardRow title="消息行距" desc="对话消息的行高倍数，数值越大行间越宽松（立即生效）">
           <Slider min={1.2} max={2.2} step={0.05} value={ui.chatLineHeight}
             onChange={(v) => ui.setPrefs({ chatLineHeight: v })} format={(v) => v.toFixed(2)} aria-label="消息行距" />
@@ -225,10 +244,6 @@ export function AppearancePanel() {
       </Section>
 
       <Section title="左侧面板外观">
-        <CardRow title="文字大小" desc="左侧面板会话与导航文字大小">
-          <Slider min={11} max={18} step={1} value={ui.sidebarFontSize}
-            onChange={(v) => ui.setPrefs({ sidebarFontSize: v })} format={(v) => `${v}px`} aria-label="侧栏文字大小" />
-        </CardRow>
         <CardRow title="图标大小" desc="左侧面板图标尺寸">
           <Slider min={12} max={22} step={1} value={ui.sidebarIconSize}
             onChange={(v) => ui.setPrefs({ sidebarIconSize: v })} format={(v) => `${v}px`} aria-label="侧栏图标大小" />

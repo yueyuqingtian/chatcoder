@@ -1,30 +1,7 @@
-/**
- * 项目图标统一出口（plan-630-2590）。
- *
- * 历史：本文件曾是 1864 行的手绘 24 网格线条图标库（Feather / Lucide 风格，
- * `stroke` 描边 + 按尺寸换算光学线宽 + 内部路径 class 驱动的三态微动效）。
- *
- * 现状：图形统一改为 Ant Design 图标（`@ant-design/icons-svg` 的 1024 网格数据），
- * 由 `antd-icons/AntIcon.tsx` 渲染。**本文件的导出名、props 签名与默认 size 全部不变**，
- * 所以 100+ 个业务模块、650+ 处调用点无需改动一行代码。
- *
- * 为什么要保留下面这些「保留自绘」项（不要顺手换成 antd 图标）：
- *  - `IconRingProgress`：按 value 运行时算 strokeDasharray 画进度弧，是数据可视件；
- *  - `IconBrand*`：Windows 资源管理器 / VS Code / IDEA / Windows 终端的品牌标识，
- *    antd 没有对应图形，换掉会丢失识别度；
- *  - `IconPanelLeft/Right`：表达「左右面板开合」，antd 无等价语义（LayoutOutlined 是通用布局）；
- *  - `IconToneBadge`：实心圆底 + 反白符号的语气徽标，是容器不是单图标。
- *
- * 动效说明（plan-630-2590 D3）：`.ic-fill` 双色填充淡入、`.ic-ac` 强调色点亮、
- * 内部部件微动（`.ic-hand` 等）对 antd 图标不生效，已按用户决策接受降级；
- * 整枚旋转（`.ic-settings` / `.ic-refresh` / `.ic-rotate-ccw` / `.ic-globe`）、
- * `IconChevron` 与 `IconArrowToggle` 的 JS 旋转、`IconSpinner` 的持续旋转仍然生效——
- * 这些依赖的是**外层 svg 的类名 / inline style**，与内部路径结构无关。
- */
-
+/** plan-20261213-1：图标统一使用 24 格路径和光学线宽，保留业务组件名称、尺寸和动画钩子。 */
 import type { CSSProperties, ReactNode, SVGProps } from "react";
-import { AntIcon } from "./antd-icons/AntIcon";
-import { GLYPHS, type GlyphKey } from "./antd-icons/registry";
+import { GLYPHS, type GlyphKey } from "./iconkit/glyphs";
+export type { GlyphKey };
 
 /** 尺寸档位：名称档位或任意数字（兼容旧调用） */
 export type IconSize = "xs" | "sm" | "md" | "lg" | number;
@@ -43,15 +20,11 @@ function resolveSize(size: IconSize): number {
 /** 各图标的默认描边（调用方未显式传 strokeWidth 时即为此值），由 baseProps 换算为光学线宽 */
 const DEFAULT_STROKE = 1.75;
 
-/** plan-20261014-fix4：光学线宽（24 网格单位）。
- *
- * 仍被 ModeGlyphs / StackIcons / ToolGlyphs 三个 iconkit 文件引用（它们保留自绘），
- * 所以即使主图标库改用 antd 也必须继续导出。
- *
- * 固定 1.75 单位时，13~14px 渲染的实际线宽只有约 1px，叠加半像素坐标后发虚发灰。 */
+/** plan-20261213-1：小图补足线宽，常规按钮与工具栏保持相近的视觉重量。 */
 export function opticalStroke(px: number): number {
-  if (px <= 16) return 2;
-  return Math.round(((1.333 + (px - 16) * 0.021) * 24 / px) * 1000) / 1000;
+  if (px <= 12) return 2.2;
+  if (px < 18) return 2.2 - (px - 12) * 0.08;
+  return Math.max(1.45, 1.72 - (px - 18) * 0.04);
 }
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, "size" | "color"> {
@@ -86,18 +59,7 @@ const baseProps = (
 const resolveStroke = (size: IconSize, strokeWidth: number): number =>
   strokeWidth === DEFAULT_STROKE ? opticalStroke(resolveSize(size)) : strokeWidth;
 
-/** 自绘图形围绕 24 网格中心缩放（plan-630-2590 返工）。
- *
- * 为什么要这个：antd 图标经 `opticalScale` 已把实际绘制跨度归一到「外框的 89.3%」，
- * 而自绘图标的坐标是各自手写的，从未参与归一。实测发现这些图标偏离目标：
- *   · IconArchive / IconPanelLeft / IconPanelRight：75%
- *   · IconShield（antd 的 safetyCertificate）：97.6%，偏大
- * 与 antd 图标并排时，这些就是用户反复反馈的「大小不一致」。
- *
- * **折叠/展开箭头（Chevron 系与 ArrowToggle）刻意不参与归一**：用户要求沿用 Git 之前的形态，
- * 它们只占 24 网格的 50%，就是原本的观感，不要顺手给它们加 OptScale 放大。
- *
- * 用 transform 而不是改坐标：形状原样保留，只改视觉跨度，和 antd 侧的做法完全一致。 */
+/** plan-20261213-1：保留既有面板与归档图形的尺寸修正，折叠箭头维持小号。 */
 const centerScale = (s: number) => `translate(12 12) scale(${s}) translate(-12 -12)`;
 
 /** 自绘图标的光学放大容器。
@@ -119,20 +81,20 @@ function OptScale({ scale, size, strokeWidth, children }: {
   );
 }
 
-/* ── antd 图标桥接 ─────────────────────────────────────────────
- *
- * defineIcon 的作用：把一个 antd 图标包成项目原有的调用签名
- * `<Icon size={n} className=... />`。参数逐项都有理由：
- *  - displayName：React DevTools 里能看出是哪个业务图标，不是一堆匿名组件；
- *  - key：registry 里的图标键（保证只 import 用到的图标，tree-shaking 生效）；
- *  - cssName：`ic-<cssName>` 类名，styles/icons.css 的整枚旋转动效按它匹配；
- *  - defaultSize：**必须与原手绘实现逐个对齐**，否则界面尺寸会整体偏移。
- */
+/** plan-20261213-1：图形只负责轮廓，颜色、名称和状态由使用位置决定。 */
+export function IconGlyph({
+  glyph, name, size = 16, color = "currentColor", strokeWidth = DEFAULT_STROKE, ...rest
+}: IconProps & { glyph: GlyphKey; name: string }) {
+  return (
+    <svg {...baseProps(size, color, strokeWidth, rest, name)}>
+      <path d={GLYPHS[glyph]} strokeWidth={glyph === "more" || glyph === "holder" ? 3 : undefined} />
+    </svg>
+  );
+}
+
 function defineIcon(displayName: string, key: GlyphKey, cssName: string, defaultSize: number) {
-  const Icon = ({ size = defaultSize, color = "currentColor", strokeWidth, className, ...rest }: IconProps) => {
-    void strokeWidth; // antd 图标的线宽写死在路径里、无法通过属性调整；保留入参只为不破坏调用方签名
-    return <AntIcon glyph={GLYPHS[key]} glyphKey={key} name={cssName} size={size} color={color} className={className} {...rest} />;
-  };
+  const Icon = ({ size = defaultSize, ...props }: IconProps) =>
+    <IconGlyph glyph={key} name={cssName} size={size} {...props} />;
   Icon.displayName = displayName;
   return Icon;
 }
@@ -141,20 +103,15 @@ function defineIcon(displayName: string, key: GlyphKey, cssName: string, default
 export const IconAlertCircle = defineIcon("IconAlertCircle", "exclamationCircle", "alert-circle", 18);
 export const IconAlertTriangle = defineIcon("IconAlertTriangle", "warning", "alert-triangle", 18);
 export const IconAnchor = defineIcon("IconAnchor", "link", "anchor", 18);
-export const IconAppWindow = defineIcon("IconAppWindow", "appstore", "app-window", 18);
+export const IconAppWindow = defineIcon("IconAppWindow", "window", "app-window", 18);
 
-/** 归档：保留自绘（用户要求沿用原图标）。
- *  为什么不用 antd 的 InboxOutlined：那是「收件箱」语义（开口托盘），
- *  而这里的语义是「装箱封存」——带盖子的一条横梁 + 箱体 + 中间抽手，一眼可辨。
- *  盖子是聚焦态微动部件（.ic-lid 绕左端抬起）。 */
+/** plan-20261213-2：会话选中时操作图标仍是单色，整行的状态不应给箱体染色。 */
 export function IconArchive({ size = 18, color = "currentColor", strokeWidth = 1.75, ...rest }: IconProps) {
   return (
     <svg {...baseProps(size, color, strokeWidth, rest, "archive")}>
       <OptScale scale={1.19} size={size} strokeWidth={strokeWidth}>
-      <path className="ic-fill" d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8" />
-      <rect className="ic-lid" x="3" y="4" width="18" height="4" rx="1.6" />
-      <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8" />
-      <line x1="9" y1="12" x2="15" y2="12" />
+        <rect x="3" y="4" width="18" height="4" rx="1.5" />
+        <path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4" />
       </OptScale>
     </svg>
   );
@@ -164,20 +121,20 @@ export const IconArrowDown = defineIcon("IconArrowDown", "arrowDown", "arrow-dow
 export const IconArrowLeft = defineIcon("IconArrowLeft", "arrowLeft", "arrow-left", 18);
 export const IconArrowRight = defineIcon("IconArrowRight", "arrowRight", "arrow-right", 18);
 export const IconArrowUp = defineIcon("IconArrowUp", "arrowUp", "arrow-up", 18);
-export const IconArrowUpRight = defineIcon("IconArrowUpRight", "export", "arrow-up-right", 18);
+export const IconArrowUpRight = defineIcon("IconArrowUpRight", "northeast", "arrow-up-right", 18);
 export const IconAt = defineIcon("IconAt", "mail", "at", 18);
 export const IconBarChart = defineIcon("IconBarChart", "barChart", "bar-chart", 18);
 export const IconBlocks = defineIcon("IconBlocks", "appstore", "blocks", 18);
 export const IconBookOpen = defineIcon("IconBookOpen", "read", "book-open", 18);
 export const IconBot = defineIcon("IconBot", "robot", "bot", 18);
 export const IconBox = defineIcon("IconBox", "codeSandbox", "box", 18);
-export const IconBrain = defineIcon("IconBrain", "bulb", "brain", 18);
+export const IconBrain = defineIcon("IconBrain", "brain", "brain", 18);
 export const IconBriefcase = defineIcon("IconBriefcase", "solution", "briefcase", 18);
 export const IconBug = defineIcon("IconBug", "bug", "bug", 18);
 export const IconCalendar = defineIcon("IconCalendar", "calendar", "calendar", 18);
 export const IconCamera = defineIcon("IconCamera", "camera", "camera", 18);
 export const IconCheck = defineIcon("IconCheck", "check", "check", 18);
-export const IconChecklist = defineIcon("IconChecklist", "checkSquare", "checklist", 18);
+export const IconChecklist = defineIcon("IconChecklist", "listChecks", "checklist", 18);
 export const IconCheckSquare = defineIcon("IconCheckSquare", "checkSquare", "check-square", 18);
 /* ── 折叠展开箭头：保留自绘（用户要求沿用原图标） ──────────────────
  *
@@ -244,6 +201,8 @@ export const IconDownload = defineIcon("IconDownload", "download", "download", 1
 export const IconExpandDiagonal = defineIcon("IconExpandDiagonal", "expandAlt", "expand-diagonal", 18);
 export const IconEye = defineIcon("IconEye", "eye", "eye", 18);
 export const IconEyeOff = defineIcon("IconEyeOff", "eyeInvisible", "eye-off", 18);
+export const IconFilePlus = defineIcon("IconFilePlus", "fileAdd", "file-plus", 18);
+export const IconLocate = defineIcon("IconLocate", "aim", "locate", 18);
 export const IconFileDiff = defineIcon("IconFileDiff", "diff", "file-diff", 18);
 export const IconFilePatch = defineIcon("IconFilePatch", "fileText", "file-patch", 18);
 export const IconFileRead = defineIcon("IconFileRead", "fileText", "file-read", 18);
@@ -266,7 +225,7 @@ export const IconHistory = defineIcon("IconHistory", "history", "history", 18);
 export const IconInfo = defineIcon("IconInfo", "infoCircle", "info", 18);
 export const IconLayers = defineIcon("IconLayers", "block", "layers", 18);
 export const IconLayoutGrid = defineIcon("IconLayoutGrid", "appstore", "layout-grid", 18);
-export const IconListChecks = defineIcon("IconListChecks", "checkSquare", "list-checks", 18);
+export const IconListChecks = defineIcon("IconListChecks", "listChecks", "list-checks", 18);
 export const IconListFilter = defineIcon("IconListFilter", "filter", "list-filter", 18);
 export const IconListOrdered = defineIcon("IconListOrdered", "orderedList", "list-ordered", 18);
 export const IconListTodo = defineIcon("IconListTodo", "unorderedList", "list-todo", 18);
@@ -283,7 +242,7 @@ export const IconPackage = defineIcon("IconPackage", "codeSandbox", "package", 1
 export const IconPalette = defineIcon("IconPalette", "bgColors", "palette", 18);
 export const IconPaperclip = defineIcon("IconPaperclip", "paperClip", "paperclip", 18);
 export const IconPencil = defineIcon("IconPencil", "edit", "pencil", 18);
-export const IconPet = defineIcon("IconPet", "tag", "pet", 18);
+export const IconPet = defineIcon("IconPet", "paw", "pet", 18);
 export const IconPin = defineIcon("IconPin", "pushpin", "pin", 18);
 export const IconStar = defineIcon("IconStar", "star", "star", 18);
 export const IconPlay = defineIcon("IconPlay", "caretRight", "play", 18);
@@ -300,11 +259,11 @@ export const IconSortAlpha = defineIcon("IconSortAlpha", "sortAscending", "sort-
 export const IconSortDesc = defineIcon("IconSortDesc", "sortDescending", "sort-desc", 18);
 export const IconSparkles = defineIcon("IconSparkles", "highlight", "sparkles", 18);
 export const IconSquare = defineIcon("IconSquare", "border", "square", 18);
-export const IconSquareTerminal = defineIcon("IconSquareTerminal", "code", "square-terminal", 18);
+export const IconSquareTerminal = defineIcon("IconSquareTerminal", "terminal", "square-terminal", 18);
 export const IconSun = defineIcon("IconSun", "sun", "sun", 18);
 export const IconTarget = defineIcon("IconTarget", "aim", "target", 18);
 export const IconTelescope = defineIcon("IconTelescope", "read", "telescope", 18);
-export const IconTerminal = defineIcon("IconTerminal", "code", "terminal", 18);
+export const IconTerminal = defineIcon("IconTerminal", "terminal", "terminal", 18);
 export const IconTool = defineIcon("IconTool", "tool", "tool", 18);
 export const IconTrash = defineIcon("IconTrash", "delete", "trash", 18);
 export const IconUser = defineIcon("IconUser", "user", "user", 18);
@@ -319,7 +278,7 @@ export const IconGripVertical = defineIcon("IconGripVertical", "holder", "grip-v
 export const IconImage = defineIcon("IconImage", "picture", "image", 16);
 export const IconMaximize = defineIcon("IconMaximize", "fullscreen", "maximize", 14);
 export const IconMinimize = defineIcon("IconMinimize", "fullscreenExit", "minimize", 14);
-export const IconMultimodal = defineIcon("IconMultimodal", "bgColors", "multimodal", 14);
+export const IconMultimodal = defineIcon("IconMultimodal", "picture", "multimodal", 14);
 export const IconPause = defineIcon("IconPause", "pauseCircle", "pause", 16);
 export const IconStop = defineIcon("IconStop", "border", "stop", 14);
 export const IconThumbsDown = defineIcon("IconThumbsDown", "dislike", "thumbs-down", 16);
@@ -382,39 +341,15 @@ export function IconArrowToggle({ open, size = 14, color = "currentColor", strok
   );
 }
 
-/** 动态文件夹：按 open 在闭合 / 打开两个 antd 图标间切换 */
-export function IconFolderDynamic({ open, size = 18, color = "currentColor", strokeWidth, ...rest }: IconProps & { open?: boolean }) {
-  void strokeWidth;
-  return (
-    <AntIcon
-      glyph={open ? GLYPHS.folderOpen : GLYPHS.folder}
-      name={open ? "folder-open" : "folder"}
-      size={size}
-      color={color}
-      {...rest}
-    />
-  );
+export function IconFolderDynamic({ open, ...props }: IconProps & { open?: boolean }) {
+  const Folder = open ? IconFolderOpen : IconFolder;
+  return <Folder {...props} />;
 }
 
-/** 加载 spinner：antd 的 LoadingOutlined + 持续旋转（session-spin 与左侧会话运行指示同一条关键帧）。
- *
- * 旋转挂在 svg 自身而不是内部路径上，所以不再依赖被移除的 `.ic-spinner-arc` 部件。 */
-export function IconSpinner({ size = 18, color = "currentColor", strokeWidth, className, style, ...rest }: IconProps) {
-  void strokeWidth;
-  return (
-    <AntIcon
-      glyph={GLYPHS.loading}
-      name="spinner"
-      size={size}
-      color={color}
-      className={className}
-      style={{ animation: "session-spin var(--dur-spin) linear infinite", ...style }}
-      {...rest}
-    />
-  );
+export function IconSpinner({ size = 18, style, ...rest }: IconProps) {
+  return <IconGlyph glyph="loading" name="spinner" size={size}
+    style={{ animation: "session-spin var(--dur-spin) linear infinite", ...style }} {...rest} />;
 }
-
-/* ── 保留自绘（见文件头说明，不要替换为 antd 图标） ───────────── */
 
 /** 齿轮外形：仍被 iconkit/StackIcons.tsx 引用，继续导出 */
 export const GEAR_D =
@@ -511,32 +446,25 @@ export function IconRingProgress({
   );
 }
 
-/** 左面板切换：表达「面板开合」，antd 无等价语义，保留自绘。
- *  面板打开时（data-open）左栏铺一层淡底；分隔线为聚焦态强调部件。 */
-export function IconPanelLeft({ size = 18, color = "currentColor", strokeWidth = 1.75, open = false, ...rest }: IconProps & { open?: boolean }) {
+// plan-20261213-2：使用同一个窗格镜像绘制，开合只改变本侧的填充，不继承外层按钮的强调色。
+type PanelIconProps = IconProps & { open?: boolean };
+
+function PanelGlyph({ side, size = 18, color = "currentColor", strokeWidth = 1.75, open = false, ...rest }: PanelIconProps & { side: "left" | "right" }) {
   return (
-    <svg {...baseProps(size, color, strokeWidth, rest, "panel-left")} data-open={open ? "true" : "false"}>
+    <svg {...baseProps(size, color, strokeWidth, rest, "panel-" + side)} data-open={open}>
       <OptScale scale={1.19} size={size} strokeWidth={strokeWidth}>
-        <path className="ic-fill ic-pane" d="M9 4H6.5A3.5 3.5 0 0 0 3 7.5v9A3.5 3.5 0 0 0 6.5 20H9z" />
-        <rect x="3" y="4" width="18" height="16" rx="3.5" />
-        <path className="ic-ac" d="M9 4v16" />
+        <g transform={side === "right" ? "translate(24 0) scale(-1 1)" : undefined}>
+          <path className="ic-pane" d="M9 4H6.5A3.5 3.5 0 0 0 3 7.5v9A3.5 3.5 0 0 0 6.5 20H9z" />
+          <rect x="3" y="4" width="18" height="16" rx="3.5" />
+          <path d="M9 4v16" />
+        </g>
       </OptScale>
     </svg>
   );
 }
 
-/** 右面板切换（与左面板开关同一套造型，镜像） */
-export function IconPanelRight({ size = 18, color = "currentColor", strokeWidth = 1.75, open = false, ...rest }: IconProps & { open?: boolean }) {
-  return (
-    <svg {...baseProps(size, color, strokeWidth, rest, "panel-right")} data-open={open ? "true" : "false"}>
-      <OptScale scale={1.19} size={size} strokeWidth={strokeWidth}>
-        <path className="ic-fill ic-pane" d="M15 4h2.5A3.5 3.5 0 0 1 21 7.5v9a3.5 3.5 0 0 1-3.5 3.5H15z" />
-        <rect x="3" y="4" width="18" height="16" rx="3.5" />
-        <path className="ic-ac" d="M15 4v16" />
-      </OptScale>
-    </svg>
-  );
-}
+export function IconPanelLeft(props: PanelIconProps) { return <PanelGlyph {...props} side="left" />; }
+export function IconPanelRight(props: PanelIconProps) { return <PanelGlyph {...props} side="right" />; }
 
 /* ── 品牌专属彩色图标（antd 无对应图形，保留自绘） ───────────── */
 

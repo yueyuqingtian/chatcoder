@@ -111,6 +111,7 @@ async def mention_candidates(db, *, current_session_id=None, project_id=None, al
         Session.status, Session.side_kind, Session.side_parent_id, parent.title.label("parent_title"),
         recent.label("last_activity_at")).outerjoin(Project, Project.id == Session.project_id)\
         .outerjoin(parent, parent.id == Session.side_parent_id).outerjoin(activity, activity.c.sid == Session.id)
+    stmt = stmt.where(or_(Session.side_kind.is_(None), Session.side_kind != "bot"))
     if current_session_id is not None:
         stmt = stmt.where(Session.id != current_session_id)
     if not all_projects:

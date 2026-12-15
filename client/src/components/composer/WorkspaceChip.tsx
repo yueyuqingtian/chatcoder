@@ -4,7 +4,7 @@
  * 会话中：只读展示当前会话所在项目（锁形图标 + 提示「会话开始后不可更换」），工作树会话额外显示分支。 */
 import { useMemo, useRef, useState, useEffect, useLayoutEffect } from "react";
 import type { ProjectOut } from "../../api/client";
-import { Empty, Popover, Tooltip, type PopoverPlacement } from "../ui";
+import { Button, Empty, Input, Popover, Tooltip, type PopoverPlacement } from "../ui";
 import { IconCheck, IconChevronDown, IconGitBranch, IconLock, IconPlus, IconSearch } from "../icons";
 import { ProjectIcon } from "../project/ProjectIcon";
 import { baseName } from "../iconkit/FileIcon";
@@ -88,7 +88,8 @@ export function WorkspaceChip({ projects, currentId, locked, branch, onSelect, v
 
   return (
     <div className={"cc-anchor" + (variant === "inline" ? " es-ws-anchor" : "")}>
-      <button
+      <Button
+        variant="ghost" size="sm"
         ref={btnRef}
         type="button"
         className={variant === "inline"
@@ -98,14 +99,14 @@ export function WorkspaceChip({ projects, currentId, locked, branch, onSelect, v
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        {variant === "chip" && (current ? <ProjectIcon icon={current.icon} color={current.color} size={14} /> : <IconPlus size={13} />)}
+        {(current ? <ProjectIcon icon={current.icon} color={current.color} size={14} /> : <IconPlus size={13} />)}
         <span className={variant === "inline" ? "es-ws-name" : "cc-ws-name"}>{current ? projectName(current) : "选择项目"}</span>
         <IconChevronDown size={variant === "inline" ? 14 : 12} className="cc-chip-caret" />
-      </button>
+      </Button>
       <Popover open={open} onClose={() => setOpen(false)} placement={place} className="cc-ws-pop" role="dialog" ignoreRefs={[btnRef]} aria-label="选择项目">
         <div className="pop-search">
           <IconSearch size={14} />
-          <input
+          <Input
             ref={inputRef}
             value={query}
             placeholder="搜索名称或路径"

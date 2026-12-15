@@ -176,9 +176,9 @@
 /* 状态胶囊：当前态（绿底带勾）/ 非当前态（中性）—— 与「禁用/启用」文字按钮构成“状态 + 动作”双通道 */
 .models-status-pill { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; background: var(--bg-hover); color: var(--text-3); font-size: 11px; white-space: nowrap; flex-shrink: 0; }
 .models-status-pill.on { background: color-mix(in oklab, var(--success) 16%, transparent); color: var(--success); }
-/* 多凭据附属入口：轻量文字按钮（主区只留一个 Key 框） */
-.models-cred-toggle { align-self: flex-start; margin-top: 6px; padding: 0; border: none; background: transparent; color: var(--text-3); font-size: 12px; cursor: pointer; }
-.models-cred-toggle:hover { color: var(--text-1); }
+/* plan-20261213-collab-v2：轻量文字按钮同样保留悬停/聚焦底色内边距，避免背景贴字。 */
+.models-cred-toggle { align-self: flex-start; margin-top: 4px; padding: 3px 6px; margin-inline: -6px; border: none; border-radius: var(--r-md); background: transparent; color: var(--text-3); font-size: 12px; cursor: pointer; transition: color var(--dur-fast), background-color var(--dur-fast); }
+.models-cred-toggle:hover { color: var(--text-1); background: var(--bg-hover); }
 .models-name-input {
   font-size: 16px; font-weight: 600; color: var(--text-1);
   background: transparent; border: 1px solid transparent; border-radius: var(--r-ctl);

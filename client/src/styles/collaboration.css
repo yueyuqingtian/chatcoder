@@ -1,0 +1,429 @@
+/* ═══════════════════════════════════════════════════════════
+ * plan-20261213-collab-overhaul：协作模式全量样式
+ * 严格遵循 AGENTS §2 / §2.1：
+ *  · 圆角只用令牌（--r-md / --r-lg / --r-pop / --r-pill）；
+ *  · 禁止左侧装饰性细竖线；层次用留白、字号字重、图标与底色表达；
+ *  · 吸顶头与浮层一律纯色不透明，窄面板所有文案显式声明 line-height；
+ *  · 按钮之间保留 2px~4px 间距，运行态指示使用固定槽位零抖动。
+ * ═══════════════════════════════════════════════════════════ */
+
+:root { --nav-cluster-w: 212px; }
+.nav-cluster > .btn { flex: none; padding-inline: var(--btn-px-sm); gap: 6px; }
+
+:is(.co-sidebar,.co-head,.co-wb,.co-byline,.co-actions,.co-setup,.co-results,.co-picker,.co-tools,.co-ms-pop,.nav-cluster) .btn-ghost { border-color: transparent; }
+:is(.co-sidebar,.co-byline,.co-tasks,.co-wb-file-row,.co-act-meta) .btn-ghost { color: var(--text-1); }
+
+:is(.co-sidebar,.co-workspace,.co-wb,.co-setup,.co-results,.co-ms-pop,.co-settings-panel) small,
+.co-time { font-size: 12px; line-height: 18px; color: var(--text-2); }
+
+.co-row { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.co-between { justify-content: space-between; }
+.co-grow { flex: 1; min-width: 0; }
+.co-clip { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+.co-row > svg, .co-row > .btn-icon-only { flex: none; }
+:is(.co-sidebar,.co-workspace,.co-wb,.co-results,.co-picker,.co-inspect) .btn-block {
+  justify-content: flex-start; text-align: left; min-width: 0; gap: 8px;
+}
+:is(.co-sidebar,.co-workspace,.co-wb,.co-setup,.co-results,.co-inspect,.co-ms-pop) :is(b,strong) { font-weight: 600; }
+.co-sidebar, .co-wb, .co-workspace, .co-setup { color: var(--text-1); line-height: 20px; font-size: 13px; }
+.co-time { font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.co-spin { display: inline-flex; align-items: center; justify-content: center; animation: co-rotate var(--dur-spin) linear infinite; }
+@keyframes co-rotate { to { transform: rotate(360deg); } }
+
+.co-caret { display: inline-flex; color: var(--text-3); transition: transform var(--dur-2) var(--ease-standard); flex: none; }
+.co-caret.is-open { transform: rotate(90deg); }
+
+/* ── 叠层成员头像组 ── */
+.co-avatar-stack { display: inline-flex; align-items: center; flex: none; }
+.co-avatar-stack-item { display: inline-flex; border-radius: var(--r-pill); box-shadow: 0 0 0 1.5px var(--bg-sidebar); }
+.co-avatar-stack-item + .co-avatar-stack-item { margin-left: -5px; }
+.co-workspace .co-avatar-stack-item { box-shadow: 0 0 0 1.5px var(--bg-panel); }
+
+/* ── 左侧栏（对齐 .sidebar.sb-v2 密度与留白） ── */
+.co-sidebar { container: co-navigation / inline-size; width: var(--left-w); }
+.co-sidebar .sb-view-actions { gap: 2px; }
+.co-sidebar .sb-view-actions > .btn-icon-only { width: 24px; height: 24px; }
+.co-sidebar .co-row-hit.btn {
+  flex: 1; height: 100%; gap: var(--sb-row-gap); padding: 0; border: 0;
+  min-width: 0; font: inherit; color: inherit; background: transparent; justify-content: flex-start;
+}
+.co-sidebar .co-row-hit.btn:hover:not(:disabled) { background: transparent; }
+.co-sidebar .sb-session-trail { height: 100%; }
+.co-sidebar :is(.sb-project-actions,.sb-session-actions).btn { min-width: 20px; width: 20px; height: 20px; padding: 0; }
+.co-sidebar .sb-session-actions.btn:active { transform: translateY(-50%); }
+.co-sidebar .sb-project:has([data-state="open"]) .sb-project-tools,
+.co-sidebar .sb-session:has([data-state="open"]) .sb-session-actions { opacity: 1; pointer-events: auto; }
+.co-sidebar .sb-project:is(:focus-within,:has([data-state="open"])) .sb-project-count,
+.co-sidebar .sb-session:has([data-state="open"]) .sb-session-time { opacity: 0; }
+/* plan-20261213-sidebar-ux：会话行相对项目行缩进 10px，让常驻的供应商头像与项目图标拉开层级；
+   配合行首 14px 头像（项目图标 15px），一眼看出「项目 → 会话」的从属关系。 */
+.co-sidebar .sb-session { padding-inline-start: calc(var(--sb-row-pad) + 10px); }
+.co-sidebar .sb-session-slot { color: var(--text-3); }
+.co-sidebar .sb-session.active .sb-session-slot { color: var(--sidebar-focus); }
+.co-sidebar .sb-slot-warn, .co-slot-warn { color: var(--warning); display: inline-flex; }
+/* 侧栏用独立的头像、类型标签与状态点，不让运行指示挤掉身份。 */
+.co-sidebar .co-room-agent-slot { position: relative; overflow: visible; }
+.co-sidebar.sidebar.sb .co-room-agent-slot:has(.co-avatar-stack-item:nth-child(2)) svg {
+  width: min(13px, var(--sidebar-icon, 16px));
+  height: min(13px, var(--sidebar-icon, 16px));
+}
+.co-sidebar .co-room-agent-slot .co-avatar-stack-item + .co-avatar-stack-item { margin-left: -6px; }
+.co-sidebar .co-room-activity {
+  position: absolute; inset-inline-end: -2px; inset-block-end: 0;
+  display: grid; place-items: center; width: 8px; height: 8px;
+  border-radius: var(--r-pill); background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--bg-sidebar); pointer-events: none;
+}
+.co-sidebar .co-room-activity[data-state="waiting"] {
+  width: 10px; height: 10px; background: var(--warning); color: var(--bg-panel);
+  font: 700 8px/1 var(--font-sans);
+}
+@container co-navigation (max-width: 280px) {
+  .co-sidebar .sb-viewbar .ui-seg.seg-sm .ui-seg-item { padding-inline: var(--sp-2); }
+  .co-sidebar .sb-viewbar:has(.co-spin) .ui-seg svg { display: none; }
+  .co-sidebar .sb-viewbar { column-gap: 2px; }
+}
+.co-sb-empty { padding: 20px 10px; text-align: center; color: var(--text-2); line-height: 20px; display: grid; gap: 10px; justify-items: center; }
+.co-sb-footer { display: grid; gap: 4px; padding: 8px var(--nav-inset); border-top: 1px solid var(--border-light); }
+.co-sb-foot-row { gap: 4px; }
+.co-results { display: grid; gap: 4px; margin-top: 12px; max-height: 360px; overflow-y: auto; }
+.co-results .btn-block { height: auto; padding-block: 8px; }
+.co-results:empty::after { content: "未找到匹配的协作会话"; padding: 20px; color: var(--text-2); text-align: center; }
+
+/* ── 主区顶栏 ── */
+.co-workspace { position: relative; height: 100%; min-height: 0; overflow: hidden; container-type: inline-size; display: flex; flex-direction: column; }
+.co-head {
+  display: flex; align-items: center; gap: 10px; height: var(--titlebar-h); flex: none;
+  padding: 0 calc(var(--wc-w) + 8px) 0 18px;
+  border-bottom: 1px solid var(--border-light);
+  -webkit-app-region: drag;
+  transition: padding var(--dur-pane) var(--ease-drawer);
+}
+.co-head .btn { -webkit-app-region: no-drag; }
+.sidebar-collapsed .co-head { padding-left: var(--nav-cluster-w); }
+.co-head-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.co-head-title > b { font-size: var(--fs-md); line-height: 1.5; }
+.co-head-title .btn { flex: none; }
+.co-head-project { color: var(--text-2); font-size: var(--fs-sm); max-width: 16em; }
+.co-head-mode { flex: none; }
+.co-head-members { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+.co-head-members > svg { transition: transform var(--dur-2) var(--ease-standard); }
+.co-head-members[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.co-head-member-info { display: grid; gap: 3px; max-width: 230px; line-height: 1.45; }
+.co-head-member-info small { color: var(--text-2); }
+.co-head-actions { gap: 4px; flex: none; }
+
+/* ── 新建协作引导页 ── */
+.co-start { flex: 1; min-height: 0; display: flex; overflow-y: auto; padding: clamp(20px, 4vh, 48px) 24px; }
+.co-setup { width: min(100%, 740px); margin: auto; container-type: inline-size; }
+.co-setup-hero h1, .co-empty h2 { margin: 0; font-size: 24px; font-weight: 600; line-height: 34px; letter-spacing: -0.02em; }
+.co-setup-hero p, .co-empty p { color: var(--text-2); line-height: var(--lh-description); margin: var(--sp-2) 0 0; text-wrap: pretty; }
+/* plan-20261213-pages：无可用模型时只禁用勾选，不把状态文案、设置入口一并淡出。 */
+.co-setup .co-group, .co-setup .co-group > .co-row { flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+.co-setup .co-group > .co-row { flex: 1 1 200px; }
+.co-setup .co-group .btn, .co-source-err .btn { flex: none; }
+.co-setup .co-source .ui-check-row { display: flex; max-width: 100%; }
+.co-setup .co-source .ui-check-label { min-width: 0; }
+.co-setup .co-source .ui-check-row.is-disabled { opacity: 1; }
+.co-setup .co-source :is(.ui-check-label, .co-source-meta) small { line-height: var(--lh-label); }
+.co-setup .co-source-err small { overflow-wrap: anywhere; line-height: var(--lh-description); }
+.co-setup .co-source .co-source-meta > .co-row { flex-wrap: wrap; gap: 4px var(--sp-3); }
+.co-setup .co-source b, .co-setup .co-fields strong { line-height: var(--lh-label); }
+.co-setup .co-source:has(.ui-checkbox:focus-visible) .co-source-meta b { text-decoration: underline; text-underline-offset: 3px; }
+.co-setup .co-presets { gap: var(--sp-2); }
+.co-setup .co-submit { gap: var(--sp-3); flex-wrap: wrap; }
+.co-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.co-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 20px; }
+/* plan-20261213-collab-panel：先给三个模式留足完整文字和点击区，再分配两侧可伸缩的输入空间。 */
+.co-fields-3 { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) max-content; }
+.co-fields-3 .ui-seg.seg-md .ui-seg-item { height: calc(var(--ctl-h-md) - 6px); }
+.co-fields > div, .co-source > div, .co-options > span { min-width: 0; }
+.co-fields strong { display: block; margin-bottom: 6px; font-size: 12px; line-height: 18px; color: var(--text-2); }
+.co-setup :is(.ui-select-trigger,.ui-input) { width: 100%; min-width: 0; }
+.co-setup .ui-select-trigger > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.co-group { margin: 20px 0 10px; }
+.co-sources { display: grid; gap: 10px; }
+.co-source {
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-main);
+  display: grid; grid-template-columns: minmax(210px, 1fr) minmax(240px, 1.15fr); gap: 16px;
+  align-items: center; padding: 14px 16px; min-height: 74px;
+  transition: background var(--dur-2) var(--ease-standard), border-color var(--dur-2) var(--ease-standard);
+}
+.co-source[data-selected="true"] {
+  border-color: var(--control-hover);
+  background: var(--action-tint);
+}
+.co-source .ui-check-row { cursor: pointer; gap: 12px; }
+.co-source .is-disabled { cursor: default; }
+.co-source-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.co-source b { font-size: 14px; line-height: 20px; }
+.co-source-err { gap: 10px; }
+.co-options { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 8px; }
+.co-order { min-height: 36px; margin: 14px 0 6px; flex-wrap: wrap; gap: 6px; }
+.co-order-chip { gap: 6px; }
+.co-order-pill {
+  gap: 6px; padding: 3px 8px; border-radius: var(--r-md);
+  background: var(--bg-hover); border: 1px solid var(--border-light);
+}
+.co-setup .co-help { font-size: 12px; line-height: 20px; color: var(--text-2); margin: 4px 0 0; }
+.co-submit { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border-light); }
+
+.co-error, .co-setup p.co-error, .co-sidebar small.co-error, .co-problem,
+.co-workspace [data-state="failed"] > .co-status, .co-workspace small[data-state="failed"], .co-workspace .co-status[data-state="failed"] {
+  color: var(--error); overflow-wrap: anywhere;
+}
+.co-problem {
+  position: absolute; top: var(--titlebar-h); padding: 8px 16px; background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border); z-index: 4; width: 100%;
+}
+.co-error-banner {
+  padding: 8px 12px; margin-bottom: 8px; border-radius: var(--r-md);
+  background: var(--error-soft); color: var(--error); font-size: 12px; line-height: 18px;
+}
+
+/* ── 主体与右侧工作台容器 ── */
+.co-body, .co-main { display: flex; min-width: 0; min-height: 0; flex: 1; }
+.co-main { flex-direction: column; container: co-room / inline-size; position: relative; }
+.co-side {
+  overflow: hidden; flex: none; min-height: 0; max-width: calc(100% - 420px);
+  background: var(--bg-panel); border-left: 1px solid var(--border-light);
+  transition: width var(--dur-pane) var(--ease-drawer), flex-basis var(--dur-pane) var(--ease-drawer), visibility var(--dur-pane);
+}
+body.panel-dragging .co-side { transition: none; }
+/* plan-20261213-collab-panel：浮层会临时改写背景的 aria-hidden，面板只随自身开关收起。 */
+.co-side[data-collapsed="true"] { visibility: hidden; border-left-width: 0; }
+
+/* ── 消息内搜索条 ── */
+.co-search-bar {
+  padding: 8px 0; background: var(--bg-panel); border-bottom: 1px solid var(--border-light); flex: none;
+}
+
+/* ── 消息流 ── */
+.co-more-wrap { display: flex; justify-content: center; margin-bottom: 16px; }
+.co-flow-wrap .flow-scroll-bottom-btn.btn {
+  background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-1);
+  box-shadow: var(--shadow-md); width: 30px; height: 30px; padding: 0; opacity: 1;
+}
+.co-flow-wrap .flow-scroll-bottom-btn.btn:hover:not(:disabled) { background: var(--bg-panel); box-shadow: var(--shadow-pop); }
+
+/* ── 空态欢迎与团队管线 ── */
+.co-empty { margin: auto; padding: 24px 0; text-align: center; }
+.co-empty-team { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin: 22px 0 24px; }
+.co-empty-step { display: inline-flex; align-items: center; gap: 10px; }
+.co-empty-arrow { color: var(--text-3); display: inline-flex; }
+.co-empty-card {
+  display: grid; gap: 10px; padding: 12px 14px; min-width: 196px; text-align: left;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--r-lg);
+  transition: border-color var(--dur-2) var(--ease-standard), box-shadow var(--dur-2) var(--ease-standard);
+}
+.co-empty-card:hover { border-color: var(--border-hover); box-shadow: var(--shadow-xs); }
+.co-empty-card-meta { display: grid; gap: 1px; line-height: 18px; }
+.co-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; text-align: left; }
+.co-starter-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  height: auto; padding: 12px 14px; border-radius: var(--r-lg); line-height: 19px;
+  background: var(--bg-elevated);
+  transition: background-color var(--dur-2) var(--ease-standard), border-color var(--dur-2) var(--ease-standard), transform var(--dur-2) var(--ease-standard);
+}
+.co-starter-btn:hover:not(:disabled) {
+  border-color: var(--border-hover);
+  transform: translateY(calc(-1px * var(--motion-dist, 1)));
+}
+.co-starter-btn small { width: 100%; }
+
+/* plan-20261213-message-rails：会话阅读列、成员行与展开层次统一在 conversation.css 定义。 */
+
+/* ── 实时上下文用量胶囊 ── */
+.co-usage-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 8px; border-radius: var(--r-pill);
+  background: var(--bg-hover); font-size: 11px; line-height: 16px; color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.co-usage-pill.is-compact { padding: 1px 7px; }
+.co-usage-bar {
+  width: 34px; height: 4px; border-radius: var(--r-pill);
+  background: var(--border); overflow: hidden; flex: none;
+}
+.co-usage-fill { display: block; height: 100%; border-radius: var(--r-pill); background: var(--info); transition: width var(--dur-3); }
+.co-usage-pill[data-tone="warn"] .co-usage-fill { background: var(--warning); }
+.co-usage-pill[data-tone="danger"] .co-usage-fill { background: var(--error); }
+.co-usage-pill[data-tone="danger"] .co-usage-text { color: var(--error); }
+
+/* plan-20261213-collab-v2：按钮型工具行保留悬停底色内边距，工具动词禁止被长参数压成单字。 */
+:is(.co-workspace,.co-wb) .tc-row.btn {
+  display: flex; justify-content: flex-start; min-width: 0; max-width: 100%;
+  height: auto; padding: var(--action-inset-y) var(--action-inset-x); gap: var(--flow-item-gap, 6px); font-size: var(--fs-md);
+  color: var(--text-2); border: 0; background: transparent; line-height: var(--chat-line-height, 1.7);
+}
+.co-workspace .tc-row.btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+.co-workspace .tc-node, .co-workspace .tc-process-detail, .co-workspace .tool-flat { min-width: 0; }
+.co-workspace .thinking-output { max-height: min(280px, 32vh); overscroll-behavior: contain; }
+.co-workspace .tc-process-preview { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.co-workspace .tc-node .tc-filelink { min-width: 0; }
+.co-workspace .tc-verb { min-width: 0; max-width: min(24em, 60cqi); flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* plan-20261213-collab-flow-overhaul：工具展开面板与常规模式 ToolTree 同构，编辑器式代码/差异卡零内边距嵌套。 */
+.tc-output:has(> .co-detail) {
+  max-height: none;
+  overflow: clip;
+}
+.co-wb .co-wb-tool-out {
+  margin: 4px 0 2px;
+  border-radius: var(--r-md);
+}
+.co-detail {
+  min-width: 0;
+  background: var(--bg-elevated);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.co-detail-code .cv { border-radius: 0; }
+.co-detail-foot {
+  padding: 6px 10px 6px 12px;
+  border-top: 1px solid var(--surface-inset-border);
+  background: var(--bg-panel);
+}
+.co-detail-bar {
+  gap: 8px;
+  padding: 7px 10px 7px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light);
+}
+.co-detail-bar > small { flex: 1; }
+.co-detail-bar .co-detail-actions { flex: none; }
+.co-detail-actions { gap: 4px; }
+.co-detail > .co-parameters,
+.co-detail > .co-files-strip { padding: 8px 12px; }
+.co-detail > .co-detail-output { padding: 8px 12px; min-width: 0; }
+.co-detail > .co-detail-output .tc-plain {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  max-height: none;
+}
+.co-detail > .tc-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 8px 12px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.co-detail > .tc-empty[data-state="fail"] svg { color: var(--error); }
+.co-detail-label { font-weight: 600; color: var(--text-2); padding: 6px 12px 2px; }
+.co-detail .co-diff-cv {
+  border-top: 1px solid var(--border-light);
+  max-height: 280px;
+  overflow: auto;
+  background: var(--bg-panel);
+}
+.co-detail .co-diff-cv .tc-diff-line.hunk {
+  color: var(--info);
+  background: color-mix(in oklab, var(--info) 7%, transparent);
+}
+.co-detail .co-grep-box {
+  border-top: 1px solid var(--border-light);
+  max-height: 280px;
+  overflow: auto;
+}
+.co-approval pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto;
+  margin: 0; padding: 8px 10px; border-radius: var(--r-md);
+  background: var(--bg-panel); border: 1px solid var(--border-light);
+  font-family: var(--font-mono); font-size: 12px; line-height: 19px; user-select: text;
+}
+
+.co-text { min-width: 0; max-width: 100%; color: var(--text-prose); user-select: text; }
+.co-error-card {
+  padding: 8px 12px; border-radius: var(--r-md);
+  background: var(--error-soft); color: var(--error); font-size: 12.5px; line-height: 19px; gap: 10px;
+}
+.co-files-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+
+/* 主输入区、候选列表与底部实时栏同阅读列一起定义在 conversation.css。 */
+.co-quote {
+  background: var(--bg-hover); border: 1px solid var(--border-light);
+  border-radius: var(--r-md); padding: 5px 10px; margin-bottom: 8px;
+}
+.co-quote > span { flex: 1; font-size: 12px; line-height: 18px; }
+.co-refs-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.co-ref-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 220px;
+  padding: 2px 4px 2px 8px; border-radius: var(--r-md);
+  background: var(--bg-hover); border: 1px solid var(--border-light);
+  font-size: 12px; line-height: 18px; color: var(--text-1);
+}
+
+/* ── 会话内模型切换浮层 ── */
+.co-ms-anchor { position: relative; display: inline-flex; min-width: 0; }
+.co-ms-trigger { max-width: 210px; gap: 5px; }
+.co-ms-name { max-width: 124px; }
+.co-ms-effort { color: var(--text-3); font-size: 11px; flex: none; }
+.co-ms-pop {
+  width: 328px; padding: 10px; display: grid; gap: 10px;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop); border-radius: var(--r-pop);
+}
+.co-ms-head { padding: 0 2px; }
+.co-ms-head-actions { gap: 2px; }
+.co-ms-list { display: grid; gap: 8px; max-height: 360px; overflow-y: auto; }
+.co-ms-card {
+  display: grid; gap: 8px; padding: 10px; border-radius: var(--r-lg);
+  background: var(--bg-panel); border: 1px solid var(--border-light);
+}
+.co-ms-card .ui-select-trigger { width: 100%; }
+.co-ms-effort-box { display: grid; gap: 4px; padding-top: 2px; }
+.co-ms-effort-val { color: var(--text-1); font-weight: 500; }
+.co-ms-hint { color: var(--text-3); line-height: 18px; }
+.co-ms-foot { padding: 2px 2px 0; border-top: 1px solid var(--border-light); }
+
+/* ── 审批与提问卡 ── */
+.co-approval {
+  max-height: 38vh; overflow: auto; padding: 14px 16px;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  box-shadow: var(--shadow-md); margin-bottom: 10px; border-radius: var(--r-lg);
+  display: grid; gap: 8px;
+}
+.co-approval-head { line-height: 20px; }
+.co-approval-q { display: grid; gap: 6px; }
+.co-approval p { margin: 0; line-height: 20px; }
+.co-approval-actions { justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.co-answers { flex-wrap: wrap; gap: 8px; }
+
+.co-inspect { display: grid; gap: 8px; }
+.co-inspect-head { padding-bottom: 8px; border-bottom: 1px solid var(--border-light); }
+/* plan-20261213-collab-v2：检查弹窗历史行内的状态标签禁止被长标题挤压竖排换行。 */
+.co-inspect .btn-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; justify-items: stretch; text-align: left; height: auto; padding: 10px 12px; background: var(--bg-hover); line-height: 20px; white-space: normal; }
+.co-inspect .btn-block .co-row { width: 100%; min-width: 0; gap: 10px; }
+.co-inspect .btn-block .co-row > b { flex: 1 1 auto; min-width: 0; }
+.co-inspect .btn-block small { flex-shrink: 0; white-space: nowrap; }
+.co-inspect-snippet { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; color: var(--text-2); }
+
+/* ── 响应式与窄容器适配 ── */
+@container (max-width: 620px) {
+  .co-starters { grid-template-columns: 1fr; }
+  .co-head-project, .co-head-actions > .btn[aria-label*="Ctrl+F"] { display: none; }
+  .co-head { gap: 4px; }
+  .co-fields, .co-fields-3 { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+  .co-source { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-4); }
+  .co-source-err { gap: var(--sp-3); }
+}
+@container (min-width: 420px) and (max-width: 620px) {
+  .co-fields-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .co-fields-3 > div:last-child { grid-column: 1 / -1; }
+}
+@container (max-width: 240px) {
+  .co-fields-3 .ui-seg.seg-md .ui-seg-item { padding-inline: var(--sp-1); }
+}
+@media (max-height: 770px) {
+  .co-start { padding-block: 16px; }
+  .co-fields, .co-submit, .co-group { margin-top: 14px; }
+  .co-source { padding-block: 10px; min-height: 64px; }
+}

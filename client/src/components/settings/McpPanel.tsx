@@ -264,7 +264,7 @@ export function McpPanel() {
       />
       {candidates.length > 0 && (
         <div style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)", marginBottom: 8 }}>扫描候选</div>
+          <div style={{ fontSize: "var(--fs-sm)", fontWeight: 600, color: "var(--text-2)", marginBottom: 8 }}>扫描候选</div>
           {candidates.map((c, i) => (
             <div key={`${c.name}-${i}`} className="settings-resource-item sb-item" style={{ marginBottom: 4 }}>
               <span className="sb-tile ext-tile" data-kind="connector"><IconPlug size={16} /></span>
@@ -293,12 +293,12 @@ export function McpPanel() {
       >
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {jsonError && (
-            <div style={{ color: "var(--error)", fontSize: 12, padding: "6px 10px", background: "color-mix(in srgb, var(--error) 10%, transparent)", borderRadius: "var(--r-md)" }}>
+            <div style={{ color: "var(--error)", fontSize: "var(--fs-sm)", padding: "6px 10px", background: "color-mix(in srgb, var(--error) 10%, transparent)", borderRadius: "var(--r-md)" }}>
               {jsonError}
             </div>
           )}
           <Textarea
-            style={{ minHeight: 200, fontFamily: "var(--font-mono)", fontSize: 12 }}
+            style={{ minHeight: 200, fontFamily: "var(--font-mono)", fontSize: "var(--fs-sm)" }}
             placeholder={`{\n  "mcpServers": {\n    "memory": {\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-memory"]\n    }\n  }\n}`}
             value={jsonText}
             onChange={(e) => setJsonText(e.target.value)}

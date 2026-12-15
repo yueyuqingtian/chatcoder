@@ -27,8 +27,6 @@ import "./styles/market.css";
 // plan-693-2868（P4）：微应用（拓展第四标签 + 设置页第四组配置区）样式层；紧随 market.css，
 // 与拓展页同一视觉语言、类名统一用 mkt-microapp-* / mas-* 前缀，不与市场条目互相覆盖。
 import "./styles/microapp.css";
-import "./styles/motion.css";
-import "./styles/focus.css";
 import "./styles/model-picker.css";
 import "./styles/themes.css";
 import "./styles/tw.css";
@@ -51,6 +49,14 @@ import "./styles/update.css";
 // plan-20261025-shell：主界面卡片化骨架（左栏底层 + 中间 / 右侧微圆角卡片 + 右上角固定控件组），
 // 覆盖旧的贯通标题栏骨架规则，必须最后加载
 import "./styles/shell.css";
+import "./styles/collaboration.css";
+import "./styles/conversation.css";
+import "./styles/workbench.css";
+// plan-20261213-collab-v2：多账号额度、角色编排与 @会话浮层样式须在 conversation/workbench 之后、motion/focus 之前加载。
+import "./styles/collab-v2.css";
+// plan-20261212-1：跨页面的动效偏好和键盘焦点需要覆盖各模块的局部规则。
+import "./styles/motion.css";
+import "./styles/focus.css";
 
 initTheme();
 initUi();

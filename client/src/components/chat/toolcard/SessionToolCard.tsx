@@ -26,7 +26,7 @@
  * · 字号 / 图标槽位跟随设置（--fs-md / --flow-icon），与消息流一致。
  */
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type AnimationEvent, type CSSProperties,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type AnimationEvent, type CSSProperties, type ReactNode,
 } from "react";
 import {
   IconChevronDown, IconCpu, IconGitBranch, IconListChecks, IconMinimize, IconMoreHorizontal, IconRingProgress,
@@ -248,7 +248,58 @@ export function SessionToolCard({ fit, onFormChange }: SessionToolCardProps) {
   const sessionId = useChatStore((s) => s.currentSessionId);
   const data = useToolCardData(sessionId);
 
-  const wantExpanded = useWantExpanded(sessionId);
+  /** 有内容的栏目（按固定展示顺序）。 */
+  const present = useMemo(
+    () => TOOL_CARD_SECTIONS.filter((s) => hasContent(data, s)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.git, data.plan, data.process, data.subagent, data.workflow, data.bgtask],
+  );
+
+  const top = CAPSULE_PRIORITY.find((s) => present.includes(s)) ?? present[0];
+  const rest = otherCount(data, present, top);
+
+  // plan-20261213-shared-flow：只在常规会话订阅 ChatStore，协作会话以本轮真实数据提供栏目。
+  return <ToolCardFrame sessionId={sessionId} fit={fit} onFormChange={onFormChange}
+    capsuleContent={(compact) => <>
+        <CapsuleSummary section={top} data={data} compact={compact} />
+        {rest > 0 && !compact && <span className="tcard-cap-more">+{rest}</span>}
+    </>}
+    panels={present.map((section) => ({
+      key: section, meta: sectionMeta(section, data), tone: sectionTone(section, data),
+      render: () => <>
+        {section === "git" && data.git && <GitToolSection data={data.git} actions={data.actions} />}
+        {section === "plan" && data.plan && <PlanSection data={data.plan} />}
+        {section === "process" && data.process && <ProcessSection data={data.process} />}
+        {section === "subagent" && data.subagent && <SubagentSection data={data.subagent} />}
+        {section === "workflow" && data.workflow && <WorkflowSection data={data.workflow} />}
+        {section === "bgtask" && data.bgtask && <BgTaskSection data={data.bgtask} />}
+      </>,
+    }))} />;
+}
+
+export interface ToolCardPanel {
+  key: ToolCardSection;
+  label?: string;
+  meta: string;
+  tone?: "run" | "done";
+  render: () => ReactNode;
+}
+
+interface FrameProps extends SessionToolCardProps {
+  sessionId: number | null;
+  panels: ToolCardPanel[];
+  capsuleContent: (compact: boolean) => ReactNode;
+  sectionKeys?: readonly ToolCardSection[];
+  sectionLabels?: Partial<Record<ToolCardSection, string>>;
+  dismissOnBlur?: boolean;
+}
+
+/** 两种会话共享形变、窄屏悬浮、逐栏展开与设置，内容按展开状态挂载。 */
+export function ToolCardFrame({
+  fit, onFormChange, sessionId, panels, capsuleContent, sectionKeys = TOOL_CARD_SECTIONS, sectionLabels, dismissOnBlur,
+}: FrameProps) {
+  // plan-20261213-collab-flow-overhaul：协作侧没有停靠空间时，浮层只响应用户手动展开，避免挡住首条任务。
+  const wantExpanded = useWantExpanded(sessionId, !dismissOnBlur || fit.expandedShortfall <= 0);
   const setExpanded = useToolCardStore((s) => s.setExpanded);
   const toggleSection = useToolCardStore((s) => s.toggleSection);
   const sections = useSectionsOf(sessionId);
@@ -259,16 +310,9 @@ export function SessionToolCard({ fit, onFormChange }: SessionToolCardProps) {
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
 
-  /** 有内容的栏目（按固定展示顺序）。 */
-  const present = useMemo(
-    () => TOOL_CARD_SECTIONS.filter((s) => hasContent(data, s)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data.git, data.plan, data.process, data.subagent, data.workflow, data.bgtask],
-  );
-
   const form = useMemo<ToolCardForm>(
-    () => (sessionId == null ? "hidden" : pickForm(fit, wantExpanded, present.length > 0)),
-    [sessionId, fit, wantExpanded, present.length],
+    () => (sessionId == null ? "hidden" : pickForm(fit, wantExpanded, panels.length > 0)),
+    [sessionId, fit, wantExpanded, panels.length],
   );
 
   /** 全局默认只从后端读一次（store 记忆），不随卡片挂载重复请求；首屏先用本地缓存。 */
@@ -365,6 +409,26 @@ export function SessionToolCard({ fit, onFormChange }: SessionToolCardProps) {
   // 收起 / 隐藏时关掉浮层，避免它悬空残留
   useEffect(() => { if (!isCardForm(form)) setMenuOpen(false); }, [form]);
 
+  // 只处理本卡片的焦点；设置浮层走 portal，有自己独立的 Escape 和外部点击逻辑。
+  useEffect(() => {
+    if (!dismissOnBlur || form !== "floating" || menuOpen) return;
+    const outside = (event: PointerEvent) => {
+      if (!event.composedPath().includes(shellRef.current!)) requestForm("capsule");
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      requestForm("capsule");
+      requestAnimationFrame(() => shellRef.current?.querySelector<HTMLButtonElement>(".tcard-capsule")?.focus());
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [dismissOnBlur, form, menuOpen, requestForm]);
+
   const onShellAnimationEnd = (e: AnimationEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     if (e.animationName === "tcard-morph") setMorph(null);
@@ -379,9 +443,6 @@ export function SessionToolCard({ fit, onFormChange }: SessionToolCardProps) {
   const showCard = isCard || morph?.dir === "collapsing";
   /** plan-20261025-shell：完整胶囊会盖住半个消息列时收成只剩图标的小圆钮（此前直接隐藏，窄窗口里找不到工具卡） */
   const compact = fit.capsuleShortfall > 0;
-
-  const top = CAPSULE_PRIORITY.find((s) => present.includes(s)) ?? present[0];
-  const rest = otherCount(data, present, top);
 
   const applyDefaultForm = (next: ToolCardDefaultForm) => {
     // 默认形态变了：当前会话的卡片也立刻照着变（store 会清掉会话级记录），并走同一套形变
@@ -407,13 +468,15 @@ export function SessionToolCard({ fit, onFormChange }: SessionToolCardProps) {
     <button
       type="button"
       className={"tcard-capsule" + (capsuleLeaving ? " is-leaving" : "") + (compact ? " is-compact" : "")}
-      onClick={() => requestForm("expanded")}
+      onClick={(e) => {
+        requestForm("expanded");
+        if (!e.detail) requestAnimationFrame(() => shellRef.current?.querySelector<HTMLButtonElement>(".tcard-sec-head")?.focus());
+      }}
       aria-label="展开会话工具"
       tabIndex={capsuleLeaving ? -1 : undefined}
       aria-hidden={capsuleLeaving || undefined}
     >
-      <CapsuleSummary section={top} data={data} compact={compact} />
-      {rest > 0 && !compact && <span className="tcard-cap-more">+{rest}</span>}
+      {capsuleContent(compact)}
     </button>
   );
 
@@ -449,10 +512,13 @@ export function SessionToolCard({ fit, onFormChange }: SessionToolCardProps) {
             icon={<IconMinimize size={16} />}
             title="收起"
             aria-label="收起为胶囊"
-            onClick={() => requestForm("capsule")}
+            onClick={(e) => {
+              requestForm("capsule");
+              if (!e.detail) requestAnimationFrame(() => shellRef.current?.querySelector<HTMLButtonElement>(".tcard-capsule")?.focus());
+            }}
           />
         </div>
-        {present.map((section, index) => {
+        {panels.map(({ key: section, label, meta, tone, render }, index) => {
           const open = sections[section];
           return (
             <section className={"tcard-sec" + (index === 0 ? " is-first" : "")} key={section}>
@@ -462,20 +528,17 @@ export function SessionToolCard({ fit, onFormChange }: SessionToolCardProps) {
                 aria-expanded={open}
                 onClick={() => toggleSection(sessionId, section)}
               >
-                <span className="tcard-sec-label">{SECTION_LABEL[section]}</span>
-                <span className="tcard-sec-meta" data-tone={sectionTone(section, data)}>{sectionMeta(section, data)}</span>
+                <span className="tcard-sec-label">{label ?? SECTION_LABEL[section]}</span>
+                <span className="tcard-sec-meta" data-tone={tone}>{meta}</span>
                 <IconChevronDown size={13} className={"tcard-sec-caret" + (open ? " is-open" : "")} />
               </button>
               {/* plan-20261019-motion-sweep：栏目展开 / 收起走 Collapse（高度过渡 + 淡入淡出，收起结束才卸载） */}
               <Collapse open={open} lazy>
                 {() => (
-                  <div className="tcard-sec-body">
-                    {section === "git" && data.git && <GitToolSection data={data.git} actions={data.actions} />}
-                    {section === "plan" && data.plan && <PlanSection data={data.plan} />}
-                    {section === "process" && data.process && <ProcessSection data={data.process} />}
-                    {section === "subagent" && data.subagent && <SubagentSection data={data.subagent} />}
-                    {section === "workflow" && data.workflow && <WorkflowSection data={data.workflow} />}
-                    {section === "bgtask" && data.bgtask && <BgTaskSection data={data.bgtask} />}
+                  <div className="tcard-sec-body" onClick={dismissOnBlur && floating ? (e) => {
+                    if (e.target instanceof Element && e.target.closest("button")) requestForm("capsule");
+                  } : undefined}>
+                    {render()}
                   </div>
                 )}
               </Collapse>
@@ -531,13 +594,13 @@ export function SessionToolCard({ fit, onFormChange }: SessionToolCardProps) {
           options={[{ value: "capsule", label: "胶囊" }, { value: "expanded", label: "展开" }]}
         />
         <div className="tcard-menu-cap">栏目默认展开</div>
-        {TOOL_CARD_SECTIONS.map((s) => (
+        {sectionKeys.map((s) => (
           <div className="tcard-menu-row" key={s}>
-            <span className="tcard-menu-label">{SECTION_LABEL[s]}</span>
+            <span className="tcard-menu-label">{sectionLabels?.[s] ?? SECTION_LABEL[s]}</span>
             <Switch
               checked={sectionDefaults[s]}
               onChange={(v) => saveToolCardSection(s, v)}
-              aria-label={`${SECTION_LABEL[s]}默认展开`}
+              aria-label={`${sectionLabels?.[s] ?? SECTION_LABEL[s]}默认展开`}
             />
           </div>
         ))}

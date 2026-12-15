@@ -1296,6 +1296,7 @@ async def start_turn(db: AsyncSession, *, turn_id: int,
                      mode: str | None = None,
                      existing_task_id: int | None = None,
                      force_direct: bool = False,
+                     stop_event: asyncio.Event | None = None,
                      # plan-166-767: 请求携带的权威模型（切换模型后立即发送时优先），
                      # 避免 PATCH 与 POST 竞态导致后端仍用旧模型处理该轮。
                      model_id: int | None = None) -> dict:
@@ -1312,7 +1313,7 @@ async def start_turn(db: AsyncSession, *, turn_id: int,
         return {"ok": False, "error": "turn already running"}
     _running_turns.add(turn_id)
     _running_turn_session[turn_id] = session_id
-    cancel_event = _cancel_events.setdefault(turn_id, asyncio.Event())
+    cancel_event = _cancel_events.setdefault(turn_id, stop_event if stop_event is not None else asyncio.Event())
     wake_event_for(turn_id)  # plan-474-2105：邮箱打断信号（懒建，收尾自动释放）
     # v39: 会话运行计数——后台子代理终态据此判断会话是否空闲（空闲才唤醒）
     _session_turn_enter(session_id)
@@ -1320,6 +1321,8 @@ async def start_turn(db: AsyncSession, *, turn_id: int,
     main_task = None
 
     try:
+        if cancel_event.is_set():
+            raise asyncio.CancelledError
         session = await session_service.get_session(db, session_id)
         if session is None:
             return {"ok": False, "error": "session not found"}
@@ -1590,7 +1593,8 @@ async def start_turn(db: AsyncSession, *, turn_id: int,
             _plan_history = await _collect_plan_history(db, session, workspace)
             if _plan_history:
                 logger.info("[engine] turn=%s 注入 Plan History %d 字符", turn_id, len(_plan_history))
-        _legacy_child = getattr(session, "side_kind", None) == "sub"
+        # plan-20261213-5：协作会话的成员与模型由用户指定，不能在后台派发给另一组模型。
+        _legacy_child = getattr(session, "side_kind", None) in ("sub", "bot")
         _team_allowed = (SUBAGENT_TOOL_NAMES & set(_mode_whitelist or ())) or None
         _team = await load_team(db, _mode, parent_models=(effective_model_id,),
                                 allow_spawn=not _legacy_child and (
@@ -2004,7 +2008,8 @@ async def start_turn(db: AsyncSession, *, turn_id: int,
             await _emit_goal_exhausted(db, session_id, turn_id)
 
         # 5. 记忆提取（异步，不阻塞；受设置中心「AI 主动生成记忆」开关控制）
-        if out.kind == "message" and (summary or user_text):
+        # plan-20261213-5：定向消息只属于指定成员，不通过项目记忆同步到其他会话。
+        if out.kind == "message" and (summary or user_text) and getattr(session, "side_kind", None) != "bot":
             await _spawn_memory_extract(
                 db,
                 session_id=session_id,
@@ -2020,6 +2025,10 @@ async def start_turn(db: AsyncSession, *, turn_id: int,
         # plan_restore_after_turn 粘性机制已移除：切换后的权限模式保持到手动切换
 
         return {"ok": True, "kind": out.kind, "summary": summary}
+    except asyncio.CancelledError:
+        cancel_event.set()
+        final_status = "interrupted"
+        raise
     except Exception as _exc:
         final_status = "failed"  # plan-91-394: 异常结束视为出错，收尾时子代理暂停保存检查点
         # v7: 主 turn 任务异常结束 → 标记 failed，避免任务摘要出现永久 running 的假象

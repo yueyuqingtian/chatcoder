@@ -980,20 +980,22 @@
 /* ── 设置页：概览与热点文件 ── */
 .wf-overview {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-4);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+@container preferences (max-width: 560px) {
+  .wf-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .wf-stat {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   padding: var(--sp-4);
-  border-radius: var(--r-card);
-  border: 1px solid var(--surface-inset-border);
-  background: var(--surface-inset);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
 }
 
 .wf-stat-value {
@@ -1005,8 +1007,9 @@
 }
 
 .wf-stat-label {
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  color: var(--text-2);
 }
 
 .wf-hot-files textarea {
@@ -1593,16 +1596,20 @@
 
 .wf-issues-more {
   align-self: flex-start;
-  padding: 0;
+  padding: 3px 6px;
+  margin-inline: -6px;
   border: 0;
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text-2);
   font: inherit;
   font-size: var(--fs-xs);
+  white-space: nowrap;
   cursor: pointer;
+  transition: color var(--dur-fast), background-color var(--dur-fast);
 }
 
-.wf-issues-more:hover { color: var(--text-1); }
+.wf-issues-more:hover { color: var(--text-1); background: var(--bg-hover); }
 
 /* 调整草稿的说明弹层 */
 .wf-adjust {
@@ -1799,16 +1806,20 @@
 
 .wf-attempts-toggle {
   align-self: flex-start;
-  padding: 0;
+  padding: 3px 6px;
+  margin-inline: -6px;
   border: 0;
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text-3);
   font: inherit;
   font-size: var(--fs-xs);
+  white-space: nowrap;
   cursor: pointer;
+  transition: color var(--dur-fast), background-color var(--dur-fast);
 }
 
-.wf-attempts-toggle:hover { color: var(--text-1); }
+.wf-attempts-toggle:hover { color: var(--text-1); background: var(--bg-hover); }
 
 .wf-attempts {
   display: flex;

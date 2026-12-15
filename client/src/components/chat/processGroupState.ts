@@ -1,11 +1,11 @@
 /** plan-20261114-message-flow：分组摘要和运行预览共用同一份按序叶子，避免预览已完成的调用。 */
-import { isWriteLeaf, RUN_TOOLS, SEARCH_TOOLS, type ToolLeaf, type TurnItem } from "./timeline";
+import { isWriteLeaf, RUN_TOOLS, SEARCH_TOOLS, type ToolLeaf, type ProcessItem } from "./timeline";
 import { toolLabel } from "./toolLabels";
 import { activityTarget } from "./subagentActivity";
 
 const READ_TOOLS = new Set(["fs_read", "read_file_range", "fs_list", "view_image", "read_attachment", "read_session_context", "outline", "skill_view", "compaction_view", "compaction_index"]);
 
-export function processGroupState(items: readonly TurnItem[], indices: readonly number[], active: boolean, results: Readonly<Record<string, unknown>> = {}) {
+export function processGroupState(items: readonly ProcessItem[], indices: readonly number[], active: boolean, results: Readonly<Record<string, unknown>> = {}) {
   const leaves: ToolLeaf[] = [];
   let thinking = 0;
   let shots = 0;

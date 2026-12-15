@@ -63,3 +63,65 @@ async def test_grep_falls_back_to_python_when_rg_missing(tree, monkeypatch):
     assert r.ok
     assert "(rg)" not in r.output
     assert "a.txt:2: foo here" in r.output  # 纯 Python 分支的输出格式（行号后带空格）
+
+
+@needs_rg
+def test_project_picker_really_uses_rg_and_contains_literal_input(tmp_path, monkeypatch):
+    from app.gateway.routers import projects
+
+    monkeypatch.setattr(settings, "enhanced_search", True)
+    (tmp_path / ".gitignore").write_text("ignored.txt\n", encoding="utf-8")
+    (tmp_path / "ignored.txt").write_text("Needle [x]", encoding="utf-8")
+    (tmp_path / "unrelated.txt").write_text("Needle x", encoding="utf-8")
+    (tmp_path / ".hidden.txt").write_text("Needle [x]", encoding="utf-8")
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "needle.txt").write_text("--help", encoding="utf-8")
+    deps = source / "node_modules"
+    deps.mkdir()
+    (deps / "needle.txt").write_text("Needle [x]", encoding="utf-8")
+
+    spawned = []
+    spawn = projects.subprocess.Popen
+
+    def observed(*args, **kwargs):
+        child = spawn(*args, **kwargs)
+        spawned.append(child)
+        return child
+
+    monkeypatch.setattr(projects.subprocess, "Popen", observed)
+    search = projects._search_project_files
+    assert search(tmp_path, "needle", 10, False, "path", ".txt") == ["src/needle.txt"]
+    assert search(tmp_path, "needle [x]", 10, False, "content", ".txt") == ["ignored.txt"]
+    assert search(tmp_path, "--help", 1, False, "content", ".txt") == ["src/needle.txt"]
+    assert set(search(tmp_path, "needle [x]", 10, True, "content", ".txt")) == {"ignored.txt", ".hidden.txt"}
+    assert len(spawned) == 4 and all(p.poll() is not None for p in spawned)
+
+
+def test_project_picker_keeps_multiline_literal_matching(tmp_path, monkeypatch):
+    from app.gateway.routers import projects
+
+    monkeypatch.setattr(settings, "enhanced_search", True)
+    (tmp_path / "match.txt").write_bytes(b"first\nsecond")
+    (tmp_path / "partial.txt").write_bytes(b"first\nthird")
+    assert projects._search_project_files(tmp_path, "first\nsecond", 10, False, "content", "") == ["match.txt"]
+
+
+def test_project_picker_falls_back_when_rg_cannot_start(tmp_path, monkeypatch):
+    from app.core.ripgrep_env import RipgrepInfo
+    from app.gateway.routers import projects
+
+    monkeypatch.setattr(settings, "enhanced_search", True)
+    monkeypatch.setattr(projects, "locate_ripgrep", lambda: RipgrepInfo(str(tmp_path / "missing-rg"), "bundled"))
+    (tmp_path / "legacy.txt").write_text("唯一匹配内容", encoding="gb18030")
+    assert projects._search_project_files(tmp_path, "唯一匹配", 10, False, "content", ".txt") == ["legacy.txt"]
+
+
+@needs_rg
+@pytest.mark.asyncio
+async def test_terminal_exec_can_run_rg_in_workspace(tree):
+    from app.orchestration.tools.terminal import TerminalExecTool
+
+    result = await TerminalExecTool().run({"command": "rg -n -- foo a.txt"}, _ctx(tree))
+    assert result.ok
+    assert "2:foo here" in result.output

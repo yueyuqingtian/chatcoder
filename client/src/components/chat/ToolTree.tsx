@@ -37,8 +37,9 @@ import { toolLabel } from "./toolLabels";
 import { MicroAppCallView } from "./toolcard/MicroAppCallView";
 import { ClampBlock } from "./ClampBlock";
 import { Tooltip } from "../ui/Tooltip";
+import { Button } from "../ui/Button";
 import {
-  IconX, IconChevronRight, IconCheck, IconCopy, IconInfo,
+  IconAlertCircle, IconChevronRight, IconCheck, IconCopy, IconInfo,
 } from "../icons";
 
 /** plan-20261116-flow-shine：工具行是否处于「本轮真在运行」态。
@@ -55,6 +56,13 @@ import {
  *   · 消息流底部「等待响应…」（StreamingTail）同样吃这个陈旧 isRunning。
  * 本文件此处只做「live 由上游 roundActive 传入，缺省不亮」这一件事。 */
 const ToolLiveContext = createContext(false);
+
+/** plan-20261213-collab-parity：跨软件调用沿用工具行、状态和合并动画；
+ *  文件预览及已随调用送达的详情交给所属工作台，不能请求普通会话的轮次。 */
+export const ToolSurface = createContext<{
+  openFile: (path: string, mode: "content" | "diff") => void;
+  detail: (leaf: ToolLeaf) => React.ReactNode;
+} | null>(null);
 
 /** plan-20261016-ux（问题 4）：命令类工具——完成后即使没有输出也可展开，展开区给出「没有输出」提示卡 */
 const COMMAND_TOOLS = new Set([...RUN_TOOLS, "git", "terminal_bg_status", "terminal_bg_kill", "bg_command_done", "bg_command_stopped"]);
@@ -89,14 +97,23 @@ function browserSummary(leaf: ToolLeaf): string {
   }
 }
 
-/** plan-91-393：工具图标一律走按语义设计、带运行态动画的 ToolGlyph。
- *
- * 这里曾有一张 `TOOL_ICONS` 兼容表，plan-630-2590 已删除：它把 fs_read / fs_write /
- * editor_apply_diff 三个动作都映射到 antd 的 `fileText` 同一字形，是「读、写、改长得一样」的
- * 源头；而且它是 antd 实心图形，与下面明细行的 ToolGlyph 线条图标并排时粗细不匀。
- * 图标语义的**唯一事实源**是 `iconkit/ToolGlyphs.tsx` 的 `TOOL_KEY`，不要再另起一张表。 */
-function toolIcon(tool: string): React.ReactNode {
-  return <ToolGlyph tool={tool} size={16} />;
+// plan-20261213-2：文件预览与查看输出是两个独立焦点，其余行用整行切换详情。
+function disclosureProps(expanded: boolean, setExpanded: (next: boolean) => void) {
+  return {
+    role: "button",
+    tabIndex: 0,
+    "aria-expanded": expanded,
+    onClick: () => setExpanded(!expanded),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      setExpanded(!expanded);
+    },
+  };
+}
+
+function ToolFailure() {
+  return <span className="tc-status fail"><IconAlertCircle size={13} />失败</span>;
 }
 
 /** plan-474-2105 组 C：主代理被邮箱打断时，工具结果会留下「转后台 / 让出等待」标记。
@@ -612,6 +629,7 @@ function leafFallbackDiff(leaf: ToolLeaf, path: string | null): Array<{ type: "a
 }
 
 const LeafRow = memo(function LeafRow({ leaf }: { leaf: ToolLeaf }) {
+  const surface = useContext(ToolSurface);
   const sessionId = useScoped("currentSessionId");
   const setPreviewPath = usePanelStore((s) => s.setPreviewPath);
   const setDiffPreview = usePanelStore((s) => s.setDiffPreview);
@@ -653,7 +671,7 @@ const LeafRow = memo(function LeafRow({ leaf }: { leaf: ToolLeaf }) {
   // v7(B): 运行中（ok===null）恒可展开——即使 output 尚未落库，也能看实时输出
   // plan-20261016-ux（问题 4）：命令类工具完成后无输出也可展开，展开区显示「没有输出」提示卡
   // plan-693-2868（P1）：微应用调用即使无输出也要能展开——「查看界面」按钮在展开区里
-  const expandable = hasOutput || isWrite || running || isCommand || leaf.tool === "microapp_call";
+  const expandable = !!surface || hasOutput || isWrite || running || isCommand || leaf.tool === "microapp_call";
   const exitNote = leaf.exitNote ?? liveResult?.exit_note ?? null;
   const grepHits = useMemo(
     () => (leaf.tool === "fs_grep" && leaf.output ? parseGrepLines(leaf.output) : []),
@@ -715,6 +733,7 @@ const LeafRow = memo(function LeafRow({ leaf }: { leaf: ToolLeaf }) {
   // 点击文件名/徽标：写入工具 = 右面板 Monaco DiffEditor 查看变更（plan-89-387: 带 call_key 取本次编辑）；其余查看文件
   const openFilePreview = async (e: React.MouseEvent, p: string) => {
     e.stopPropagation();
+    if (surface) return surface.openFile(p, isWrite ? "diff" : "content");
     const opened = toolPath(p);
     const bucket = usePanelStore.getState().activeBucket;
     setPreviewPath(opened);
@@ -734,18 +753,18 @@ const LeafRow = memo(function LeafRow({ leaf }: { leaf: ToolLeaf }) {
   return (
     <div className="tc-node">
       <div className={"tc-row" + (expandable ? " has-output" : "") + (expanded ? " expanded" : "") + (isWrite ? " tc-write" : "")}
-          data-tool-state={running ? "running" : interruptTag ? "noted" : ok === false ? "fail" : "done"} onClick={() => expandable && setExpanded(!expanded)}
-          role={expandable ? "button" : undefined} tabIndex={expandable ? 0 : undefined} aria-expanded={expandable ? expanded : undefined}
-          onKeyDown={(e) => { if (expandable && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setExpanded(!expanded); } }}>
-        <span className="tc-icon">{toolIcon(leaf.tool)}</span>
+          data-tool-state={running ? "running" : interruptTag ? "noted" : ok === false ? "fail" : "done"}
+          {...(expandable && !path ? disclosureProps(expanded, setExpanded) : {})}
+          onClick={() => expandable && setExpanded(!expanded)}>
+        <span className="tc-icon"><ToolGlyph tool={leaf.tool} /></span>
         {/* plan-flow-redesign：运行态工具的动作词与核心对象统一启用文字流动效果 */}
         <span className={"tc-verb" + (running ? " text-shine" : "")}>{label.verb}</span>
         {path && (
           <Tooltip content={`${path}（点击查看${isWrite ? "变更" : "文件或目录"}）`}>
-            <span className="tc-filelink" onClick={(e) => void openFilePreview(e, path)}>
+            <Button type="button" size="xs" variant="ghost" className="tc-filelink" aria-label={(isWrite ? "查看变更 " : "查看文件 ") + path} onClick={(e) => void openFilePreview(e, path)}>
               <FileIcon name={path} size={16} />
               <span className={"tc-filename" + (running ? " text-shine" : "")}>{name}</span>
-            </span>
+            </Button>
           </Tooltip>
         )}
         {path && dir && <Tooltip content={path}><span className="tc-dir">{dir}</span></Tooltip>}
@@ -760,16 +779,19 @@ const LeafRow = memo(function LeafRow({ leaf }: { leaf: ToolLeaf }) {
         {interruptTag ? (
           <span className="tc-state-tag">{interruptTag}</span>
         ) : ok === false ? (
-          <span className="tc-status fail"><IconX size={11} /></span>
+          <ToolFailure />
         ) : null}
-        {expandable ? (
-          <span className={"tc-chevron" + (expanded ? " open" : "")}><IconChevronRight size={11} /></span>
-        ) : null}
+        {expandable && (path ? (
+          <Button variant="ghost" size="xs" type="button" iconOnly aria-expanded={expanded}
+            aria-label={(expanded ? "收起" : "展开") + label.verb + "详情"}
+            onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
+            icon={<IconChevronRight className={"tc-chevron" + (expanded ? " open" : "")} size={12} />} />
+        ) : <span className={"tc-chevron" + (expanded ? " open" : "")}><IconChevronRight size={12} /></span>)}
       </div>
       {expandable ? (
         <ChatCollapse open={expanded}>
           <div className="tc-output">
-            {isWrite && path && ok !== false ? (
+            {surface ? surface.detail(leaf) : isWrite && path && ok !== false ? (
             <InlineDiff
               turnId={leaf.turnId}
               path={path}
@@ -950,7 +972,7 @@ const ActionClusterRow = memo(function ActionClusterRow({ leaves }: { leaves: To
   return (
     <div className="tc-node tc-explore">
       <div className={"tc-row has-output tc-explore-row" + (expanded ? " expanded" : "")}
-          data-tool-state={running ? "running" : failed ? "fail" : "done"} onClick={() => setExpanded(!expanded)}>
+          data-tool-state={running ? "running" : failed ? "fail" : "done"} {...disclosureProps(expanded, setExpanded)}>
         <span className="tc-icon"><ClusterGlyph verb={verb} /></span>
         {running ? (
           <span className="tc-verb-roll" key={tick}>
@@ -963,8 +985,8 @@ const ActionClusterRow = memo(function ActionClusterRow({ leaves }: { leaves: To
             <span className="tc-explore-summary">{summary}</span>
           </>
         )}
-        {!running && failed && <span className="tc-status fail"><IconX size={11} /></span>}
-        <span className={"tc-chevron" + (expanded ? " open" : "")}><IconChevronRight size={11} /></span>
+        {!running && failed && <ToolFailure />}
+        <span className={"tc-chevron" + (expanded ? " open" : "")}><IconChevronRight size={12} /></span>
       </div>
       <ChatCollapse open={expanded}>
         <div className="tc-explore-detail">
@@ -1003,7 +1025,7 @@ const WriteMergedRow = memo(function WriteMergedRow({ leaves }: { leaves: ToolLe
   return (
     <div className="tc-node">
       <div className={"tc-row has-output tc-write" + (expanded ? " expanded" : "")}
-          data-tool-state={running ? "running" : failed ? "fail" : "done"} onClick={() => setExpanded(!expanded)}>
+          data-tool-state={running ? "running" : failed ? "fail" : "done"} {...disclosureProps(expanded, setExpanded)}>
         <span className="tc-icon"><ToolGlyph tool="fs_write" size={16} /></span>
         {/* plan-20261025-shell（需求 1）：「编辑 文件名 目录 ×3 +N -M」——次数放到对象之后作计数 */}
         <span className={"tc-verb" + (running ? " text-shine" : "")}>编辑</span>
@@ -1016,8 +1038,8 @@ const WriteMergedRow = memo(function WriteMergedRow({ leaves }: { leaves: ToolLe
         {path && dir && <Tooltip content={path}><span className="tc-dir">{dir}</span></Tooltip>}
         <span className="tc-meta">×{leaves.length}</span>
         {(add > 0 || del > 0) && <ChangeStat additions={add} deletions={del} />}
-        {!running && failed && <span className="tc-status fail"><IconX size={11} /></span>}
-        <span className={"tc-chevron" + (expanded ? " open" : "")}><IconChevronRight size={11} /></span>
+        {!running && failed && <ToolFailure />}
+        <span className={"tc-chevron" + (expanded ? " open" : "")}><IconChevronRight size={12} /></span>
       </div>
       <ChatCollapse open={expanded}>
         <div className="tc-explore-detail">

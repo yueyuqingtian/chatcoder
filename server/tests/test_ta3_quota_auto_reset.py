@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from app.gateway.routers.settings import (
@@ -180,3 +182,46 @@ def test_dedupe_expires_quickly(recover_mod):
     pid = 8
     mod._last_attempt[pid] = ("DAILY", "err", 100.0, mod.time.monotonic() - 60)
     assert mod._dedupe_hit(pid, "DAILY", 100.0, "err") is False
+
+
+# ── 5) v48：额度接口必须与模型请求同一组织身份 ──
+
+
+def test_quota_headers_carry_model_app_id(monkeypatch):
+    """额度查询/透支要带与模型 dispatch 一致的 lcappid/x-app-id。
+
+    现场（2026-11-29）：模型行 orgId=826A5C33…，模型请求带 lcappid；
+    额度接口不带 → 设置页按账号默认组织显示「重置成功」，模型仍按另一组织报额度用尽。
+    """
+    from app.auth.ta3 import quota
+
+    async def fake_resolve(db, provider_id):  # noqa: ANN001
+        return "826A5C33DE274044A19FE7ECF3D13E11"
+
+    monkeypatch.setattr(quota, "resolve_app_id", fake_resolve)
+    headers = asyncio.run(quota._app_headers(None, 20))
+    assert headers == {
+        "lcappid": "826A5C33DE274044A19FE7ECF3D13E11",
+        "x-app-id": "826A5C33DE274044A19FE7ECF3D13E11",
+    }
+
+
+def test_quota_headers_skip_empty_app_id(monkeypatch):
+    """本地组织（personal）不透传 appId：解析为空时不能发空头。"""
+    from app.auth.ta3 import quota
+
+    async def fake_resolve(db, provider_id):  # noqa: ANN001
+        return ""
+
+    monkeypatch.setattr(quota, "resolve_app_id", fake_resolve)
+    assert asyncio.run(quota._app_headers(None, 20)) == {}
+
+
+def test_quota_error_detection():
+    """只有额度类 400 才允许触发「恢复后原地重发」，普通参数错误不能误判。"""
+    from app.models.providers.ta3 import _is_quota_error
+
+    assert _is_quota_error('{"code":"user_quota_exceeded_daily"}')
+    assert _is_quota_error("您的今日AI用量额度已用尽，可透支本周额度继续使用")
+    assert _is_quota_error("quota_exceeded")
+    assert not _is_quota_error("invalid_request_error: tools[0].schema is invalid")

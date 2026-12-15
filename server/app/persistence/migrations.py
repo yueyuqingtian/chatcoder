@@ -203,6 +203,13 @@ _MIGRATIONS: list[tuple[str, str, str]] = [
     ("workbuddy_auth", "credential_id", "BIGINT"),
     ("ta3_auth", "credential_id", "BIGINT"),
     ("trae_auth", "credential_id", "BIGINT"),
+    # ========== collaboration（plan-20261213-collab-overhaul → plan-20261213-collab-v2）==========
+    ("collaboration_rooms", "pinned", "BOOLEAN DEFAULT 0 NOT NULL"),
+    ("collaboration_rooms", "default_mode", "VARCHAR(24) DEFAULT 'relay' NOT NULL"),
+    ("collaboration_rooms", "roles_config", "JSON"),
+    ("collaboration_rounds", "resources", "JSON"),
+    ("collaboration_rounds", "mode", "VARCHAR(24) DEFAULT 'relay' NOT NULL"),
+    ("collaboration_rounds", "plan", "JSON"),
     # ========== provider_credentials（plan-290：连续失败计数，达到阈值才冷却）==========
     ("provider_credentials", "fail_count", "INTEGER DEFAULT 0 NOT NULL"),
     # ========== subagent_profiles（plan-330-1648 M2：子代理思考深度档位覆盖）==========

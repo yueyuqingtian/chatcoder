@@ -26,5 +26,8 @@ async def pending() -> dict:
 
     顺序按 approval_manager 的插入顺序，等价于到达先后——前端据此挑「最早到达」的一条。
     """
-    items = approval_manager.pending_summaries()
+    from app.gateway.ws import manager
+
+    # plan-20261213-5：协作审批只在所属房间处理，常规会话无法打开内部成员线程。
+    items = [p for p in approval_manager.pending_summaries() if p["session_id"] not in manager.room_listeners]
     return {"items": items, "total": len(items)}

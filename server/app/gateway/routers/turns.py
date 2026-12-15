@@ -15,6 +15,7 @@ from app.gateway.schemas import (ArtifactOut, FileChangeOut, FileDiffOut, Messag
 from app.orchestration import engine
 from app.persistence.database import commit_with_retry, get_db
 from app.services import audit_service, message_service, project_service, rollback_service, session_service, task_service, turn_service
+from app.services.attachment_service import checked_uploads
 from app.services.session_context_service import ContextReadError, validate_refs
 
 router = APIRouter(prefix="/turns", tags=["turns"])
@@ -88,6 +89,9 @@ async def create_turn(body: TurnCreate, db: AsyncSession = Depends(get_db)):
         body.refs = await validate_refs(db, body.refs, body.session_id)
     except ContextReadError as exc:
         raise HTTPException(404 if exc.code == "NOT_FOUND" else 400, detail=str(exc)) from exc
+
+    if body.attachments:
+        body.attachments = await checked_uploads(body.attachments)
 
     # 用户消息入库（v14: 附件以文件地址形式持久化到 content.attachments，
     # 前端从历史消息可直接展示附件卡片并点击预览）
@@ -274,6 +278,8 @@ async def inject_turn_input(turn_id: int, body: TurnInjectBody, db: AsyncSession
         body.refs = await validate_refs(db, body.refs, turn.session_id)
     except ContextReadError as exc:
         raise HTTPException(404 if exc.code == "NOT_FOUND" else 400, detail=str(exc)) from exc
+    if body.attachments:
+        body.attachments = await checked_uploads(body.attachments)
     # 用户消息立即入库并广播（消息流即时显示；注入内容在下次 LLM 调用前进入上下文）
     user_content: dict = {"text": body.content}
     if body.attachments:

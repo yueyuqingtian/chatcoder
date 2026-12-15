@@ -24,9 +24,42 @@ def uploads_root() -> Path:
 
 
 def valid_filename(filename: str) -> bool:
-    return bool(filename and filename not in {".", ".."} and not any(
-        c in filename for c in ("/", "\\", ":", "\x00")
-    ))
+    return bool(
+        filename and filename not in {".", ".."}
+        and not any(ord(c) < 32 for c in filename)
+        and not any(c in filename for c in ("/", "\\", ":", "\x00"))
+    )
+
+
+_FALLBACK_MIME = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".jfif": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".avif": "image/avif",
+    ".svg": "image/svg+xml",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+    ".opus": "audio/opus",
+    ".webm": "audio/webm",
+}
+
+
+def guess_upload_mime(filename: str) -> str:
+    # plan-20261213-collab-queue-attachments：Windows 注册表常缺 .webp/.avif/.m4a 等映射。
+    suffix = Path(filename).suffix.lower()
+    return (
+        _FALLBACK_MIME.get(suffix)
+        or mimetypes.guess_type(filename)[0]
+        or "application/octet-stream"
+    )
 
 
 def describe_upload(file_id: str, filename: str, size: int) -> dict:
@@ -38,7 +71,7 @@ def describe_upload(file_id: str, filename: str, size: int) -> dict:
         "path": f"{file_id}/{filename}",
         "url": f"/api/uploads/{file_id}/{quote(filename)}",
         "size": size,
-        "mime_type": mimetypes.guess_type(filename)[0] or "application/octet-stream",
+        "mime_type": guess_upload_mime(filename),
         "type": next((kind for kind, matches in kinds if matches(filename)), "file"),
     }
 
@@ -57,3 +90,23 @@ def resolve_upload(reference: dict) -> dict:
     except OSError:
         pass
     raise ValueError(f"附件「{filename}」已不可用，请重新上传")
+
+
+def resolve_turn_uploads(references: list[dict]) -> list[dict]:
+    """只信上传目录中的真实文件；丢弃来自浏览器和旧草稿的绝对路径、URL、类型和大小。"""
+    result = {}
+    for ref in references:
+        item = resolve_upload(ref)
+        result[item["file_id"]] = item
+    return list(result.values())
+
+
+async def checked_uploads(references: list[dict]) -> list[dict]:
+    from fastapi import HTTPException
+
+    if not references:
+        return []
+    try:
+        return await run_attachment_io(resolve_turn_uploads, references)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc

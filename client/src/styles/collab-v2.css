@@ -1,0 +1,737 @@
+/* plan-20261213-collab-v2：多账号额度库、一键切号续接弹窗、会话引用、角色管理与规划编排计划板样式。 */
+
+/* ── 账号额度面板（设置页 & 会话内快捷弹层共用）── */
+.co-acct-wrap {
+  display: grid;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+.co-acct-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.co-acct-toolbar-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.co-acct-list {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+}
+.co-acct-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  transition: border-color var(--dur-2) var(--ease-standard), background-color var(--dur-2) var(--ease-standard);
+}
+.co-acct-card.is-active {
+  border-color: var(--control-hover);
+  background: var(--bg-elevated);
+}
+.co-acct-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.co-acct-ident {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.co-acct-ident-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.co-acct-ident-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.co-acct-ident-row strong {
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.co-acct-ident-text small {
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.co-acct-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.co-acct-rename {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.co-acct-buckets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 8px 14px;
+}
+.co-quota-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.co-quota-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.co-quota-label {
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.co-quota-pct {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+.co-quota-row[data-tone="warn"] .co-quota-pct { color: var(--warning); }
+.co-quota-row[data-tone="danger"] .co-quota-pct { color: var(--error); }
+.co-quota-track {
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--bg-active);
+  overflow: hidden;
+}
+.co-quota-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--success);
+  transition: width var(--dur-3) var(--ease-standard), background-color var(--dur-2) var(--ease-standard);
+}
+.co-quota-row[data-tone="warn"] .co-quota-fill { background: var(--warning); }
+.co-quota-row[data-tone="danger"] .co-quota-fill { background: var(--error); }
+.co-quota-reset {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.co-acct-empty {
+  padding: 18px var(--sp-5);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+.co-acct-err {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+/* ── 新增账号登录弹窗 ── */
+.co-login-form {
+  display: grid;
+  gap: 14px;
+}
+.co-login-box {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.co-login-code {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-light);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.co-login-url {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-2);
+  word-break: break-all;
+}
+
+/* ── 顶栏与成员卡额度微标 ── */
+.co-quota-pill.btn {
+  gap: 5px;
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.co-quota-pill[data-tone="warn"] { color: var(--warning); }
+.co-quota-pill[data-tone="danger"] { color: var(--error); }
+
+/* ── 一键切换账号并续接任务弹窗 ── */
+.co-resume-body {
+  display: grid;
+  gap: 16px;
+}
+.co-resume-section {
+  display: grid;
+  gap: 8px;
+}
+.co-resume-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.co-resume-sec-head strong {
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  color: var(--text-1);
+}
+.co-resume-accounts {
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.co-resume-acct-opt {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease-standard), background-color var(--dur-2) var(--ease-standard);
+}
+.co-resume-acct-opt:hover {
+  background: var(--bg-hover);
+}
+.co-resume-acct-opt.is-selected {
+  border-color: var(--accent);
+  background: var(--action-tint);
+}
+.co-strategy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 560px) {
+  .co-strategy-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.co-strategy-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease-standard), background-color var(--dur-2) var(--ease-standard);
+}
+.co-strategy-card:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.co-strategy-card.is-selected {
+  border-color: var(--accent);
+  background: var(--action-tint);
+}
+.co-strategy-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.co-strategy-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-1);
+}
+.co-strategy-desc {
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+/* ── 角色管理与角色分工矩阵 ── */
+.co-roles-grid {
+  display: grid;
+  gap: 10px;
+  padding: var(--sp-4) var(--sp-5);
+}
+.co-role-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.co-role-card-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.co-role-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.co-role-card-desc {
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.co-role-card-resp {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-3);
+}
+.co-role-card-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.co-role-colors {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.co-role-color-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease-standard), background-color var(--dur-2) var(--ease-standard);
+}
+.co-role-color-btn.is-selected {
+  border-color: var(--accent);
+  background: var(--action-tint);
+  color: var(--text-1);
+  font-weight: 600;
+}
+.co-role-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  flex-shrink: 0;
+  background: var(--text-3);
+}
+.co-role-dot[data-color="info"] { background: var(--info); }
+.co-role-dot[data-color="accent"] { background: var(--accent); }
+.co-role-dot[data-color="success"] { background: var(--success); }
+.co-role-dot[data-color="warning"] { background: var(--warning); }
+.co-role-dot[data-color="purple"] { background: var(--color-purple-500, #8b5cf6); }
+
+/* 角色徽标语义色 */
+.co-role-badge[data-color="purple"] {
+  --bd-c: var(--color-purple-500, #8b5cf6);
+}
+
+/* 新建会话 / 弹窗内的角色分工矩阵 */
+.co-assign-card {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+.co-assign-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.co-assign-head-meta {
+  display: grid;
+  gap: 2px;
+}
+.co-assign-head-meta strong {
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  color: var(--text-1);
+}
+.co-assign-head-meta small {
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.co-assign-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-light);
+}
+.co-assign-planner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.co-assign-planner > span {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.co-assign-rows {
+  display: grid;
+  gap: 8px;
+}
+.co-assign-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-light);
+}
+.co-assign-role-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.co-assign-role-info small {
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.co-assign-owners {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.co-assign-owners .btn {
+  gap: 5px;
+  padding-inline: 8px;
+}
+
+/* ── 规划编排执行计划卡（消息流内）── */
+.co-orch-plan {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+.co-orch-plan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.co-orch-plan-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-1);
+}
+.co-orch-plan-summary {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.co-orch-steps {
+  display: grid;
+  gap: 6px;
+}
+.co-orch-step.btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding: 7px 10px;
+  gap: 8px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  text-align: left;
+  white-space: normal;
+  line-height: 1.45;
+}
+.co-orch-step.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-hover);
+}
+.co-orch-step-idx {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-pill);
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.co-orch-step[data-status="done"] .co-orch-step-idx {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.co-orch-step[data-status="running"] .co-orch-step-idx {
+  background: var(--info-soft);
+  color: var(--info);
+}
+.co-orch-step[data-status="failed"] .co-orch-step-idx {
+  background: var(--error-soft);
+  color: var(--error);
+}
+.co-orch-step-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.co-orch-step-title {
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.co-orch-step-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.co-orch-step-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+/* ── @引用其他会话浮层（plan-20261213-collab-v2：纯色不透明底 + 稳定宽度 + 紧凑清晰行高）── */
+.co-picker.co-session-pop {
+  width: min(440px, 90vw);
+  max-height: min(430px, 56vh);
+  padding: 8px;
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  gap: 8px;
+  overflow: hidden;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pop);
+  box-shadow: var(--shadow-pop);
+}
+.co-picker.co-session-pop.is-at-mode {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.co-session-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 0;
+}
+.co-session-pop-head strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-1);
+}
+.co-session-pop-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.co-session-pop-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.co-session-pop-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.co-session-pop-archive {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.co-session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: 264px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.co-picker.co-session-pop .co-session-opt.btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 40px;
+  padding: 6px 8px;
+  margin-top: 0;
+  gap: 8px;
+  border-color: transparent;
+  border-radius: var(--r-md);
+  text-align: left;
+  line-height: 1.35;
+}
+.co-picker.co-session-pop .co-session-opt.btn.is-active,
+.co-picker.co-session-pop .co-session-opt.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.co-session-opt-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--text-3);
+}
+.co-session-opt-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.co-session-opt-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.co-session-opt-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-3);
+  min-width: 0;
+}
+.co-session-opt-check {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+  flex: none;
+}
+.co-session-pop-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 6px 0;
+  border-top: 1px solid var(--border-light);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.co-session-chip {
+  max-width: 240px;
+}

@@ -51,17 +51,22 @@
 }
 
 .composer-main {
-  border-radius: var(--r-card);
-  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in oklab, var(--text-1) 14%, transparent);
   background: var(--color-input);
-  padding: 10px 10px 8px 12px;
+  padding: var(--sp-4);
   box-shadow: 0 1px 2px rgba(0, 0, 0, calc(0.03 * var(--shadow-strength, 1))), 0 6px 20px -8px rgba(0, 0, 0, calc(0.08 * var(--shadow-strength, 1)));
   transition: border-color var(--dur-2) var(--ease-standard), box-shadow var(--dur-3) var(--ease-standard);
 }
 /* 聚焦零视觉变化（plan-234-1171 R2 约定，focus.css §4）：不加深边框、不加重阴影，光标即焦点提示；
    用户明确反馈「聚焦时输入框不要出现黑色边框」。拖入文件的高亮由 .is-drag-over 单独承担。 */
-:root[data-theme="dark"] .composer-main { background: color-mix(in oklab, var(--color-neutral-800) 70%, var(--color-background)); }
-.composer-input { font-size: 13.5px; line-height: 1.55; padding: 2px 2px 6px; }
+:root[data-theme="dark"] .composer-main { background: var(--color-input); }
+.composer-input { font-size: var(--fs-md); line-height: 1.6; padding: 3px 4px 6px; caret-color: var(--accent); }
+/* plan-20261212-1：发送第一条消息时，主输入区的基线与快捷工具保持原位。 */
+:is(.workspace-empty, .workspace-session) .composer-input { min-height: 52px; }
+@media (max-height: 600px) {
+  :is(.workspace-empty, .workspace-session) .composer-input { min-height: 36px; }
+}
 
 /* ── 工具条 ─────────────────────────────────────────────── */
 .cc-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding-top: 4px; }
@@ -77,15 +82,15 @@
   width: 30px;
   height: 30px;
   flex-shrink: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--r-pill);
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
   transition: background var(--dur-2) var(--ease-standard), color var(--dur-2) var(--ease-standard), border-color var(--dur-2) var(--ease-standard), transform var(--dur-spring) var(--spring-bouncy);
 }
-.cc-plus:hover { background: var(--bg-hover); color: var(--text-1); border-color: color-mix(in oklab, var(--text-1) 28%, transparent); }
-.cc-plus:active { transform: scale(0.92); }
+.cc-plus:hover { background: var(--bg-hover); color: var(--text-1); border-color: var(--control-hover); }
+.cc-plus:active { transform: scale(calc(1 - .025 * var(--motion-dist))); }
 .cc-plus.is-open { background: var(--bg-active); color: var(--text-1); border-color: transparent; }
 
 .cc-icon-btn {
@@ -123,15 +128,15 @@
   transition: background var(--dur-2) var(--ease-standard), color var(--dur-2) var(--ease-standard);
 }
 .cc-chip:hover, .cc-chip.is-open { background: var(--bg-hover); color: var(--text-1); }
-.cc-chip.is-open { background: var(--bg-active); }
+.cc-chip.is-open { background: var(--action-tint); color: var(--action-ink); }
 .cc-chip-label { overflow: hidden; text-overflow: ellipsis; }
 .cc-chip-caret { opacity: 0.6; transition: transform var(--dur-spring) var(--spring-snappy); }
 .cc-chip.is-open .cc-chip-caret { transform: rotate(180deg); }
 .cc-chip.is-danger { color: var(--error); }
 .cc-chip.is-danger:hover, .cc-chip.is-danger.is-open { background: var(--error-soft); color: var(--error); }
 /* 执行模式胶囊语义色：智能体中性 / 计划强调（信息蓝浅底）/ 只读弱化 */
-.cc-mode-chip.tone-accent { color: var(--info); background: color-mix(in oklab, var(--info) 10%, transparent); }
-.cc-mode-chip.tone-accent:hover, .cc-mode-chip.tone-accent.is-open { background: color-mix(in oklab, var(--info) 16%, transparent); color: var(--info); }
+.cc-mode-chip.tone-accent { color: var(--info); background: var(--info-soft); }
+.cc-mode-chip.tone-accent:hover, .cc-mode-chip.tone-accent.is-open { background: var(--bg-hover); color: var(--info); }
 .cc-mode-chip.tone-muted { color: var(--text-3); }
 
 /* 模型与思考深度触发器（plan-20261025-composer，参考图1）：纯文字「模型名 档位 ⌄」，不带图标——
@@ -145,8 +150,7 @@
 
 /* 发送 / 停止 / 排队：同一枚 32px 方正微圆角按钮（控件圆角令牌），三态只换图形（弹簧形变，位置与大小不变）
  *  · 发送：实心主色 + 箭头；只有「空闲且没有可发送内容」时降为浅灰（禁用）；
- *  · 停止：实心主色 + 圆角方块——与发送同一视觉重量，不加外圈、不加循环动画
- *    （运行态已由消息流里的「处理中」与侧栏会话状态图标表达，按钮自己不必再动）；
+ *  · 停止：中性选中灰底 + 深色圆角方块，悬停转柔和红警示（与协作模式停止按钮一致）；
  *  · 排队：与发送完全同色——plan-20261025-composer：执行中输入文字后按钮由停止变回发送，
  *    此前浅灰底被用户读作「不能发送」；「稍后发送」的语义交给悬停提示，不再靠灰底表达。 */
 .cc-send {
@@ -165,9 +169,11 @@
   cursor: pointer;
   transition: background var(--dur-2) var(--ease-standard), color var(--dur-2) var(--ease-standard), transform var(--dur-spring) var(--spring-bouncy);
 }
-.cc-send:hover:not(:disabled) { background: var(--accent-hover); transform: scale(1.06); }
-.cc-send:active:not(:disabled) { transform: scale(0.92); }
+.cc-send:hover:not(:disabled) { background: var(--accent-hover); }
+.cc-send:active:not(:disabled) { transform: scale(calc(1 - .025 * var(--motion-dist))); }
 .cc-send:disabled { background: var(--bg-active); color: var(--text-3); cursor: not-allowed; }
+.cc-send.is-stop:not(:disabled) { background: var(--bg-active); color: var(--text-1); }
+.cc-send.is-stop:hover:not(:disabled) { background: var(--error-soft); color: var(--error); }
 
 /* ── 输入卡下方：工作区胶囊 ───────────────── */
 .cc-under { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 26px; margin-top: 6px; padding: 0 2px; container-type: inline-size; }
@@ -270,6 +276,14 @@
 .composer-ref-remove { width: 18px; height: 18px; border-radius: var(--r-pill); color: inherit; opacity: 0.6; }
 .composer-ref-remove:hover { opacity: 1; background: color-mix(in oklab, var(--ref-c) 16%, transparent); color: inherit; }
 .composer-attachments { gap: 6px; padding: 0 0 8px; }
+.composer-file-errors { max-height: 18vh; overflow: auto; margin-block: 4px; }
+.composer-file-errors > div {
+  display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 5px 9px;
+  background: var(--error-soft); color: var(--error); border-radius: var(--r-ctl);
+  font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere;
+}
+.composer-file-errors > div + div { margin-top: 4px; }
+.composer-file-errors .btn { flex-shrink: 0; }
 .composer-attach-chip { height: 30px; padding: 0 6px 0 4px; border-radius: var(--r-ctl); background: var(--bg-hover); border: none; font-size: 12px; animation: mo-bounce-in var(--dur-spring) var(--spring-bouncy) both; }
 .composer-attach-chip .attach-chip-thumb { width: 22px; height: 22px; border-radius: var(--r-md); }
 .composer-attach-chip .attach-chip-name { display: flex; align-items: center; gap: 4px; padding: 0; min-width: 0; }

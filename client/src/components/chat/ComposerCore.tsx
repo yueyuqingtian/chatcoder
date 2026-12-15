@@ -20,7 +20,7 @@ import { isBusy } from "../../perf/bus";
 import { scrollActiveMenuOption } from "../../utils/menuScroll";
 import { questionEnterIndex } from "./questionKeyboard";
 import { getPastedFiles } from "./composerPaste";
-import { ComposerAttachments, uploadComposerFiles } from "./ComposerAttachments";
+import { AttachmentFailures, ComposerAttachments, uploadComposerFiles } from "./ComposerAttachments";
 import {
   emptyQuestionDraft, rejectQuestionSubmission, startQuestionSubmission, updateQuestionDraft, useQuestionDrafts,
   type QuestionAnswer, type QuestionAnswers, type QuestionAttachments,
@@ -84,6 +84,7 @@ import { api, resolveFileUrl, type AttachmentInfo, type ComposerRefOut, type Mcp
 import { openGallery } from "../../store/gallery";
 // plan-75-332: 权限模式菜单说明文案走统一 Tooltip（遵循“禁止新增原生 title”）
 import { Button, IconButton, Tooltip, Collapse } from "../ui";
+import { TaskStarters } from "../home/TaskStarters";
 
 /** plan-20261009-ui U2：+ 浮窗中执行模式的顺序改为「智能体 → 计划 → 只读」——
  *  最常用的默认模式排在最上，自定义模式排在其后（保持后端返回的相对顺序）。 */
@@ -454,12 +455,14 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
   const [browserRefPreview, setBrowserRefPreview] = useState<BrowserRef | null>(null);
 
   const [uploading, setUploading] = useState(false);
+  const [fileFailures, setFileFailures] = useState<string[]>([]);
   const pendingUploads = useRef(0);
   const [dragOver, setDragOver] = useState(false);
   /** plan-20261025-composer：模型与思考深度合并为同一个浮层，一个开关 */
   const [showModels, setShowModels] = useState(false);
   const [showSlash, setShowSlash] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
+  const [slashQuery, setSlashQuery] = useState("");
   // plan-20261009-ui U2：+ 浮窗（执行模式 / 目标 / 插件·技能·连接器），与其它浮窗互斥
   const [showPlus, setShowPlus] = useState(false);
   const plusBtnRef = useRef<HTMLButtonElement>(null);
@@ -708,39 +711,29 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
     []
   );
 
-  /** / 菜单的过滤词：只取「行首或空白后」那一段 `/xxx`。
-   *  plan-693-2868 回归修复：触发处（onChange）用的是「光标前文本」，而这里五处过滤用的是**整段 input**；
-   *  光标不在末尾时两者会不一致（比如先打 `/`、再在它前面粘贴内容，或继续在别处编辑）——
-   *  触发侧认为在 `/` 上下文里（菜单照开），过滤侧却匹配不到而 return []。
-   *  表现出来就是「浮窗开着、却一条命令/技能都没有」，只剩一句「未找到匹配」。
-   *  所以匹配不到时一律按**空查询**处理（显示全部），绝不能清空列表。 */
-  const slashQueryOf = (text: string): string => {
-    const m = text.match(/(?:^|\s)\/([^\s]*)$/);
-    return m ? m[1].toLowerCase() : "";
-  };
-
+  /** / 菜单过滤词：随光标前的 `(?:^|\s)/[^\s]*` 实时更新（兼容正文中插入「空格 + /」）。 */
   const filteredSlash = useMemo(() => {
-    const query = slashQueryOf(input);
+    const query = slashQuery;
     return slashCommands.filter((s) => s.cmd.slice(1).toLowerCase().includes(query));
-  }, [input, slashCommands]);
+  }, [slashQuery, slashCommands]);
 
   /** 会话 229: / 菜单技能区（与快捷命令共用 "/" 前缀过滤词） */
   const filteredSlashSkills = useMemo(() => {
-    const q = slashQueryOf(input);
+    const q = slashQuery;
     if (!q) return skills;
     return skills.filter(
       (s) => s.name.toLowerCase().includes(q) || (s.display_name ?? "").toLowerCase().includes(q)
     );
-  }, [input, skills]);
+  }, [slashQuery, skills]);
 
   /** plan-282-1441（#9）：/ 菜单「连接器」分区（已启用的 MCP，共用 "/" 过滤词） */
   const filteredSlashMcp = useMemo(() => {
-    const q = slashQueryOf(input);
+    const q = slashQuery;
     if (!q) return mcpServers;
     return mcpServers.filter(
       (m) => m.name.toLowerCase().includes(q) || (m.display_name ?? "").toLowerCase().includes(q)
     );
-  }, [input, mcpServers]);
+  }, [slashQuery, mcpServers]);
 
   /** 会话 229: $ 补全菜单技能过滤（仅技能） */
   const filteredSkills = useMemo(() => {
@@ -753,31 +746,30 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
 
   /** plan-282-1441（#9）：/ 菜单「插件」分区（已启用的插件，共用 "/" 过滤词） */
   const filteredSlashPlugins = useMemo(() => {
-    const q = slashQueryOf(input);
+    const q = slashQuery;
     if (!q) return plugins;
     return plugins.filter(
       (p) => p.name.toLowerCase().includes(q)
         || (p.displayName ?? "").toLowerCase().includes(q)
         || (p.descriptionZh ?? "").toLowerCase().includes(q),
     );
-  }, [input, plugins]);
+  }, [slashQuery, plugins]);
 
   /** plan-693-2868（P1）：/ 菜单「微应用」分区（已安装微应用，共用 "/" 过滤词）。
    *  名称 / appId / 描述任一命中即可——用户既可能记得显示名，也可能记得 appId。 */
   const filteredSlashMicroApps = useMemo(() => {
-    const q = slashQueryOf(input);
+    const q = slashQuery;
     if (!q) return microapps;
     return microapps.filter(
       (m) => m.appId.toLowerCase().includes(q)
         || (m.name ?? "").toLowerCase().includes(q)
         || (m.description ?? "").toLowerCase().includes(q),
     );
-  }, [input, microapps]);
+  }, [slashQuery, microapps]);
 
   /** plan-693-2868（P1）：微应用分组空态只在「没装微应用**且**用户没输入过滤词」时出现——
    *  用户已经在按名字筛选时，末尾再压一块空态只是噪音。 */
-  const slashQuery = useMemo(() => slashQueryOf(input), [input]);
-  const microAppEmpty = microapps.length === 0 && (slashQuery ?? "") === "";
+  const microAppEmpty = microapps.length === 0 && slashQuery === "";
 
   /** 会话 229: / 菜单扁平项（命令 + 技能 + 连接器 + 插件 + 微应用，键盘导航共用同一索引） */
   const slashItems = useMemo(
@@ -858,6 +850,7 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
 
   useEffect(() => {
     setShowAt(false); setAtQuery(""); setAtIndex(0);
+    setShowSlash(false); setSlashQuery(""); setSlashIndex(0);
   }, [draftKey]);
   useEffect(() => {
     if (!showAt && !showSlash) return;
@@ -1012,7 +1005,7 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
           setAttachments((prev) => [...prev, ...uploaded]);
         }
         if (failures.length > 0) {
-          useChatStore.setState({ error: `附件上传失败：\n${failures.join("\n")}` });
+          setFileFailures((previous) => [...previous, ...failures]);
         }
       } finally {
         if (--pendingUploads.current === 0) setUploading(false);
@@ -1247,35 +1240,42 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
       });
       setInput("");
       setShowSlash(false);
+      setSlashQuery("");
       return;
     }
     if (cmd === "/plan") {
-      setMode("plan");
-      setInput("");
+      // plan-20261213-collab-v2：切换模式仅清除触发的 `/plan` 片段，保留输入框已有正文。
+      pickMode("plan");
+      clearTriggerPrefix(/(^|\s)\/[^\s]*$/);
       setShowSlash(false);
+      setSlashQuery("");
       return;
     }
     if (cmd === "/workflow") {
       // plan-workflow-collab：经 pickMode 进入，目标模式激活时一并退出（与菜单选择一致）
       pickMode("workflow");
-      setInput("");
+      clearTriggerPrefix(/(^|\s)\/[^\s]*$/);
       setShowSlash(false);
+      setSlashQuery("");
       return;
     }
     if (cmd === "/full") {
-      setMode("default");
-      setInput("");
+      pickMode("default");
+      clearTriggerPrefix(/(^|\s)\/[^\s]*$/);
       setShowSlash(false);
+      setSlashQuery("");
       return;
     }
     if (cmd === "/read") {
-      setMode("readonly");
-      setInput("");
+      pickMode("readonly");
+      clearTriggerPrefix(/(^|\s)\/[^\s]*$/);
       setShowSlash(false);
+      setSlashQuery("");
       return;
     }
     setInput(`${cmd} `);
     setShowSlash(false);
+    setSlashQuery("");
     taRef.current?.focus();
   };
 
@@ -1398,7 +1398,7 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
    *  现在不再按 kind 留例外——所有引用都是「这一次的意图」，生命周期见 composerRefsLifecycle。 */
   const hasSendContent = Boolean(input.trim() || attachments.length > 0 || composerBrowserRefs.length > 0
     || refs.length > 0);
-  const canSend = !historyUnavailable && !uploading && hasSendContent;
+  const canSend = !historyUnavailable && !uploading && !fileFailures.length && hasSendContent;
 
   const handleCancel = () => {
     // 停止 = 中断本会话的一切执行：运行中的主代理（连带子代理）、后台子代理、运行中的工作流（暂停，保留进度）
@@ -1711,6 +1711,11 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
       }}
       onDrop={handleDrop}
     >
+      {isHome && <TaskStarters onPick={(prompt) => {
+        // plan-20261212-1：快捷任务仅填入草稿，已有文字和附件保留，发送仍由用户确认。
+        setInput((draft) => draft.trim() ? `${draft}\n${prompt}` : prompt);
+        taRef.current?.focus({ preventScroll: true });
+      }} />}
       {!isHome && historyLoadFailed && <Button variant="ghost" size="xs" onClick={() => { if (currentSessionId != null) void useChatStore.getState().switchSession(currentSessionId); }}>重新加载消息</Button>}
       {/* plan-20261009-ui U2：运行中继续发送的消息排在输入卡上方的独立托盘（原先挤在卡内顶部） */}
       {!isHome && !isQuestionMode && !isApprovalMode && (
@@ -1808,6 +1813,8 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
             </div>
           )}
 
+          <AttachmentFailures failures={fileFailures}
+            onRemove={(i) => setFileFailures((previous) => previous.filter((_, index) => index !== i))} />
           <ComposerAttachments files={attachments} sessionId={currentSessionId} uploading={uploading}
             onRemove={(index) => setAttachments((prev) => prev.filter((_, i) => i !== index))} />
           {/* plan-671: 目标胶囊——输入框内顶部（排队胶囊上方），复用胶囊语言（对齐 zcode 低打扰）。
@@ -1929,9 +1936,10 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
               const v = e.target.value;
               setInput(v);
               const pos = e.target.selectionStart;
-              const isSlash = /(?:^|\s)\/[^\s]*$/.test(v.slice(0, pos));
-              setShowSlash(isSlash);
-              if (isSlash) setSlashIndex(0);
+              const slashMatch = v.slice(0, pos).match(/(?:^|\s)\/([^\s]*)$/);
+              setShowSlash(Boolean(slashMatch));
+              setSlashQuery(slashMatch ? slashMatch[1].toLowerCase() : "");
+              if (slashMatch) setSlashIndex(0);
               // @ 文件搜索：提示 @ 后面的查询词
               const atMatch = v.slice(0, pos).match(/@([^\s]*)$/);
               if (atMatch) {
@@ -1950,6 +1958,7 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
                 setSkillQuery(skillMatch[1].toLowerCase());
                 setSkillIndex(0);
                 setShowSlash(false);
+                setSlashQuery("");
                 setShowAt(false);
               } else {
                 setShowSkills(false);
@@ -2047,6 +2056,7 @@ export function ComposerCore({ variant = "default", onStarted, followFocusReques
               }
               if (e.key === "Escape") {
                 setShowSlash(false);
+                setSlashQuery("");
                 setShowAt(false);
                 setShowSkills(false);
                 // 没有菜单可关时，Esc = 取消本轮已选引用：chip 属于「这一次的意图」，

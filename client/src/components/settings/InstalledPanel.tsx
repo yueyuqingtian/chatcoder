@@ -485,7 +485,7 @@ export function InstalledPanel() {
       </PageActions>
 
       {/* plan-114-450：工具条参照 Qoder——左侧灰底分段标签（带计数），右侧来源筛选 + 搜索 + 添加 */}
-      <div className="ui-toolbar is-nowrap inst-toolbar">
+      <div className="ui-toolbar inst-toolbar">
         <Segmented
           value={kindFilter}
           onChange={(v) => setKindFilter(v as "all" | InstKind)}
@@ -499,39 +499,34 @@ export function InstalledPanel() {
               value={sourceFilter}
               onChange={setSourceFilter}
               options={[{ value: "", label: "全部来源" }, ...sourceOptions.map((s) => ({ value: s, label: s }))]}
-              style={{ minWidth: 116 }}
               aria-label="按来源筛选"
             />
           )}
-          <div className="inst-search ui-toolbar-search">
-            <IconSearch size={13} />
-            <input
-              placeholder="搜索已安装项"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="搜索已安装项"
-            />
-          </div>
+          <Input
+            wrapClassName="ui-toolbar-search"
+            prefix={<IconSearch size={14} />}
+            placeholder="搜索已安装项"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="搜索已安装项"
+            clearable
+          />
           <Menu
-          align="end"
-          trigger={
-            <button className="btn btn-secondary btn-sm">
-              <IconPlus size={13} /> 添加
-            </button>
-          }
-          entries={[
-            { label: "安装插件（目录 / Git）", icon: <IconBox size={13} />, onSelect: () => setDialog("plugin") },
-            { label: "导入技能（本地目录 / md）", icon: <IconZap size={13} />, onSelect: () => setDialog("skill") },
-            { label: "技能仓库（Git 同步导入）", icon: <IconGitBranch size={13} />, onSelect: () => setRepoOpen(true) },
-            { label: "添加连接器（JSON 导入）", icon: <IconPlug size={13} />, onSelect: () => setDialog("connector") },
-            { divider: true, label: "" },
-            // 扫描升为一级入口：此前藏在「导入技能」弹窗里，用户得先开弹窗才看得到
-            { label: "扫描本机技能目录", icon: <IconRefresh size={13} />, onSelect: () => void scanSkills() },
-            { label: "扫描本机 MCP 配置", icon: <IconRefresh size={13} />, onSelect: () => void scanMcp() },
-            { divider: true, label: "" },
-            { label: "刷新列表", icon: <IconRefresh size={13} />, onSelect: () => void load() },
-          ]}
-        />
+            align="end"
+            trigger={<Button variant="primary" size="md" icon={<IconPlus size={14} />}>添加</Button>}
+            entries={[
+              { label: "安装插件（目录 / Git）", icon: <IconBox size={13} />, onSelect: () => setDialog("plugin") },
+              { label: "导入技能（本地目录 / md）", icon: <IconZap size={13} />, onSelect: () => setDialog("skill") },
+              { label: "技能仓库（Git 同步导入）", icon: <IconGitBranch size={13} />, onSelect: () => setRepoOpen(true) },
+              { label: "添加连接器（JSON 导入）", icon: <IconPlug size={13} />, onSelect: () => setDialog("connector") },
+              { divider: true, label: "" },
+              // 扫描升为一级入口：此前藏在「导入技能」弹窗里，用户得先开弹窗才看得到
+              { label: "扫描本机技能目录", icon: <IconRefresh size={13} />, onSelect: () => void scanSkills() },
+              { label: "扫描本机 MCP 配置", icon: <IconRefresh size={13} />, onSelect: () => void scanMcp() },
+              { divider: true, label: "" },
+              { label: "刷新列表", icon: <IconRefresh size={13} />, onSelect: () => void load() },
+            ]}
+          />
         </div>
       </div>
 
@@ -548,7 +543,7 @@ export function InstalledPanel() {
               ? "连接器需启用后才对 AI 可用；启用时会自动获取工具清单，失败可点刷新重试。"
               : kindFilter === "microapp"
                 ? "微应用装上即可用，没有启用开关：在对话里用 / 注入引用；外置微应用的界面在「拓展 → 微应用」里点卡片打开。"
-                : "技能随任务自动匹配；连接器需启用后才可用；插件打包技能与连接器；微应用装上即可用。"}
+                : "技能会自动匹配任务，连接器需先启用。微应用可在侧边面板打开。"}
       </div>
 
       <div className="inst-scroll">

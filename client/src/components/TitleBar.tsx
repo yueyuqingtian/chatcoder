@@ -177,14 +177,14 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
         {projectName && (
           <Tooltip content={project?.path}>
             <span className="titlebar-workspace-project">
-              <IconFolder size={13} /> {projectName}
+              <IconFolder size={14} /><span>{projectName}</span>
             </span>
           </Tooltip>
         )}
         {session?.worktree_path && (
           <Tooltip content={session.worktree_path}>
             <span className="titlebar-workspace-project">
-              <IconGitBranch size={13} /> {t("titlebar.worktree")}
+              <IconGitBranch size={14} /><span>{t("titlebar.worktree")}</span>
             </span>
           </Tooltip>
         )}

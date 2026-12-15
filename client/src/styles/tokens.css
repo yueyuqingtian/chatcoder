@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════
- * 设计令牌 v6 —— 完全对齐 ZCode（提取自 zcode styles-BxSv8qTx.css）
- * 体系：neutral 灰阶 + sky 品牌色，无渐变/无毛玻璃/无发光
+ * plan-20261212-1：桌面端与 Naive UI 共用一套语义颜色、密度和运动曲线
+ * 保留世界主题和玻璃模式，强调色仅用于交互和状态
  * 结构：① zcode 调色板 ② zcode 语义变量(浅/深) ③ chatcoder 变量映射层 ④ 尺寸令牌
  * ═══════════════════════════════════════════════════════════ */
 
@@ -65,15 +65,17 @@
 :root,
 :root[data-theme="light"] {
   --ui-font-size: 14px;
+  --ui-base-fs: var(--ui-font-size);
+  --theme-depth: 65%;
+  --sidebar-depth: 18%;
 
   --color-background: var(--color-neutral-50);
   --color-background-alt: color-mix(in oklab, var(--color-neutral-100) 60%, transparent);
   --color-background-win-alt: var(--color-neutral-200);
-  --color-sidebar: oklch(97.8% 0.001 260);
+  --color-sidebar: #f5f6f8;
   --color-header: var(--color-neutral-100);
-  /* plan-20261019-toolcard-v2：舞台底色（消息流 / 标题栏 / 右侧面板，及一切以 --bg-panel 为「页面底」的派生混色）。
-     浅色固定 #F8F8F8，且不再随主题世界染色（themes.css 不再覆盖本令牌）；深色见下方 neutral-900。 */
-  --color-panel: #f8f8f8;
+  --color-panel: #fbfcfd;
+  --graphite-action: color-mix(in oklab, #151d2a var(--theme-depth), #4b5463);
   --color-card: var(--color-white);
   --color-card-selected: var(--color-neutral-200);
   --color-card-border: var(--color-border);
@@ -84,7 +86,7 @@
   --color-input: var(--color-white);
   --color-input-focused: var(--color-neutral-50);
   --color-menu: var(--color-white);
-  --color-menu-hover: var(--color-neutral-100);
+  --color-menu-hover: var(--bg-hover);
 
   --color-brand: var(--color-sky-400);
   --color-accent: var(--color-sky-50);
@@ -102,23 +104,23 @@
   --color-input-border-hover: var(--color-border-hover);
   /* plan-238-1210: 已删除 --color-input-border-focused（品牌色聚焦边框）——
      用户要求清理所有蓝色边框装饰，聚焦态统一由 focus.css 的中性色承担。 */
-  /* plan-621-2572: 调整浅色悬停底色为更柔和的 6% 混合 */
-  --color-hover: color-mix(in oklab, var(--color-neutral-950) 6%, transparent);
-  --color-selected: color-mix(in oklab, var(--color-neutral-950) 10%, transparent);
+  /* plan-20261213-2：悬停与按下共用中性底色，避免层层叠加主题色。 */
+  --color-hover: color-mix(in oklab, var(--text-1) 4%, transparent);
+  --color-selected: color-mix(in oklab, var(--text-1) 7%, transparent);
   --color-surface: color-mix(in oklab, var(--color-neutral-950) 3%, transparent);
-  --color-surface-hover: color-mix(in oklab, var(--color-neutral-950) 5%, transparent);
+  --color-surface-hover: var(--color-hover);
 
-  /* plan-20261121-flow-typography：浅色主前景色由 neutral-700 提深至近炭黑，增强正文对比与锐利度 */
-  --color-foreground: oklch(22.5% 0.005 260);
-  --color-foreground-subtle: color-mix(in oklab, var(--color-foreground) 68%, transparent);
-  --color-foreground-subtlest: color-mix(in oklab, var(--color-foreground) 50%, transparent);
+  /* plan-20261213-appearance：次级文字不用半透明叠色，面板底色改变时仍能保持清晰。 */
+  --color-foreground: color-mix(in oklab, #0d1521 var(--theme-depth), #272d36);
+  --color-foreground-subtle: color-mix(in oklab, #2b3544 var(--theme-depth), #485362);
+  --color-foreground-subtlest: color-mix(in oklab, #414d5c var(--theme-depth), #596271);
   --color-foreground-inverse: var(--color-white);
 
-  --color-success: var(--color-green-600);
+  --color-success: #367354;
   --color-success-foreground: var(--color-foreground-inverse);
-  --color-destructive: var(--color-red-600);
-  --color-destructive-foreground: var(--color-foreground-inverse);
-  --color-warning: var(--color-yellow-600);
+  --color-destructive: #b44749;
+  --color-destructive-foreground: #fff;
+  --color-warning: #92601f;
   --color-warning-foreground: var(--color-foreground-inverse);
   --color-idle-task: var(--color-violet-600);
   --color-idle-task-surface: var(--color-violet-50);
@@ -129,8 +131,8 @@
   --color-interaction-confirmation-surface: var(--color-green-50);
   --color-interaction-confirmation-foreground: var(--color-green-700);
 
-  --color-diff-added: var(--color-green-600);
-  --color-diff-removed: var(--color-red-600);
+  --color-diff-added: var(--success);
+  --color-diff-removed: var(--error);
   --color-git-modified: var(--color-amber-600);
   --color-git-added: var(--color-teal-600);
   --color-git-deleted: var(--color-red-600);
@@ -148,13 +150,13 @@
   --color-tooltip-foreground: var(--color-neutral-950);
   --color-find-highlight: #fde68a;
   --color-find-highlight-active: #facc15;
-  --color-code-comment: #6b7280;
-  --color-code-keyword: #b42318;
-  --color-code-string: #05603a;
-  --color-code-number: #175cd3;
-  --color-code-title: #6941c6;
-  --color-code-variable: #b54708;
-  --color-code-tag: #027a48;
+  --color-code-comment: #657180;
+  --color-code-keyword: #964256;
+  --color-code-string: #28674d;
+  --color-code-number: #355d98;
+  --color-code-title: #695092;
+  --color-code-variable: #925220;
+  --color-code-tag: #2f696f;
 
   --color-terminal-bg: var(--color-neutral-50);
   --color-terminal-fg: var(--color-neutral-950);
@@ -173,15 +175,16 @@
   --color-background-win-alt: var(--color-neutral-800);
   --color-sidebar: oklch(20.8% 0.002 260);
   --color-header: var(--color-neutral-900);
-  --color-panel: var(--color-neutral-900);
+  --color-panel: #181a20;
+  --graphite-action: color-mix(in oklab, #f0f5ff var(--theme-depth), #b9c2cf);
   --color-card: var(--color-neutral-800);
   --color-card-selected: var(--color-neutral-700);
-  --color-popover: var(--color-neutral-800);
+  --color-popover: #252830;
   --color-popover-header: var(--color-neutral-700);
-  --color-input: var(--color-neutral-800);
+  --color-input: #22252c;
   --color-input-focused: var(--color-neutral-950);
   --color-menu: var(--color-neutral-950);
-  --color-menu-hover: var(--color-neutral-900);
+  --color-menu-hover: var(--bg-hover);
 
   --color-brand: var(--color-sky-500);
   --color-accent: color-mix(in oklab, var(--color-sky-950) 50%, transparent);
@@ -193,20 +196,20 @@
   --color-border-hover: color-mix(in oklab, var(--color-neutral-50) 30%, transparent);
   /* plan-282-1441（#1）：深色档分隔线（中性偏亮，保证与 --bg-panel 有稳定对比） */
   --color-divider: color-mix(in oklab, var(--color-neutral-50) 20%, transparent);
-  --color-hover: var(--color-surface-hover);
-  --color-selected: color-mix(in oklab, var(--color-white) 10%, transparent);
+  --color-hover: color-mix(in oklab, var(--text-1) 6%, transparent);
+  --color-selected: color-mix(in oklab, var(--text-1) 10%, transparent);
   --color-surface: color-mix(in oklab, var(--color-white) 5%, transparent);
-  --color-surface-hover: color-mix(in oklab, var(--color-white) 10%, transparent);
+  --color-surface-hover: var(--color-hover);
 
-  --color-foreground: oklch(93% 0.004 260);
-  /* plan-621-2572 / plan-20261121-flow-typography: 深色次级前景色对比度保持 70% 与 48% */
-  --color-foreground-subtle: color-mix(in oklab, var(--color-foreground) 70%, transparent);
-  --color-foreground-subtlest: color-mix(in oklab, var(--color-foreground) 48%, transparent);
+  --color-foreground: color-mix(in oklab, #fbfdff var(--theme-depth), #e2e6ed);
+  --color-foreground-subtle: color-mix(in oklab, #dde5ef var(--theme-depth), #bdc5d0);
+  --color-foreground-subtlest: color-mix(in oklab, #bec9d6 var(--theme-depth), #9ca8b8);
   --color-foreground-inverse: var(--color-white);
 
-  --color-success: var(--color-green-500);
-  --color-destructive: var(--color-red-500);
-  --color-warning: var(--color-yellow-500);
+  --color-success: #8bc7a5;
+  --color-destructive: #ed9997;
+  --color-destructive-foreground: #351b20;
+  --color-warning: #e5bb7d;
   /* plan-522-2209：深色底上把等待色提亮（82% 浅黄 + 白），保证问号小图标在深底上不发闷、不隐形 */
   --waiting: color-mix(in oklab, var(--color-yellow-500) 82%, white);
   --color-idle-task: var(--color-violet-400);
@@ -218,8 +221,8 @@
   --color-interaction-confirmation-surface: color-mix(in oklab, var(--color-green-950) 45%, transparent);
   --color-interaction-confirmation-foreground: var(--color-green-300);
 
-  --color-diff-added: var(--color-green-500);
-  --color-diff-removed: var(--color-red-500);
+  --color-diff-added: var(--success);
+  --color-diff-removed: var(--error);
   --color-git-modified: var(--color-amber-600);
   --color-git-added: var(--color-teal-400);
   --color-git-deleted: var(--color-red-400);
@@ -234,13 +237,13 @@
   --color-tooltip-foreground: var(--color-neutral-50);
   --color-find-highlight: #713f12;
   --color-find-highlight-active: #a16207;
-  --color-code-comment: #98a2b3;
-  --color-code-keyword: #f97066;
-  --color-code-string: #84ca9c;
-  --color-code-number: #84adff;
-  --color-code-title: #cdb4ff;
-  --color-code-variable: #ffb870;
-  --color-code-tag: #8ce6ae;
+  --color-code-comment: #99a5b6;
+  --color-code-keyword: #e697aa;
+  --color-code-string: #9dcaae;
+  --color-code-number: #9fbfe7;
+  --color-code-title: #c3ace5;
+  --color-code-variable: #e2b589;
+  --color-code-tag: #91c9cd;
 
   --color-terminal-bg: var(--color-neutral-950);
   --color-terminal-fg: var(--color-neutral-50);
@@ -263,7 +266,7 @@
   --bg-active: var(--color-selected);
   --bg-overlay: rgba(0, 0, 0, 0.3);
 
-  /* 主强调 = zcode 主按钮色（近黑）；品牌色 = sky-400（聚焦/链接/高亮） */
+  /* plan-20261213-1：主色由当前世界决定，石墨保留冷灰。 */
   --accent: var(--color-primary);
   --accent-2: var(--color-primary);
   --accent-hover: var(--color-neutral-800);
@@ -311,15 +314,16 @@
   --text-1: var(--color-foreground);
   --text-2: var(--color-foreground-subtle);
   --text-3: var(--color-foreground-subtlest);
-  /* plan-seamless-flow-ui：三阶文字对比与冷蓝醒目行内代码/文件芯片令牌 */
-  --text-strong: oklch(15.5% 0.005 260);
-  --text-prose: oklch(24.5% 0.006 260);
-  --md-code-fg: var(--color-sky-700);
-  --md-code-bg: color-mix(in oklab, var(--color-sky-600) 8%, transparent);
-  --md-code-hover-bg: color-mix(in oklab, var(--color-sky-600) 13.5%, transparent);
-  --md-file-fg: var(--color-sky-700);
-  --md-file-bg: color-mix(in oklab, var(--color-sky-600) 6.5%, transparent);
-  --md-file-hover-bg: color-mix(in oklab, var(--color-sky-600) 13%, transparent);
+  /* plan-20261213-2：静态代码保持中性，文件链接另有交互反馈。 */
+  --text-strong: color-mix(in oklab, #080e17 var(--theme-depth), #191f28);
+  --text-prose: color-mix(in oklab, #181f2b var(--theme-depth), #30353d);
+  --code-surface: color-mix(in oklab, var(--text-1) 1.8%, var(--bg-panel));
+  --code-head: color-mix(in oklab, var(--text-1) 3.6%, var(--bg-panel));
+  --md-code-fg: color-mix(in oklab, var(--text-1) 80%, var(--accent));
+  --md-code-bg: color-mix(in oklab, var(--text-1) 5%, transparent);
+  --md-file-fg: var(--action-ink);
+  --md-file-bg: var(--action-tint);
+  --md-file-hover-bg: var(--bg-active);
 
   --text-shine-grad: none;
   --shine-base: #595964;
@@ -338,20 +342,20 @@
   --text-primary: var(--color-foreground);
 
   --success: var(--color-success);
-  --success-soft: color-mix(in oklab, var(--color-green-600) 10%, transparent);
-  --success-ring: color-mix(in oklab, var(--color-green-600) 22%, transparent);
+  --success-soft: color-mix(in oklab, var(--success) 8%, transparent);
+  --success-ring: color-mix(in oklab, var(--success) 19%, transparent);
   --warning: var(--color-warning);
-  --warning-soft: color-mix(in oklab, var(--color-yellow-600) 10%, transparent);
-  --warning-ring: color-mix(in oklab, var(--color-amber-600) 24%, transparent);
+  --warning-soft: color-mix(in oklab, var(--warning) 8%, transparent);
+  --warning-ring: color-mix(in oklab, var(--warning) 19%, transparent);
   /* plan-522-2209：等待用户处理（审批 / 计划待确认）的语义色。
      刻意不复用 --warning（映射 yellow-600，浅底上偏金黄发橙），这里要更清透的浅黄。 */
   --waiting: var(--color-yellow-500);
   --error: var(--color-destructive);
-  --error-soft: color-mix(in oklab, var(--color-red-600) 10%, transparent);
-  --error-ring: color-mix(in oklab, var(--color-red-600) 22%, transparent);
-  --info: var(--color-sky-600);
-  --info-soft: var(--color-sky-50);
-  --info-ring: color-mix(in oklab, var(--color-sky-600) 20%, transparent);
+  --error-soft: color-mix(in oklab, var(--error) 8%, transparent);
+  --error-ring: color-mix(in oklab, var(--error) 19%, transparent);
+  --info: #40658e;
+  --info-soft: color-mix(in oklab, var(--info) 8%, transparent);
+  --info-ring: color-mix(in oklab, var(--info) 19%, transparent);
   --important: var(--color-violet-600);
   --important-soft: color-mix(in oklab, var(--color-violet-600) 7.5%, transparent);
   --important-ring: color-mix(in oklab, var(--color-violet-600) 20%, transparent);
@@ -373,28 +377,27 @@
   --text-2: var(--color-foreground-subtle);
   --text-3: var(--color-foreground-subtlest);
   /* plan-seamless-flow-ui：深色三阶文字对比与冷蓝醒目行内代码/文件芯片 */
-  --text-strong: oklch(96% 0.004 260);
-  --text-prose: oklch(85.5% 0.006 260);
-  --md-code-fg: oklch(81% 0.105 232);
-  --md-code-bg: color-mix(in oklab, var(--color-sky-400) 10%, transparent);
-  --md-code-hover-bg: color-mix(in oklab, var(--color-sky-400) 16%, transparent);
-  --md-file-fg: oklch(82.5% 0.105 232);
-  --md-file-bg: color-mix(in oklab, var(--color-sky-400) 8%, transparent);
-  --md-file-hover-bg: color-mix(in oklab, var(--color-sky-400) 15%, transparent);
+  --text-strong: color-mix(in oklab, #ffffff var(--theme-depth), #f0f2f5);
+  --text-prose: color-mix(in oklab, #edf3fc var(--theme-depth), #dce0e7);
+  --md-code-fg: color-mix(in oklab, var(--text-1) 80%, var(--accent));
+  --md-code-bg: color-mix(in oklab, var(--text-1) 8%, transparent);
+  --md-file-fg: var(--action-ink);
+  --md-file-bg: var(--action-tint);
+  --md-file-hover-bg: var(--bg-active);
   --shine-base: #868696;
   --shine-peak: #f4f4f8;
   --bg-overlay: rgba(0, 0, 0, 0.6);
   --accent-hover: var(--color-white);
   --border-light: color-mix(in oklab, var(--color-neutral-50) 5%, transparent);
-  --info: var(--color-sky-400);
-  --info-soft: color-mix(in oklab, var(--color-sky-500) 16%, transparent);
-  --info-ring: color-mix(in oklab, var(--color-sky-400) 22%, transparent);
-  --success-soft: color-mix(in oklab, var(--color-green-500) 16%, transparent);
-  --success-ring: color-mix(in oklab, var(--color-green-400) 22%, transparent);
-  --warning-soft: color-mix(in oklab, var(--color-yellow-500) 16%, transparent);
-  --warning-ring: color-mix(in oklab, var(--color-yellow-500) 24%, transparent);
-  --error-soft: color-mix(in oklab, var(--color-red-500) 16%, transparent);
-  --error-ring: color-mix(in oklab, var(--color-red-400) 24%, transparent);
+  --info: #a3bee0;
+  --info-soft: color-mix(in oklab, var(--info) 11%, transparent);
+  --info-ring: color-mix(in oklab, var(--info) 21%, transparent);
+  --success-soft: color-mix(in oklab, var(--success) 11%, transparent);
+  --success-ring: color-mix(in oklab, var(--success) 21%, transparent);
+  --warning-soft: color-mix(in oklab, var(--warning) 11%, transparent);
+  --warning-ring: color-mix(in oklab, var(--warning) 21%, transparent);
+  --error-soft: color-mix(in oklab, var(--error) 11%, transparent);
+  --error-ring: color-mix(in oklab, var(--error) 21%, transparent);
   --important: var(--color-violet-400);
   --important-soft: color-mix(in oklab, var(--color-violet-400) 11%, transparent);
   --important-ring: color-mix(in oklab, var(--color-violet-400) 24%, transparent);
@@ -438,7 +441,19 @@
 
 /* ── ④ 尺寸令牌（对齐 zcode：圆角 2/4/6/8/12/16，UI 基准 14px） ── */
 :root {
-  --titlebar-h: 40px;
+  --titlebar-h: 44px;
+  /* plan-20261212-1：同一行内所有原生控件和 Vue 控件按相同基线排版。 */
+  --control-rail: color-mix(in oklab, var(--text-1) 30%, transparent);
+  --control-thumb: #fff;
+  --control-hover: color-mix(in oklab, var(--text-1) 23%, transparent);
+  --fs-label: calc(var(--ui-font-size) * 13 / 14);
+  --fs-heading: var(--fs-lg);
+  --fs-page: calc(var(--ui-font-size) * 24 / 14);
+  --lh-label: 1.45;
+  --lh-description: 1.6;
+  --key-bg: color-mix(in oklab, var(--text-1) 8%, transparent);
+  --action-tint: color-mix(in oklab, var(--accent) 7%, transparent);
+  --action-ink: color-mix(in oklab, var(--accent) 68%, var(--text-1));
   --sidebar-w: 272px;
   --sidebar-min: 240px;
   --sidebar-max: 480px;
@@ -503,6 +518,10 @@
   --sp-5: 16px;
   --sp-6: 20px;
   --sp-7: 24px;
+  /* plan-20261213-ultra-chrome：可点击文字与背景之间始终有内距，悬停只变颜色。 */
+  --action-inset-x: var(--sp-3);
+  --action-inset-y: var(--sp-1);
+  --action-gap: var(--sp-2);
   /* plan-282-1416 页面骨架宽度：单一档位取代旧 680/960 双宽（图表页走 wide） */
   --page-max-w: 720px;
   --page-max-w-wide: 880px;
@@ -526,6 +545,7 @@
   --dur-load: calc(1800ms * var(--motion-scale));
   --dur-flow-shine: calc(1750ms * var(--motion-scale));
   --dur-hop: calc(900ms * var(--motion-scale));
+  --dur-activity: calc(1200ms * var(--motion-scale));
   /* 向后兼容别名（旧类名仍引用；下一版本清理） */
   /* plan-621-2572: 补齐旧样式中引用的 --dur-base 别名 */
   --dur-base: var(--dur-3);
@@ -558,7 +578,7 @@
      - emphasized-decel：入场专用（modal/toast/列表项）——起步快、末端长缓停，
        Material 3 "emphasized decelerate" 同款手感；
      - emphasized-accel：退场专用（关闭/收起）——起步缓、末端加速离场。 */
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   /* plan-353-1738 M1（核心）：入场曲线重标定。
      原值 cubic-bezier(0.05, 0.7, 0.1, 1) 是 Material 3 为**长时长（≥300ms）**
      强调动画设计的曲线，起点速度 ≈ 0.7/0.05 = 14×——用在 120~180ms 的短时长上，
@@ -587,15 +607,15 @@
   --flow-icon: 16px;          /* 工具图标槽位，图标替换 / 运行态切换不改变宽度 */
   --flow-icon-gap: 8px;       /* 图标与动作文字 */
   --flow-item-gap: 6px;       /* 动作、文件名、目录、摘要之间 */
-  --sidebar-fs: 14px;
+  --sidebar-fs: var(--ui-font-size);
   --sidebar-icon: 16px;
-  --sidebar-focus: var(--text-1);
+  --sidebar-focus: var(--action-ink);
   --sidebar-active-bg: var(--sidebar-selected);
   --sidebar-active-bar: transparent;
   /* plan-114-447：侧栏状态唯一来源——悬停/选中都用同一中性墨色的不同浓度，
      不随主题世界变化，毛玻璃开关也共用，根治「底色/聚焦色割裂」 */
-  --sidebar-hover: color-mix(in oklab, var(--text-1) 4%, transparent);
-  --sidebar-selected: color-mix(in oklab, var(--text-1) 7.5%, transparent);
+  --sidebar-hover: var(--bg-hover);
+  --sidebar-selected: color-mix(in oklab, var(--action-ink) 8%, transparent);
   /* 用户消息气泡：中性底。
    * plan-633-2604：原来用 color-mix(text-1 6%) 叠透明——深色主题下等于「近白 6% 盖在深底上」，
    * 渲染出来是一块比面板更亮的灰块，配上边框/内距就成了「深色大卡片」。改引既有实底令牌：
@@ -604,9 +624,11 @@
   /* 兼容补齐 */
   --ok: var(--success);
   --radius: var(--r-md);
-  --fs-sm: 12px;
-  --fs-md: 14px;
-  --fs-lg: 15px;
+  /* 正文严格等于设定字号，阅读层级等比缩放；次要标注在小字号下保留可读下限。 */
+  --fs-xs: max(9px, calc(var(--ui-font-size) * 11 / 14));
+  --fs-sm: max(10px, calc(var(--ui-font-size) * 12 / 14));
+  --fs-md: var(--ui-font-size);
+  --fs-lg: calc(var(--ui-font-size) * 15 / 14);
   --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.16), 0 6px 16px rgba(0, 0, 0, 0.08);
 }
 
@@ -628,8 +650,8 @@
 }
 
 :root[data-theme="dark"] {
-  --sidebar-hover: color-mix(in oklab, var(--text-1) 5.5%, transparent);
-  --sidebar-selected: color-mix(in oklab, var(--text-1) 9.5%, transparent);
+  --sidebar-hover: var(--bg-hover);
+  --sidebar-selected: color-mix(in oklab, var(--action-ink) 11%, transparent);
   --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.5), 0 6px 16px rgba(0, 0, 0, 0.35);
 }
 
@@ -689,18 +711,18 @@
 
   /* 项目色板（13 色，名称落库，明暗主题各自取值） */
   --pc-graphite: oklch(48% 0.012 260);
-  --pc-forest: oklch(47% 0.09 160);
-  --pc-green: oklch(62% 0.16 150);
-  --pc-lime: oklch(66% 0.17 128);
-  --pc-teal: oklch(60% 0.11 185);
-  --pc-cyan: oklch(63% 0.12 215);
-  --pc-blue: oklch(59% 0.18 255);
-  --pc-indigo: oklch(52% 0.19 275);
-  --pc-violet: oklch(57% 0.21 300);
-  --pc-pink: oklch(63% 0.2 350);
-  --pc-red: oklch(59% 0.2 25);
-  --pc-orange: oklch(67% 0.17 50);
-  --pc-amber: oklch(74% 0.16 78);
+  --pc-forest: oklch(47% 0.058 160);
+  --pc-green: oklch(62% 0.102 150);
+  --pc-lime: oklch(66% 0.109 128);
+  --pc-teal: oklch(60% 0.070 185);
+  --pc-cyan: oklch(63% 0.077 215);
+  --pc-blue: oklch(59% 0.115 255);
+  --pc-indigo: oklch(52% 0.122 275);
+  --pc-violet: oklch(57% 0.134 300);
+  --pc-pink: oklch(63% 0.128 350);
+  --pc-red: oklch(59% 0.128 25);
+  --pc-orange: oklch(67% 0.109 50);
+  --pc-amber: oklch(74% 0.102 78);
 }
 
 /* 表面层与图标色（深色） */
@@ -716,16 +738,16 @@
   --heat-empty: color-mix(in oklab, var(--color-neutral-50) 7%, transparent);
 
   --pc-graphite: oklch(76% 0.01 260);
-  --pc-forest: oklch(68% 0.1 160);
-  --pc-green: oklch(74% 0.16 150);
-  --pc-lime: oklch(80% 0.17 128);
-  --pc-teal: oklch(75% 0.11 185);
-  --pc-cyan: oklch(76% 0.11 215);
-  --pc-blue: oklch(72% 0.15 255);
-  --pc-indigo: oklch(70% 0.15 275);
-  --pc-violet: oklch(72% 0.16 300);
-  --pc-pink: oklch(74% 0.16 350);
-  --pc-red: oklch(70% 0.17 25);
-  --pc-orange: oklch(76% 0.15 50);
-  --pc-amber: oklch(82% 0.14 78);
+  --pc-forest: oklch(68% 0.064 160);
+  --pc-green: oklch(74% 0.102 150);
+  --pc-lime: oklch(80% 0.109 128);
+  --pc-teal: oklch(75% 0.070 185);
+  --pc-cyan: oklch(76% 0.070 215);
+  --pc-blue: oklch(72% 0.096 255);
+  --pc-indigo: oklch(70% 0.096 275);
+  --pc-violet: oklch(72% 0.102 300);
+  --pc-pink: oklch(74% 0.102 350);
+  --pc-red: oklch(70% 0.109 25);
+  --pc-orange: oklch(76% 0.096 50);
+  --pc-amber: oklch(82% 0.090 78);
 }

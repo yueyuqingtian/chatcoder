@@ -29,6 +29,8 @@ import { setWindowMotion } from "./perf/bus";
 import { applyPaneUpdate } from "./perf/paneTransition";
 import { startBrowserAgentHost } from "./browserAgent/host";
 import { MiniChat } from "./components/panel/MiniChat";
+import { useBot } from "./components/collaboration/store";
+import { Collaboration, CollaborationSidebar } from "./components/collaboration/Workspace";
 
 /** 中列最小宽（px）：与 tokens.css 的 --main-min-w 同值——拖拽上限与 CSS 渲染期钳制同口径（plan-20261016-ux）。 */
 const MAIN_MIN_W = 420;
@@ -56,6 +58,8 @@ export default function App() {
     return () => { window.removeEventListener("resize", resize); window.clearTimeout(timer); };
   }, []);
   const [nav, setNav] = useState<NavKey | null>(null);
+  const collaboration = useBot(s => s.enabled);
+  const inRoom = collaboration && nav !== "settings";
   const wasSettings = useRef(false);
   useEffect(() => {
     const restored = wasSettings.current && nav !== "settings";
@@ -84,7 +88,7 @@ export default function App() {
   /** plan-20261025-shell（需求 7）：新建任务页（空态首页）同样没有右面板——面板与它的开关一并隐藏，
    *  只派生显示态、不改面板桶状态，进入会话后按原先的展开与否恢复。 */
   const homePage = !pageMode && currentSessionId == null;
-  const rightAvailable = !pageMode && !homePage;
+  const rightAvailable = !collaboration && !pageMode && !homePage;
   // plan-20261101-performance：空间不足只折叠显示态，保留用户宽度和展开偏好。
   const panelFits = viewportWidth >= MAIN_MIN_W + (sidebarCollapsed ? 0 : leftPanelWidth) + 280 + 24;
   const rightShown = rightExpanded && rightAvailable && (rightFullscreen || panelFits);
@@ -255,6 +259,10 @@ export default function App() {
   useEffect(() => {
     const onNewTask = () => {
       if (nav === "settings") leaveSettings();
+      if (useBot.getState().enabled) {
+        useBot.getState().go(null);
+        return;
+      }
       setNav("chat");
       useChatStore.getState().startNewTask();
       window.dispatchEvent(new CustomEvent("chatcoder:focus-composer"));
@@ -308,6 +316,7 @@ export default function App() {
   //  ② 面板底部齿轮：打开「设置 → 宠物」。
   useEffect(() => {
     const offFocus = window.chatcoderAPI?.onPetFocusSession?.((sessionId) => {
+      useBot.getState().toggle(false);
       void useChatStore.getState().switchSession(sessionId);
       window.dispatchEvent(new CustomEvent("chatcoder:leave-settings"));
     });
@@ -361,7 +370,7 @@ export default function App() {
         <RollbackConfirmModal />
         <ImageGallery />
         <WhatsNewModal />
-        <CommandCenter />
+        {!inRoom && <CommandCenter panelFits={panelFits || rightFullscreen} />}
         <ArchivedProjectPrompt />
         {/* plan-20261009-ui U1：新建 / 编辑项目弹窗单例（侧栏、输入框工作区选择器共用） */}
         <ProjectDialog />
@@ -372,6 +381,8 @@ export default function App() {
           {nav === "settings" ? (
             /* v19: 设置侧栏经插件 slot 渲染（与外部侧栏共用壳与宽度）。 */
             <PluginSlot slot="settings-sidebar" tab={settingsActiveTab} onTab={setSettingsActiveTab} onBack={leaveSettings} />
+          ) : inRoom ? (
+            <CollaborationSidebar onSettings={openSettings} />
           ) : (
             <PluginSlot slot="sidebar" active={nav} onChange={(k: NavKey) => { if (k === "settings") { openSettings(); return; } setNav(k); if (k === "chat") useChatStore.getState().startNewTask(); }} onSessionFocus={() => setNav(null)} collapsed={sidebarHidden} onToggleCollapse={toggleSidebar} />
           )}
@@ -387,7 +398,7 @@ export default function App() {
             {/* v19: 标题栏与右面板经插件 slot 渲染。
                 plan-41-233：页面态（拓展/定时任务/设置等 nav 页）传 page——隐藏会话标题、项目
                 与右侧图标组；左侧 logo/折叠/前进后退保留，页面态的会话聚焦由 Sidebar 抑制。 */}
-            <PluginSlot slot="titlebar" leftCollapsed={sidebarHidden} rightCollapsed={!rightShown} page={pageMode} panelAvailable={rightAvailable} onToggleRight={toggleRightPanelFromTitlebar} />
+            {!inRoom && <PluginSlot slot="titlebar" leftCollapsed={sidebarHidden} rightCollapsed={!rightShown} page={pageMode} panelAvailable={rightAvailable} onToggleRight={toggleRightPanelFromTitlebar} />}
             <main ref={mainElRef} className={`app-main${!rightShown ? " right-panel-collapsed" : ""}`}>
               {/* plan-282-1421（第3项）：设置 ↔ 工作区切换过渡（id 为页面标识）。
                   plan-353-1738 M3（S1）：id 收敛为二值语义——此前用 `ws-${nav}`，
@@ -395,9 +406,10 @@ export default function App() {
                   两层同一套位移 + 淡入同帧播放（位移视觉叠加、opacity 相乘），
                   正是「快得不自然」的来源之一。现外层只负责 settings ↔ 工作区这一次切换，
                   工作区内部导航完全交给 Workspace 内层过渡，任何时刻只播一层。 */}
-              <PageTransition id={nav === "settings" ? "settings" : "workspace"}>
+              <PageTransition id={nav === "settings" ? "settings" : inRoom ? "collaboration" : "workspace"}>
                 {nav === "settings"
                   ? <div className="settings-tex-host"><SettingsContent tab={settingsActiveTab} /></div>
+                  : inRoom ? <Collaboration onSettings={openSettings} />
                   : <Workspace nav={nav} onSessionStart={() => setNav(null)} />}
               </PageTransition>
             </main>
@@ -421,7 +433,11 @@ export default function App() {
             它们的 `-webkit-app-region: no-drag` 才会被 Electron 的拖拽区仲裁采纳（详见上方说明）。
             位置由 CSS 的 fixed 定位决定，与文档顺序无关，移到末尾不改变任何视觉位置。 */}
         {/* plan-128-518：左上角 logo / 折叠 / 前进后退——全局固定层，折叠展开都是同一个实例、同一个位置 */}
-        <WindowNavCluster collapsed={sidebarHidden} onToggle={toggleSidebar} onSessionFocus={() => setNav(null)} />
+        <WindowNavCluster collapsed={sidebarHidden} onToggle={toggleSidebar} onSessionFocus={() => setNav(null)}
+          onMode={value => {
+            if (nav === "settings") leaveSettings();
+            useBot.getState().toggle(value);
+          }} />
         {/* plan-20261025-shell：右上角 全屏 / 面板开关 / 窗口按钮——同样是全局固定层，面板展开收起时位置不变 */}
         <WindowControls panelAvailable={rightAvailable} panelShown={rightShown} fullscreen={rightFull} onTogglePanel={toggleRightPanelFromTitlebar} />
       </div>

@@ -356,7 +356,7 @@
   height: 32px;
   max-width: min(360px, 100%);
   padding: 0 8px 0 6px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   cursor: pointer;
@@ -613,6 +613,7 @@
   min-width: 0;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border-light);
+  border-radius: var(--r-md);
   transition: background var(--dur-1) var(--ease-standard);
 }
 .bp-manager-row:hover { background: var(--bg-hover); }

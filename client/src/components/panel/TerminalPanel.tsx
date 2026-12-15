@@ -77,12 +77,14 @@ export function TerminalPanel({ tab, sessionId, visible = true }: TerminalPanelP
 
   // 终端字体随「设置 → 常规 → 终端字体」即时切换：已打开的终端直接改 options，并重算行列
   const terminalFont = useUiStore((s) => s.terminalFont);
+  const fontSize = useUiStore((s) => s.globalFontSize);
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
     term.options.fontFamily = terminalFontStack(terminalFont);
+    term.options.fontSize = fontSize;
     doFitRef.current?.();
-  }, [terminalFont]);
+  }, [terminalFont, fontSize]);
 
   useEffect(() => {
     if (!api?.ptySpawn || !containerRef.current) return;
@@ -90,7 +92,7 @@ export function TerminalPanel({ tab, sessionId, visible = true }: TerminalPanelP
 
     const term = new Terminal({
       fontFamily: terminalFontStack(useUiStore.getState().terminalFont),
-      fontSize: 13,
+      fontSize: useUiStore.getState().globalFontSize,
       lineHeight: 1.2,
       cursorBlink: true,
       convertEol: true,
@@ -117,7 +119,7 @@ export function TerminalPanel({ tab, sessionId, visible = true }: TerminalPanelP
     let offData: (() => void) | undefined;
     let offExit: (() => void) | undefined;
     // 内置字体在首次使用前可能尚未加载：加载完成后重算字形度量并 fit，避免行列按回落字体算错
-    void document.fonts?.load?.(`13px "${terminalFontFamily(useUiStore.getState().terminalFont)}"`)
+    void document.fonts?.load?.(`${term.options.fontSize}px "${terminalFontFamily(useUiStore.getState().terminalFont)}"`)
       .then(() => {
         if (disposed || termRef.current !== term) return;
         term.options.fontFamily = terminalFontStack(useUiStore.getState().terminalFont);

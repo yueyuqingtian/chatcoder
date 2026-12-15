@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.core.logging import setup_logging
 from app.gateway.routers import (
     antigravity_auth,
+    collaboration,
     archive,
     approvals,
     browser_data,
@@ -112,6 +113,7 @@ async def lifespan(app: FastAPI):
         from app.persistence.seed import seed
 
         await init_db()
+        await collaboration.runtime.recover()
         # 幂等补列(与打包入口 run_server.py 保持一致)
         async with async_session_factory() as db:
             await run_migrations(db)
@@ -250,6 +252,7 @@ async def lifespan(app: FastAPI):
 
         logging.getLogger(__name__).exception("数据库初始化失败: %s", e)
     yield
+    await collaboration.runtime.shutdown()
     if "ta3_validation" in locals():
         ta3_validation.cancel()
         await asyncio.gather(ta3_validation, return_exceptions=True)
@@ -422,6 +425,7 @@ def create_app() -> FastAPI:
     app.include_router(trae_auth.router, prefix="/api", tags=["trae"])
     app.include_router(kiro_auth.router, prefix="/api", tags=["kiro"])
     app.include_router(antigravity_auth.router, prefix="/api", tags=["antigravity"])
+    app.include_router(collaboration.router, prefix="/api", tags=["collaboration"])
     app.include_router(upload.router, prefix="/api", tags=["upload"])
     app.include_router(diagnostics.router, prefix="/api", tags=["diagnostics"])
     # plan-248-1258 M3.2: 代码符号索引管理（索引库页面）

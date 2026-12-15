@@ -24,7 +24,7 @@ from app.orchestration.tools.bg_process import (
     bg_process_registry, decode_output, kill_process_tree,
 )
 from app.orchestration.tools.git_root import resolve_repo_for_cwd, list_git_repos
-from app.orchestration.tools.shell_env import resolve_shell, shell_kind
+from app.orchestration.tools.shell_env import resolve_shell, shell_child_env, shell_kind
 from app.orchestration.tools.shell_hints import failure_hint, rewrite_null_device
 
 logger = logging.getLogger(__name__)
@@ -310,16 +310,16 @@ class TerminalExecTool(Tool):
         try:
             # plan-693-2868 v3：只有宿主桥要求时才保留 stdin 管道；默认不传（键都不出现），
             # 保证 terminal_exec（AI 后台命令）的行为一个字节都没变。
-            _stdin_kwargs: dict[str, Any] = {}
+            spawn_kwargs: dict[str, Any] = {"env": shell_child_env()}
             if self.stdin_pipe:
-                _stdin_kwargs["stdin"] = asyncio.subprocess.PIPE
+                spawn_kwargs["stdin"] = asyncio.subprocess.PIPE
             if kind in ("pwsh", "powershell"):
                 proc = await asyncio.create_subprocess_exec(
                     shell, "-NoProfile", "-NonInteractive", "-Command", command,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     cwd=resolved_cwd,
-                    **_stdin_kwargs,
+                    **spawn_kwargs,
                 )
             elif kind == "git-bash":
                 proc = await asyncio.create_subprocess_exec(
@@ -327,7 +327,7 @@ class TerminalExecTool(Tool):
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     cwd=resolved_cwd,
-                    **_stdin_kwargs,
+                    **spawn_kwargs,
                 )
             else:
                 proc = await asyncio.create_subprocess_shell(
@@ -335,7 +335,7 @@ class TerminalExecTool(Tool):
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     cwd=resolved_cwd,
-                    **_stdin_kwargs,
+                    **spawn_kwargs,
                 )
         except OSError as e:
             # v36: 启动失败多因 shell 路径不存在或打包环境缺依赖，
@@ -431,6 +431,11 @@ class TerminalExecTool(Tool):
                     raise asyncio.TimeoutError
                 # 主循环只轮询，不等待输出（reader task 常驻）
                 await asyncio.sleep(0.1)
+        except asyncio.CancelledError:
+            # Tool tasks are cancelled directly by Stop; this is not a
+            # user-requested background detach. Reap only this process tree.
+            await kill_process_tree(proc)
+            raise
         except asyncio.TimeoutError:
             await kill_process_tree(proc)
             logger.error(

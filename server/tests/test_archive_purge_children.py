@@ -170,19 +170,23 @@ def test_public_tool_output_purge_entry_exists():
     assert callable(session_service.purge_session_tool_outputs)
 
 
-def test_public_tool_output_purge_removes_only_that_session(tmp_path, monkeypatch):
+@pytest.mark.asyncio
+async def test_public_tool_output_purge_removes_only_that_session(tmp_path, monkeypatch):
     """公开入口只删指定会话的目录，且对不存在的目录是幂等的。"""
     root = tmp_path / "uploads"
     monkeypatch.setattr(settings, "uploads_dir", str(root))
 
+    # 批量接口同时回收无主目录，必须让「其他会话」在测试库中真实存在。
+    project_id = await _project(tmp_path / "kept-project")
+    await _add(Session(id=12, project_id=project_id, title="保留"))
     target = root / SPILL_DIRNAME / "11"
     other = root / SPILL_DIRNAME / "12"
     for d in (target, other):
         d.mkdir(parents=True)
         (d / "a.txt").write_text("x", encoding="utf-8")
 
-    session_service.purge_session_tool_outputs(11)
+    await session_service.purge_session_tool_outputs(11)
 
     assert not target.exists()
     assert other.is_dir()
-    session_service.purge_session_tool_outputs(11)  # 再清一次不抛错
+    await session_service.purge_session_tool_outputs(11)  # 再清一次不抛错

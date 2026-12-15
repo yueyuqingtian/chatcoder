@@ -40,19 +40,39 @@ export function Segmented<T extends string>({ value, onChange, options, size = "
     const measure = () => {
       const btn = track.querySelector<HTMLButtonElement>(`button[data-value="${CSS.escape(value)}"]`);
       if (!btn) { setThumb(null); return; }
-      setThumb({ x: btn.offsetLeft, w: btn.offsetWidth });
+      const x = btn.offsetLeft, w = btn.offsetWidth;
+      setThumb((prev) => prev?.x === x && prev.w === w ? prev : { x, w });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(track);
+    // plan-20261212-1：计数或语言变化可能只影响某个选项，轨道宽度不一定变。
+    track.querySelectorAll("button").forEach((item) => ro.observe(item));
     return () => ro.disconnect();
-  }, [value, options.length]);
+  }, [value, options.map((item) => item.value).join("\0")]);
 
+  const tabStop = options.find((item) => !item.disabled && item.value === value)
+    ?? options.find((item) => !item.disabled);
   return (
     <div
       ref={trackRef}
       className={`ui-seg seg-${size}${block ? " seg-block" : ""} ${className}`.trim()}
       role="tablist"
+      onKeyDown={(event) => {
+        const { key, target, currentTarget } = event;
+        if (!["Home", "End", "ArrowLeft", "ArrowRight"].includes(key) || disabled) return;
+        const tabs = Array.from(currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:enabled'));
+        const index = tabs.findIndex((item) => item === target);
+        if (index < 0) return;
+        event.preventDefault();
+        const step = key === "ArrowRight" ? 1 : -1;
+        const next = key === "Home" ? 0 : key === "End" ? tabs.length - 1 : (index + step + tabs.length) % tabs.length;
+        tabs[next].focus({ preventScroll: true });
+        if (currentTarget.scrollWidth > currentTarget.clientWidth) {
+          tabs[next].scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+        tabs[next].click();
+      }}
       aria-label={ariaLabel}
     >
       {thumb && (
@@ -67,6 +87,7 @@ export function Segmented<T extends string>({ value, onChange, options, size = "
           key={o.value}
           type="button"
           role="tab"
+          tabIndex={o === tabStop ? 0 : -1}
           data-value={o.value}
           aria-selected={o.value === value}
           disabled={disabled || o.disabled}

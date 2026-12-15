@@ -54,6 +54,8 @@ const SCALE_MIN = 0.6;
 const SCALE_MAX = 2;
 /** 拖拽/缩放自循环帧间隔（约 60fps；只做一次 setBounds 或一次偏好写入） */
 const DRAG_TICK_MS = 16;
+/** plan-20261125-01：前台应用可能截断移动事件，拖拽阈值须与后续移动使用同一份系统坐标。 */
+const DRAG_THRESHOLD = 6;
 /** 拖拽方向判定死区（px）：自上次切换以来光标水平累计位移超过它才认定换向。
  *
  * 为什么方向必须由**主进程**判定：拖拽期间窗口跟随光标移动，鼠标相对窗口的位置恒定，
@@ -589,7 +591,8 @@ function setInteractive(on) {
   if (!petWindow || petWindow.isDestroyed()) return;
   try {
     // clickThrough 关闭时始终可交互（用户显式禁用了穿透）
-    const ignore = pref.clickThrough && !interactive;
+    // plan-20261125-01：按住后光标可能先离开命中矩形，松手仍需要投递到宠物窗口。
+    const ignore = pref.clickThrough && !interactive && interaction?.kind !== "drag";
     petWindow.setIgnoreMouseEvents(ignore, { forward: true });
   } catch (e) {
     logErr("穿透切换失败:", e && e.message);
@@ -780,8 +783,9 @@ function endInteraction(commit) {
   interaction = null;
   if (!it) return;
   if (!petWindow || petWindow.isDestroyed()) return;
+  if (it.kind === "drag") setInteractive(interactive);
 
-  if (it.kind === "drag" && commit) {
+  if (it.kind === "drag" && it.started && commit) {
     const b = petWindow.getBounds();
     const disp = screen.getDisplayMatching(b);
     const wa = disp.workArea;
@@ -804,37 +808,68 @@ function endInteraction(commit) {
     writePref({}); // 补一次落盘（缩放期间为省 IO 只改内存）
   }
 
-  try { petWindow.webContents.send("pet:interactionEnded", { kind: it.kind }); } catch { /* ignore */ }
+  try {
+    petWindow.webContents.send("pet:interactionEnded", {
+      kind: it.kind,
+      clicked: it.kind === "drag" && !it.started && commit,
+    });
+  } catch { /* 窗口销毁竞态，忽略 */ }
 }
 
-/** 开始拖拽：offset 为「鼠标在窗口客户区内的偏移」，拖动时保持不变即"抓取点跟手"。
- *  initialDir 为渲染层在**启动帧**给出的初判方向（那一刻窗口尚未移动、坐标可信）；
- *  传入后立即生效，避免等主进程首帧判定造成方向短暂缺失。 */
-function beginDrag(offsetX, offsetY, initialDir) {
-  if (!petWindow || petWindow.isDestroyed()) return { ok: false };
+function dragDisplacement(it, point) {
+  return Math.abs(point.x - it.startX) + Math.abs(point.y - it.startY);
+}
+
+/** plan-20261125-01：从按下开始轮询。宠物窗保持不可激活，浏览器在前台时即使
+ *  Chromium 丢失捕获或收不到移动事件，仍能用系统光标坐标区分轻点与拖动。 */
+function beginDrag(offsetX, offsetY, useSystemButton) {
+  if (!petWindow || petWindow.isDestroyed() || !petWindow.isVisible()) return { ok: false };
+  if (!Number.isFinite(offsetX) || !Number.isFinite(offsetY)) return { ok: false };
   endInteraction(false);
+  const bounds = petWindow.getBounds();
+  const startX = bounds.x + offsetX;
+  // plan-20261125-01：前台程序的权限可能让 Windows 查询返回 0。
+  // 只有在真实按下时确认读到了按键，后续的 0 才能作为松手信号。
+  const tracksSystemButton = useSystemButton && glassDiag.isLeftButtonDown() === true;
+  if (debugOn) log("[debug] 宠物按下", { tracksSystemButton });
   interaction = {
     kind: "drag",
-    offsetX: Number(offsetX) || 0,
-    offsetY: Number(offsetY) || 0,
+    started: false,
+    tracksSystemButton,
+    offsetX,
+    offsetY,
+    startX,
+    startY: bounds.y + offsetY,
     /** 缓存的工作区：跨越显示器时才重算（`getDisplayMatching` 每帧调用是拖拽掉帧的主因之一） */
     wa: pickDisplay().workArea,
     /** 上一帧实际落位，用于跳过"位置未变"的冗余 setBounds（透明大窗口每次重合成都不便宜） */
-    last: { x: NaN, y: NaN },
+    last: { x: bounds.x, y: bounds.y },
     /** 方向判定状态：上一帧光标 x，以及自上次换向以来的水平累计位移 */
-    lastX: screen.getCursorScreenPoint().x,
+    lastX: startX,
     dirAcc: 0,
-    dir: initialDir === "left" || initialDir === "right" ? initialDir : null,
+    dir: null,
   };
-  if (interaction.dir) sendDragDir(interaction.dir);
-  // 用户主动移动后不再维持贴边（松手时按位置重新判定）
-  if (pref.edge) writePref({ edge: null });
+  setInteractive(interactive);
 
   const tick = () => {
     if (!petWindow || petWindow.isDestroyed()) { endInteraction(false); return; }
     const it = interaction;
     if (!it || it.kind !== "drag") return;
     const p = screen.getCursorScreenPoint();
+    const distance = dragDisplacement(it, p);
+    if (it.tracksSystemButton && glassDiag.isLeftButtonDown() === false) {
+      endInteraction(it.started || distance < DRAG_THRESHOLD);
+      return;
+    }
+    if (!it.started) {
+      if (distance < DRAG_THRESHOLD) return;
+      it.started = true;
+      const dx = p.x - it.startX;
+      it.dir = Math.abs(dx) >= 2 ? (dx > 0 ? "right" : "left") : null;
+      petWindow.webContents.send("pet:dragStarted", it.dir);
+      // 越过阈值后才解除贴边，轻点面板时保留原位置。
+      if (pref.edge) writePref({ edge: null });
+    }
 
     // ── 方向判定：按光标**水平累计位移**换向 ──
     // 用增量而非"相对起点的位移"，语义是「跟随当前移动方向」：向右拖即向右走、
@@ -864,10 +899,9 @@ function beginDrag(offsetX, offsetY, initialDir) {
       petWindow.setBounds({ x: pos.x, y: pos.y, width: WIN_W, height: WIN_H });
     }
     if (debugOn) log("[debug] drag", { cursor: p, pos, dir: it.dir });
-    if (glassDiag.isLeftButtonDown() === false) endInteraction(true);
   };
-  tick();
   interactionTimer = setInterval(tick, DRAG_TICK_MS);
+  tick();
   return { ok: true };
 }
 
@@ -1048,6 +1082,7 @@ function createPetWindow() {
     endInteraction(false);
     petWindow = null;
   });
+  petWindow.on("hide", () => endInteraction(false));
   log("宠物窗口已创建", pos, `${WIN_W}x${WIN_H}`);
   return petWindow;
 }
@@ -1281,12 +1316,11 @@ function registerPetIpc(options) {
     return lastHeartbeatAt;
   });
 
-  /** 拖拽开始：传入「鼠标在窗口客户区内的偏移」（抓取点语义）与启动帧的初判方向。
-   *  之后主进程自己轮询光标定位窗口并持续判定行走方向，渲染层不再上报任何坐标 ——
-   *  从根上避免"跨进程坐标换算误差"、"合成事件反馈环"与"拖拽期间事件停发导致方向冻结"。 */
-  ipcMain.handle("pet:dragBegin", (_e, payload) => {
+  /** 宠物按下后，主进程从抓取点开始跟踪，后续移动使用系统坐标（plan-20261125-01）。 */
+  ipcMain.handle("pet:dragBegin", (event, payload) => {
+    if (!petWindow || petWindow.isDestroyed() || event.sender !== petWindow.webContents) return { ok: false };
     const p = payload || {};
-    return beginDrag(p.offsetX, p.offsetY, p.initialDir);
+    return beginDrag(p.offsetX, p.offsetY, p.useSystemButton !== false);
   });
 
   /** 拖拽提前收尾（渲染层监听到 pointerup 时调用；主进程也会自行判定按键松开收尾）
@@ -1295,14 +1329,18 @@ function registerPetIpc(options) {
    * 宠物窗口（不可激活）调用 SetCapture 只能拿到「光标在窗口内」的鼠标消息 —— 拖拽中窗口
    * 每 16ms 才追一次光标，光标稍快就越出窗口，Chromium 随即丢失捕获并派发 pointercancel，
    * 渲染层据此请求收尾，拖拽被提前掐断。主窗在前台时同一 UI 线程即前台线程，捕获正常，故只在最小化后复现。
-   * 渲染层事件不可信，按键真实状态才是唯一依据：左键仍按着就忽略这次收尾请求，
-   * 交给自循环在松手时收尾（查询不可用时返回 null，退回按请求收尾）。 */
-  ipcMain.handle("pet:interactionEnd", () => {
-    if (interaction && glassDiag.isLeftButtonDown() === true) {
+   * 按下时已确认能读到系统状态的手势，左键仍按着就忽略这次收尾请求。
+   * plan-20261125-01：系统查询受限时，依靠窗口收到的松手或取消通知，避免把 0 误判为松手。 */
+  ipcMain.handle("pet:interactionEnd", (_e, cancelled) => {
+    const it = interaction;
+    if (!it) return true;
+    if ((it.kind === "scale" || it.tracksSystemButton) && glassDiag.isLeftButtonDown() === true) {
       if (debugOn) log("[debug] 忽略收尾请求：左键仍按下");
       return false;
     }
-    endInteraction(true);
+    const commit = it.kind !== "drag" || it.started
+      || (!cancelled && dragDisplacement(it, screen.getCursorScreenPoint()) < DRAG_THRESHOLD);
+    endInteraction(commit);
     return true;
   });
 

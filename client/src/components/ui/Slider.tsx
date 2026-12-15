@@ -1,17 +1,23 @@
-/** Slider —— 统一滑块（Radix Slider，键盘可达）
- *
- * 替换原先散落在 AppearancePanel(7 处) / GeneralPanel(1 处) 的原生 range：
- *  - 轨道 4px、thumb 14px，与 Checkbox/Switch 同一视觉密度；
- *  - 支持 ←→ / Home / End 键盘操作（Radix 原生）；
- *  - showValue 时右侧常显数值（min-width 40px、tabular-nums），避免拖动时宽度抖动。
- *
- * plan-282-1421（图1 修复）：`.ui-slider-row` 必须有**确定宽度**。
- * Radix 的 Root 是 `flex:1`，若行容器宽度由 flex 上下文决定、而外层控件槽又是
- * `flex-shrink:0` 且不含宽度声明，轨道会塌陷到最小尺寸（此前只剩一个圆点）。
- * 现由 `--slider-track-w` 给出确定宽度；需要占满父级时传 `fluid`。
- */
-import * as RadixSlider from "@radix-ui/react-slider";
 import type { ReactNode } from "react";
+import { h, type VNode } from "vue";
+import { NSlider, type SliderProps as NSliderProps } from "naive-ui/es/slider";
+import { NaiveHost } from "./NaiveHost";
+import { useControlLabel } from "./ControlLabel";
+
+const shadow = "0 0 0 1px var(--border), 0 1px 3px rgb(0 0 0 / 16%)";
+const halo = `${shadow}, 0 0 0 4px var(--accent-soft)`;
+const theme = {
+  railColor: "var(--control-rail)",
+  railColorHover: "var(--control-rail)",
+  fillColor: "var(--accent)",
+  fillColorHover: "var(--accent-hover)",
+  handleSize: "14px",
+  handleColor: "var(--control-thumb)",
+  handleBoxShadow: shadow,
+  handleBoxShadowHover: halo,
+  handleBoxShadowActive: halo,
+  handleBoxShadowFocus: halo,
+} satisfies NSliderProps["themeOverrides"];
 
 interface SliderProps {
   value: number;
@@ -44,23 +50,35 @@ export function Slider({
   className = "",
   ...rest
 }: SliderProps) {
+  const label = useControlLabel(rest["aria-label"]);
+  function syncLabel({ el }: VNode) {
+    const handle = el instanceof HTMLElement && el.querySelector('[role="slider"]');
+    if (!handle) return;
+    for (const [attr, text] of Object.entries(label)) {
+      if (text) handle.setAttribute(attr, text);
+      else handle.removeAttribute(attr);
+    }
+  }
   return (
     <div className={`ui-slider-row${fluid ? " is-fluid" : ""} ${className}`.trim()}>
-      <RadixSlider.Root
+      <NaiveHost
         className="ui-slider-root"
-        value={[value]}
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        onValueChange={(v) => onChange(v[0])}
-        aria-label={rest["aria-label"]}
-      >
-        <RadixSlider.Track className="ui-slider-track">
-          <RadixSlider.Range className="ui-slider-range" />
-        </RadixSlider.Track>
-        <RadixSlider.Thumb className="ui-slider-thumb" />
-      </RadixSlider.Root>
+        onKeyDown={(event) => {
+          // plan-20261212-1：Naive UI 原生处理方向键，保留工作台的首尾快捷键。
+          if (disabled || (event.key !== "Home" && event.key !== "End")) return;
+          event.preventDefault();
+          const next = event.key === "Home" ? min : max;
+          if (next !== value) onChange(next);
+        }}
+        node={h(NSlider, {
+          value, min, max, step, disabled, tooltip: false,
+          themeOverrides: theme,
+          onUpdateValue: (next: number | number[]) => { if (typeof next === "number") onChange(next); },
+          // 交互焦点在内部手柄上，外层的 aria-label 不会自动传下去。
+          onVnodeMounted: syncLabel,
+          onVnodeUpdated: syncLabel,
+        })}
+      />
       {showValue && (
         <span className="ui-slider-value">{format ? format(value) : value}</span>
       )}

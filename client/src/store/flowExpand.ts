@@ -123,9 +123,9 @@ export function useTurnCollapse(key: string, fallbackCollapsed: boolean): [boole
 
 /** 聚合行（工具簇 / 同文件连写）的展开状态：内含已展开的单行时默认展开。
  *  这一默认会被记下，之后收起其中某一行不会连带把聚合行收起。 */
-export function useFlowGroupExpand(key: string, memberKeys: string[]): [boolean, (open: boolean) => void] {
+export function useFlowGroupExpand(key: string, memberKeys: string[], autoOpen = false): [boolean, (open: boolean) => void] {
   const memberOpen = useFlowExpandStore((s) => memberKeys.some((k) => s.open[k] === true));
-  const [open, setOpen] = useFlowExpand(key, memberOpen);
+  const [open, setOpen] = useFlowExpand(key, memberOpen || autoOpen);
   useEffect(() => {
     if (memberOpen && readFlowExpand(key) === undefined) writeFlowExpand(key, true);
   }, [key, memberOpen]);

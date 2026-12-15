@@ -19,21 +19,16 @@
  *
  * 所有过渡只动 transform / opacity，时长走令牌（含 --motion-scale）。
  *
- * ── plan-630-2590：本文件中「依赖内部部件」的规则对 antd 图标不生效 ──
- * 图标图形已统一为 Ant Design（1024 网格实心路径），svg 内部只有 path/rect/circle，
- * 没有 .ic-fill / .ic-ac / .ic-hand 这些手绘节点。因此下列规则当前匹配不到元素、
- * 处于空转状态，按用户决策接受降级后**刻意保留**：
- *   · .ic-fill 悬停双色填充淡入、.ic-ac / .ic-ac-fill 强调色点亮；
- *   · .ic-spin / .ic-up / .ic-down / .ic-left / .ic-right / .ic-lid / .ic-swing /
- *     .ic-pop / .ic-tilt / .ic-dot / .ic-hand / .ic-ne / .ic-needle 部件微动；
- *   · svg.ic[data-open="true"] .ic-pane 面板开合底色。
- * 保留而不删除的原因：同一文件里还住着 iconkit 的 .lx-* / .st-* / .tg-* 规则，
- * 且保留等于给「将来想恢复某处动效」留了接口；无匹配元素时是零成本空转。
- * 仍生效的是挂在**外层 svg 类名**上的整枚旋转（.ic-settings / .ic-refresh /
- * .ic-rotate-ccw / .ic-globe / .ic-sun）与 svg.ic 自身的布局约束（overflow/flex-shrink）。
- * ═══════════════════════════════════════════════════════════ */
+ * plan-20261213-1：公共线稿直接继承宿主颜色。专用图标可单独标记部件以响应交互。
+ */
 
-svg.ic { overflow: visible; flex-shrink: 0; }
+svg.ic { overflow: visible; flex-shrink: 0; vertical-align: middle; }
+:where(.btn, .ui-icon-btn, .pop-item) > svg.ic { pointer-events: none; }
+.ui-icon-btn.is-active:not(.tone-danger),
+.btn.btn-icon-only[aria-expanded="true"]:not(.btn-primary, .btn-danger) {
+  color: var(--action-ink);
+  background-color: var(--action-tint);
+}
 svg.ic .ic-fill {
   fill: currentColor;
   stroke: none;
@@ -113,7 +108,11 @@ svg.ic .ic-fill { transition: opacity var(--dur-3) var(--ease-standard), fill va
 :where(.active, .is-active, .is-open, [aria-expanded="true"], [aria-selected="true"], [aria-current="page"], [aria-pressed="true"], [data-state="open"], [data-state="on"], [data-state="checked"]) svg.ic,
 svg.ic[data-open="true"] { --ic-fill-floor: var(--ic-fill-active); }
 /* 面板开关：对应面板打开时，该侧窗格铺一层淡底（状态提示） */
-svg.ic[data-open="true"] .ic-pane { opacity: var(--ic-fill-active); }
+svg.ic .ic-pane {
+  fill: currentColor; stroke: none; opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-standard);
+}
+svg.ic[data-open="true"] .ic-pane { opacity: .24; }
 
 /* 尊重「动画效果：关闭/减弱」：关闭档由 motion.css 全局归零时长；减弱档去掉趣味摆动 */
 :root[data-motion="reduced"] svg.ic .ic-swing { animation: none !important; }
@@ -199,7 +198,7 @@ svg.ic[data-open="true"] .ic-pane { opacity: var(--ic-fill-active); }
 .file-ic { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .file-ic > svg { display: block; }
 
-/* ── 项目图标（components/project/ProjectIcon.tsx）：项目色线条 + 双色调底层 ── */
+/* ── 项目图标（components/project/ProjectIcon.tsx）：图形跟随用户选择的项目色 ── */
 .proj-ic {
   --proj-c: var(--pc-graphite);
   display: inline-flex;
@@ -209,9 +208,6 @@ svg.ic[data-open="true"] .ic-pane { opacity: var(--ic-fill-active); }
   color: var(--proj-c);
 }
 .proj-ic svg { display: block; }
-.proj-ic .ph-duo { opacity: 0.16; transition: opacity var(--dur-3) var(--ease-standard); }
-:where(button, [role="button"], [role="option"], .ic-host, .sb-nav-item):is(:hover, :focus-visible) .proj-ic .ph-duo,
-:where(.active, .is-active, .current, [aria-selected="true"]) .proj-ic .ph-duo { opacity: 0.3; }
 /* 块状（名称输入框左侧 / 选择器预览）：项目色淡底 + 图标 */
 .proj-ic.is-tile {
   border-radius: var(--r-ctl);
@@ -232,59 +228,17 @@ svg.ic[data-open="true"] .ic-pane { opacity: var(--ic-fill-active); }
 .sticker:hover .stk-eye { animation: stk-eye 2.4s var(--ease-in-out) infinite; }
 :root[data-motion="reduced"] .sticker * { animation: none !important; }
 
-/* ── 线性交互图标（plan-91-393）：已随 plan-630-2590 删除 ──
- *
- * 这一组 `svg.lx` / `.lx-*` 规则原服务于手绘线条图标（图标内部路径挂 `lx-scan`、`lx-hop` 等
- * 类名做悬停微动）。这些图标现已全部改为 Ant Design 图形，内部只有 path/rect/circle、
- * 不再有任何 `lx-*` 节点，规则 100% 空转。
- *
- * 之所以直接删而不是保留：其中一条
- *   `:is(.active, .is-active, [aria-selected="true"], [aria-current="page"], [data-state="open"]) svg.lx:not(.ic-duo)`
- * 会把「浮层打开」当成祖先态，把浮层内**所有** `svg.lx` 强行染成 `--ic-accent`。
- * 模式浮层根节点带 `data-state="open"`，于是执行模式/权限模式的图标一打开菜单就整体偏红偏橙，
- * 与同一菜单里继承 `--text-2` 灰的 antd 图标形成「一半彩一半黑」（用户反馈的颜色割裂）。
- * 这批图标改用 antd 后不再带 `lx` 类，规则失效，留着只会让下一个人误以为还有用的地方。
- */
-
-/* plan-630-2590：`lx-blink` 的关键帧必须保留——flow.css 里工具运行态
- * （`[data-tool-state="running"] svg.tg .tg-blink`）仍在复用它做光标闪烁。
- * 上面删掉的是 lx 的**选择器**规则，关键帧是共享资源，不能一起删。 */
+/* plan-20261213-1：终端工具运行态和设置导航分别共享光标闪烁与工作区的图标尺寸。 */
 @keyframes lx-blink { 50% { opacity: 0; } }
-
-/* ── 设置导航彩色方块图标（plan-91-393，参考图4） ── */
-.sg-tile {
-  display: inline-grid; place-items: center; flex-shrink: 0; border-radius: var(--r-md);
-  background: var(--sg-c, var(--pc-graphite));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.12);
-  transition: transform var(--dur-spring) var(--spring-bouncy);
+.sidebar.settings-sidebar .sb-nav-icon {
+  width: 22px;
+  justify-content: center;
+  transition: color var(--dur-2);
 }
-.sg-tile[data-tone="graphite"] { --sg-c: oklch(56% 0.012 260); }
-.sg-tile[data-tone="violet"] { --sg-c: oklch(58% 0.2 295); }
-.sg-tile[data-tone="pink"] { --sg-c: oklch(64% 0.2 355); }
-.sg-tile[data-tone="blue"] { --sg-c: oklch(60% 0.18 250); }
-.sg-tile[data-tone="indigo"] { --sg-c: oklch(54% 0.19 275); }
-.sg-tile[data-tone="teal"] { --sg-c: oklch(62% 0.12 185); }
-.sg-tile[data-tone="orange"] { --sg-c: oklch(68% 0.17 50); }
-.sg-tile[data-tone="cyan"] { --sg-c: oklch(66% 0.13 220); }
-.sg-tile[data-tone="forest"] { --sg-c: oklch(55% 0.11 160); }
-.sg-tile[data-tone="amber"] { --sg-c: oklch(74% 0.15 75); }
-.sg-tile[data-tone="red"] { --sg-c: oklch(60% 0.2 25); }
-.sg-tile[data-tone="green"] { --sg-c: oklch(64% 0.17 150); }
-.sg-tile[data-tone="lime"] { --sg-c: oklch(66% 0.16 130); }
-.sg-tile svg { overflow: visible; }
-.sg-tile .sg-move { transform-box: fill-box; transform-origin: center; transition: transform var(--dur-spring) var(--spring-bouncy); }
-.sb-nav-item:hover .sg-tile { transform: scale(1.06); }
-.sb-nav-item.active .sg-tile { transform: scale(1.08); }
-.sb-nav-item:hover .sg-spin { transform: rotate(60deg); }
-.sb-nav-item:hover .sg-pop { transform: scale(1.25); }
-.sb-nav-item:hover .sg-hop { transform: translateY(-1.5px); }
-.sb-nav-item:hover .sg-nudge { transform: translateX(1.2px); }
-.sb-nav-item:hover .sg-slide { transform: translateX(1.5px); }
-.sb-nav-item:hover .sg-swing { transform: rotate(-12deg); transform-origin: 50% 0; }
-.sb-nav-item:hover .sg-grow { transform: scaleY(1.15); transform-origin: 50% 100%; }
-.sg-draw { stroke-dasharray: 40; stroke-dashoffset: 0; }
-.sb-nav-item:hover .sg-draw { animation: sg-draw var(--dur-5) var(--ease-emphasized-decel); }
-@keyframes sg-draw { from { stroke-dashoffset: 40; } }
+.sidebar.settings-sidebar .sb-nav-icon svg {
+  transform: none;
+  width: calc(var(--sidebar-icon, 16px) + 2px);
+  height: calc(var(--sidebar-icon, 16px) + 2px);
+}
+.settings-sidebar .sb-nav-item.active .sb-nav-icon { color: var(--action-ink); }
 .settings-sidebar .sb-nav-item { height: 34px; gap: 10px; }
-.settings-sidebar .sb-nav-item.active { background: var(--sidebar-selected); }
-@media (prefers-reduced-motion: reduce) { .sg-tile, .sg-tile .sg-move { transition: none; animation: none; } }

@@ -188,7 +188,7 @@ export function SkillsPanel() {
 
       {repoSkills && (
         <div style={{ marginBottom: 16, padding: 10, border: "1px solid var(--border)", borderRadius: "var(--r-sm)" }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)", marginBottom: 8 }}>仓库技能：{repoSkills.name}</div>
+          <div style={{ fontSize: "var(--fs-sm)", fontWeight: 600, color: "var(--text-2)", marginBottom: 8 }}>仓库技能：{repoSkills.name}</div>
           {repoSkills.skills.length === 0 && <div className="navpage-empty">仓库中未发现技能（请确保仓库含 skills/*.md）</div>}
           {repoSkills.skills.map((sk) => (
             <div key={sk.name} className="settings-resource-item sb-item" style={{ marginBottom: 4 }}>

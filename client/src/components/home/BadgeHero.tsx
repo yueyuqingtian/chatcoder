@@ -122,7 +122,7 @@ export function BadgeHero() {
   useEffect(() => () => { timers.current.forEach((t) => window.clearTimeout(t)); }, []);
 
   /** 浮签定位：恒在徽章上方（不翻到下方），水平钳制在首页可视区内。
-   *  上方的空间由 measureRoom 预留；预留不下时浮签根本不打开（见 open），这里的钳制只作兜底。
+   *  上方的空间由 measureRoom 检查；放不下时浮签根本不打开（见 open），这里的钳制只作兜底。
    *  可视区 = 首页滚动容器 .es-hero（它的边缘就是裁切线）；拿不到时退回视口。
    *  浮签 fixed 定位在 body 下，位置在打开、换枚、滚动、缩放时重算。 */
   const placeNote = () => {
@@ -142,39 +142,16 @@ export function BadgeHero() {
     note.style.top = `${top}px`;
   };
 
-  /** 首页留白：徽章上方放得下浮签时，预留「浮签高度 + 间距」，卡片、标语、热力图随之整体下移。
-   *  判据：不含预留的内容高度 + 预留 ≤ 首页可用高度。放不下则不预留，同时 room 置假，浮签整张隐藏（见 open）。
-   *  判据刻意不读取预留本身：徽章包裹层带 transition，写入 margin 后立即读取会拿到过渡起点的值，
-   *  决定会随读取时机摇摆；这里只累加其余内容的高度与间距，结果与当前是否预留无关。
-   *  预留量写在徽章包裹层的 --note-slot 上（margin-top），不改变悬停区域。
-   *
-   *  plan-20261014-home-stable：浮签高度取容器高度——8 枚浮签叠在同一格（见 note），容器恒为最高的那一枚，
-   *  所以预留量只随窗口尺寸变化，与当前是哪一枚无关；此前按「当前这枚」的高度预留，
-   *  各枚正文行数不同，换枚时预留差几十像素，下方内容跟着整体上下跳。 */
+  // plan-20261212-1：徽章与标题共享一行，按实际可见留白判断浮签能否放下，不再挤压正文。
   const measureRoom = useCallback(() => {
     const wrap = wrapRef.current;
     const note = noteRef.current;
-    const inner = wrap?.closest(".es-hero-inner") as HTMLElement | null;
-    const hero = wrap?.closest(".es-hero") as HTMLElement | null;
-    if (!wrap || !note || !inner || !hero) return;
-    let content = 0;
-    for (const child of Array.from(inner.children) as HTMLElement[]) {
-      const cs = getComputedStyle(child);
-      const margin = (child === wrap ? 0 : parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
-      content += child.offsetHeight + margin;
-    }
-    const ics = getComputedStyle(inner);
-    content += (parseFloat(ics.paddingTop) || 0) + (parseFloat(ics.paddingBottom) || 0);
-    content += (parseFloat(ics.rowGap) || 0) * Math.max(0, inner.children.length - 1);
-    const hcs = getComputedStyle(hero);
-    const avail = hero.clientHeight - (parseFloat(hcs.paddingTop) || 0) - (parseFloat(hcs.paddingBottom) || 0);
-    const need = note.offsetHeight + NOTE_GAP;
-    const fits = content + need <= avail + 1;
-    wrap.style.setProperty("--note-slot", fits ? `${need}px` : "0px");
-    setRoom(fits);
+    const hero = wrap?.closest(".es-hero");
+    if (!wrap || !note || !hero) return;
+    setRoom(wrap.getBoundingClientRect().top - hero.getBoundingClientRect().top >= note.offsetHeight + NOTE_GAP + NOTE_MARGIN);
   }, []);
 
-  // 挂载后量一次预留；须先于定位执行，定位才基于新的徽章位置。
+  // 挂载后先确认浮签不会覆盖徽章。
   // 换枚不再重算（plan-20261014-home-stable）：浮签容器高度与当前是哪一枚无关，换枚时版面零位移。
   useLayoutEffect(() => {
     measureRoom();
@@ -190,8 +167,9 @@ export function BadgeHero() {
     const ro = new ResizeObserver(() => measureRoom());
     ro.observe(hero);
     if (inner) ro.observe(inner);
+    hero.addEventListener("scroll", measureRoom, { passive: true });
     if (note) ro.observe(note);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); hero.removeEventListener("scroll", measureRoom); };
   }, [measureRoom]);
 
   // 打开后定位（布局阶段执行，首帧就在正确位置）；换枚不改变浮签容器与徽章的位置，无需重算

@@ -1,7 +1,7 @@
 """plan-20261112-retry-policy-1：从调用边界验证次数、等待、凭据切换与 SDK。"""
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.models.registry import _build_provider
 from app.models.schemas import ChatMessage, ChatRequest, ChatResponse
 from app.orchestration import agent_loop as loop
+from app.services import credential_service
 from tests import test_compact_target as fixtures
 
 
@@ -89,6 +90,8 @@ def test_registry_forwards_explicit_sdk_retry_override():
     ([RuntimeError("503 unavailable"), RuntimeError("invalid_request_error: unknown field")],
      "10,20,30", 2, [10]),
     ([RuntimeError("503 unavailable"), ChatResponse(content="恢复完成")], "0,20,30", 2, [0]),
+    ([RuntimeError("503 unavailable")] * 3 + [ChatResponse(content="恢复完成")],
+     "0,20,30", 4, [0, 20, 30]),
 ])
 async def test_agent_paths_share_one_budget(db, tmp_path, monkeypatch, failures, intervals,
                                           expected_calls, expected_waits):
@@ -98,9 +101,11 @@ async def test_agent_paths_share_one_budget(db, tmp_path, monkeypatch, failures,
     registry = SimpleNamespace(get_provider_for_agent=AsyncMock(return_value=(provider, None)))
     monkeypatch.setattr(loop, "get_model_registry", lambda: registry)
     monkeypatch.setattr(settings, "agent_retry_intervals", intervals)
+    monkeypatch.setattr(settings, "provider_credential_fail_threshold", 3)
+    monkeypatch.setattr(credential_service, "_state", {})
+    monkeypatch.setattr(credential_service, "_schedule_persist", Mock())
     monkeypatch.setattr(loop, "broadcast", AsyncMock())
     monkeypatch.setattr(loop, "_emit_agent_msg", AsyncMock())
-    monkeypatch.setattr(loop, "_report_credential", AsyncMock())
     buffer = SimpleNamespace(enqueue=lambda item: None, flush=AsyncMock())
     monkeypatch.setattr("app.persistence.write_behind.write_behind",
                         SimpleNamespace(get=lambda *args: buffer))
@@ -108,8 +113,10 @@ async def test_agent_paths_share_one_budget(db, tmp_path, monkeypatch, failures,
     monkeypatch.setattr(loop, "_compact_persistent_or_fallback",
                         AsyncMock(side_effect=lambda *a, **kw: (None, kw["messages"])))
     calls, waits = [], []
+    credential = SimpleNamespace(id=provider.credential_row_id, status="ok")
 
     async def stream(*args, **kwargs):
+        assert not credential_service.is_demoted(credential), "发起重试前凭据仍应可用"
         calls.append(args[1])
         assert len(calls) <= len(failures), "出现未授权的额外模型调用"
         item = failures[len(calls) - 1]
@@ -118,6 +125,7 @@ async def test_agent_paths_share_one_budget(db, tmp_path, monkeypatch, failures,
         return item.model_copy(deep=True)
 
     async def wait(event, seconds):
+        assert not credential_service.is_demoted(credential), "重试等待期间凭据仍应可用"
         waits.append(seconds)
         return True
 
@@ -133,8 +141,11 @@ async def test_agent_paths_share_one_budget(db, tmp_path, monkeypatch, failures,
     assert waits == expected_waits
     if failures[-1].__class__ is ChatResponse and failures[-1].content:
         assert out.kind == "message" and out.text == "恢复完成"
+        assert credential_service._state[credential.id].fail_count == 0
+        assert not credential_service.is_demoted(credential)
     else:
         assert out.kind == "error" and out.retry_handled
+        assert credential_service.is_demoted(credential) is (expected_calls == 4)
         if expected_calls > 1:
             assert f"已自动重试 {expected_calls - 1} 次" in out.error
         else:

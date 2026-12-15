@@ -745,6 +745,16 @@ def _attachment_ids(content: Any) -> set[str]:
     return out
 
 
+def collect_room_attachments(db, room_ids) -> set[str]:
+    """在删除房间的同一事务内只取附件编号，成功提交后再清理无主文件。"""
+    from app.persistence.models.collaboration import Round
+
+    found: set[str] = set()
+    for resources in db.scalars(select(Round.resources).where(Round.room_id.in_(room_ids))):
+        found |= _attachment_ids(resources)
+    return found
+
+
 async def collect_session_attachments(session_ids: list[int]) -> set[str]:
     """这些会话的用户消息和提问回答引用的附件 file_id。
 
@@ -986,10 +996,20 @@ async def remove_orphan_uploads(file_ids: set[str]) -> int:
 
     root = Path(settings.uploads_dir).resolve()
     keep: set[str] = set()
+    # plan-20261213-collab-queue-attachments：保留协作待发队列引用的上传文件，避免被误删。
+    from app.services.collaboration import runtime as collab_runtime
+
+    keep |= collab_runtime.queued_attachment_ids()
     fids = sorted(file_ids)
     async with async_session_factory() as db:
+        # plan-20261213-composer-resources：本地普通消息与协作历史可能复用同一上传记录。
+        from app.persistence.models.collaboration import Round
+
         for start in range(0, len(fids), _UPLOAD_REF_CHUNK):
             chunk = fids[start:start + _UPLOAD_REF_CHUNK]
+            used = _or(*[cast(Round.resources, String).like(f"%{fid}%") for fid in chunk])
+            for resources in await db.scalars(select(Round.resources).where(used)):
+                keep |= _attachment_ids(resources)
             probe = _or(*[cast(Message.content, String).like(f"%{fid}%") for fid in chunk])
             if (await db.execute(select(Message.id).where(probe).limit(1))).first() is None:
                 continue  # 整批都无引用：省掉逐条查询

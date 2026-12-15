@@ -17,6 +17,19 @@
  * 并在提交前全仓 grep 类名（含未定义的标记类，它们同样是"已占用"的）。
  * ═══════════════════════════════════════════════════════════ */
 
+/* plan-20261213-2：导航、菜单、工具列表只过渡颜色，长行按下时保持两端位置。 */
+:root {
+  --transition-feedback: background-color var(--dur-2) var(--ease-standard), color var(--dur-2) var(--ease-standard);
+}
+.sidebar .sb-nav-item.btn, .sidebar .sb-back-item.btn, .sidebar .sb-user-settings.btn,
+.rp-launch-list .btn, .ft-row, .context-menu-item {
+  transition: var(--transition-feedback);
+}
+:is(.sidebar .sb-nav-item, .sidebar .sb-back-item, .sidebar .sb-user-settings, .rp-launch-list .btn).btn:not(:disabled):active {
+  scale: none;
+  background-color: var(--bg-active);
+}
+
 /* ── 通用动效入口类（.anim-*）已在 global.css 就地定义（2731-2734 行），
  * 本文件不重复声明，只补充其缺失的关键帧与全局策略。── */
 
@@ -88,6 +101,13 @@
 .tc-collapse[data-open="true"] > .tc-collapse-inner {
   transform: none;
 }
+/* 承接 plan-20261213-shared-flow：展开态放宽裁切边，否则行块用负外边距外扩的悬停底色与圆角会被裁成贴边直角；
+   收起态仍走上面的 overflow:hidden，0 高度裁切与收起动画不受影响。 */
+.tc-collapse[data-open="true"],
+.tc-collapse[data-open="true"] > .tc-collapse-inner {
+  overflow: clip;
+  overflow-clip-margin: var(--action-inset-x);
+}
 /* 折叠态停止一切内部动画播放（内容不可见时不做无用功） */
 .tc-collapse[data-open="false"] .tc-collapse-inner * {
   animation: none !important;
@@ -105,12 +125,12 @@
 
 /* 浮层进出场：以 transform-origin 为锚缩放（由组件按弹出方向写入 --pop-origin） */
 @keyframes mo-pop-in {
-  from { opacity: 0; transform: translateY(calc(var(--pop-dy, 4px) * var(--motion-dist))) scale(0.96); }
+  from { opacity: 0; transform: translateY(calc(var(--pop-dy, 4px) * var(--motion-dist))) scale(calc(1 - 0.02 * var(--motion-dist))); }
   to { opacity: 1; transform: none; }
 }
 @keyframes mo-pop-out {
   from { opacity: 1; transform: none; }
-  to { opacity: 0; transform: translateY(calc(var(--pop-dy, 4px) * 0.5 * var(--motion-dist))) scale(0.98); }
+  to { opacity: 0; transform: translateY(calc(var(--pop-dy, 4px) * 0.5 * var(--motion-dist))) scale(calc(1 - 0.012 * var(--motion-dist))); }
 }
 /* 卡片/区块上浮入场 */
 @keyframes mo-rise-in {
@@ -173,14 +193,14 @@
 /* 通用进出场类：配合 ui/usePresence 的 data-state */
 .mo-pop[data-state="open"] { animation: mo-pop-in var(--dur-spring) var(--spring-soft) both; }
 .mo-pop[data-state="closed"] { animation: mo-pop-out var(--dur-2) var(--ease-emphasized-accel) both; pointer-events: none; }
-.mo-rise { animation: mo-rise-in var(--dur-5) var(--spring-soft) both; }
+.mo-rise { animation: mo-rise-in var(--dur-4) var(--ease-emphasized-decel) backwards; }
 .mo-fade[data-state="open"] { animation: mo-fade-in var(--dur-3) var(--ease-standard) both; }
 .mo-fade[data-state="closed"] { animation: mo-fade-out var(--dur-2) var(--ease-emphasized-accel) both; pointer-events: none; }
 
 /* 错峰入场：子元素以 --i（由组件写入，或下方 nth-child 兜底）计算延迟，最多前 8 项错峰 */
 .mo-stagger > * {
   animation: mo-rise-in var(--dur-5) var(--spring-soft) both;
-  animation-delay: calc(min(var(--i, 0), 8) * 36ms * var(--motion-scale));
+  animation-delay: calc(min(var(--i, 0), 8) * var(--dur-1) * 0.35);
 }
 .mo-stagger > :nth-child(1) { --i: 0; }
 .mo-stagger > :nth-child(2) { --i: 1; }
@@ -204,9 +224,12 @@
  * 系统"减少动态效果"开启时：终止一切 animation/transition 的时长与位移，
  * 循环动画（spinner/pulse/breath）直接停帧，避免视觉噪声。 */
 @media (prefers-reduced-motion: reduce) {
+  :root, :root[data-motion] { --motion-dist: 0; }
   *,
   *::before,
   *::after {
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -227,7 +250,7 @@
  * ═══════════════════════════════════════════════════════════ */
 :root[data-motion="reduced"] {
   --motion-scale: 0.6;
-  --motion-dist: 0.5;
+  --motion-dist: 0.2;
 }
 :root[data-motion="off"] {
   --motion-scale: 0;
@@ -235,6 +258,7 @@
 }
 /* 减弱档：停止呼吸/脉冲/旋转类持续动画（spinner 保留，否则用户无法感知"进行中"） */
 /* plan-621-2572: 补齐对 .mo-shimmer、pets-thumb-pulse、微光与脉冲等持续型循环动画的禁用规则 */
+:root[data-motion="reduced"] :is(.wait-mark, .es-badge-wrap .bd-layer) *,
 :root[data-motion="reduced"] .mo-loop,
 :root[data-motion="reduced"] .anim-breath,
 :root[data-motion="reduced"] .anim-pulse,
@@ -256,7 +280,8 @@
 :root[data-motion="reduced"] .mkt-dot,
 :root[data-motion="reduced"] .sa-avatar.is-running svg,
 :root[data-motion="reduced"] .dada-loader-hop,
-:root[data-motion="reduced"] .dada-loader-shadow {
+:root[data-motion="reduced"] .dada-loader-shadow,
+:root[data-motion="reduced"] .co-replies > article.is-located {
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -278,6 +303,8 @@
 :root[data-motion="off"] *,
 :root[data-motion="off"] *::before,
 :root[data-motion="off"] *::after {
+  animation-delay: 0s !important;
+  transition-delay: 0s !important;
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
@@ -299,4 +326,12 @@
 :is(html[data-window-motion="1"], body.panel-dragging) .dada-loader-hop,
 :is(html[data-window-motion="1"], body.panel-dragging) .dada-loader-shadow {
   animation: none !important;
+}
+
+/* plan-20261213-pages：静态偏好下不要让标题一悬停就瞬移到末尾；全文由 Tooltip 提供。 */
+:root:is([data-motion="off"], [data-motion="reduced"]) :is(.sb-session-title,.sb-project-name).is-marquee > .sb-title-inner {
+  transform: none; transition: none; will-change: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.sb-session-title,.sb-project-name).is-marquee > .sb-title-inner { transform: none; transition: none; will-change: auto; }
 }

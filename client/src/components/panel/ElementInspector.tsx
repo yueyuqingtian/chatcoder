@@ -87,7 +87,7 @@ export const ElementInspector = memo(function ElementInspector({
           borderRadius: 6,
           padding: "8px 10px",
           boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
-          fontSize: 11,
+          fontSize: "var(--fs-sm)",
           fontFamily: "var(--font-sans, -apple-system, sans-serif)",
           lineHeight: 1.4,
           backdropFilter: "blur(8px)",
@@ -105,7 +105,7 @@ export const ElementInspector = memo(function ElementInspector({
         </div>
 
         {/* 基础属性网格 */}
-        <div style={{ display: "grid", gridTemplateColumns: "50px 1fr", gap: "2px 8px", fontSize: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "50px 1fr", gap: "2px 8px", fontSize: "var(--fs-xs)" }}>
           <span style={{ color: "var(--text-3, #888)" }}>尺寸</span>
           <span style={{ fontFamily: "var(--font-mono)", fontWeight: 600, color: "var(--text-1, #fff)" }}>
             {info.width} × {info.height} px
@@ -116,7 +116,7 @@ export const ElementInspector = memo(function ElementInspector({
               <span style={{ color: "var(--text-3, #888)" }}>文字色</span>
               <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                 <span style={{ width: 9, height: 9, borderRadius: 2, background: info.color, border: "1px solid rgba(255,255,255,0.2)", display: "inline-block" }} />
-                <span style={{ fontFamily: "var(--font-mono)", fontSize: 10 }}>{info.color}</span>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: "var(--fs-xs)" }}>{info.color}</span>
               </div>
             </>
           )}
@@ -126,7 +126,7 @@ export const ElementInspector = memo(function ElementInspector({
               <span style={{ color: "var(--text-3, #888)" }}>背景色</span>
               <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                 <span style={{ width: 9, height: 9, borderRadius: 2, background: info.backgroundColor, border: "1px solid rgba(255,255,255,0.2)", display: "inline-block" }} />
-                <span style={{ fontFamily: "var(--font-mono)", fontSize: 10 }}>{info.backgroundColor}</span>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: "var(--fs-xs)" }}>{info.backgroundColor}</span>
               </div>
             </>
           )}
@@ -149,7 +149,7 @@ export const ElementInspector = memo(function ElementInspector({
         </div>
 
         {info.text && (
-          <div style={{ marginTop: 5, paddingTop: 4, borderTop: "1px solid var(--border, rgba(255,255,255,0.1))", fontSize: 10, color: "var(--text-2, #bbb)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <div style={{ marginTop: 5, paddingTop: 4, borderTop: "1px solid var(--border, rgba(255,255,255,0.1))", fontSize: "var(--fs-xs)", color: "var(--text-2, #bbb)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             "{info.text}"
           </div>
         )}

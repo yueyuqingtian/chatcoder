@@ -219,7 +219,7 @@ interface PanelState extends PanelBucket {
   /** v2.2 (对齐 zcode 3.3.3): 恢复最近关闭的标签（同时从栈中移除） */
   reopenClosedTab: (index: number) => void;
   setActiveTab: (key: string) => void;
-  openResource: (target: PreviewSource, viewSessionId?: number | null) => void;
+  openResource: (target: PreviewSource, viewSessionId?: number | null, line?: number | null) => void;
   setPreviewPath: (path: string | null, line?: number | null) => void;
   /** plan-20261018-turn-changes：一次性打开「文件 + 该文件的 diff」。
    *  卡片点「审查」时用：先设预览路径再写 diff 会让 DiffEditor 先卸载再挂载，
@@ -486,9 +486,9 @@ export const usePanelStore = create<PanelState>((set, get) => ({
   },
   // v11: 切换预览文件时清空 diff（diff 视图仅由变更审核卡片进入时提供）
   // v2.2: 支持行号定位（grep path:line 跳转）
-  openResource: (target, viewSessionId) => {
-    const key = bucketKeyOf(viewSessionId === undefined ? target.session_id : viewSessionId);
-    writeBucket(key, (b) => ({ ...b, previewRequestId: (b.previewRequestId ?? 0) + 1, previewTarget: target, previewPath: null, previewLine: null, diffPreview: null, turnFileReview: null }));
+  openResource: (target, viewSessionId, line = null) => {
+    const key = bucketKeyOf(viewSessionId === undefined ? ("session_id" in target ? target.session_id : null) : viewSessionId);
+    writeBucket(key, (b) => ({ ...b, previewRequestId: (b.previewRequestId ?? 0) + 1, previewTarget: target, previewPath: null, previewLine: line ?? null, diffPreview: null, turnFileReview: null }));
     if (get().activeBucket === key) { get().openPanel(); get().openTab("files"); }
   },
   setPreviewPath: (path, line = null) => writeBucket(get().activeBucket,

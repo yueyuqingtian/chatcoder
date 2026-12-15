@@ -13,7 +13,7 @@
  * ═══════════════════════════════════════════════════════════ */
 
 :root {
-  --shell-gap: 6px;
+  --shell-gap: 8px;
   --shell-r: var(--r-lg);
   /* 扁平分隔（用户要求「卡片无阴影分割」，参照 zcode）：卡片四周一条 1px 实色描边、不加任何投影。
      描边画在卡片自己的 border 上而不是外扩的 box-shadow 外环——外环落在卡片盒子之外，
@@ -96,10 +96,10 @@
 .app-center > .titlebar {
   margin-left: 0;
   padding-top: 0;
-  padding-left: 12px;
+  padding-left: var(--sp-5);
   padding-right: calc(var(--wc-w) + 4px);
   background: transparent;
-  border-bottom: none;
+  border-bottom: 1px solid var(--border-light);
   transition:
     padding-left var(--dur-pane) var(--ease-drawer),
     padding-right var(--dur-pane) var(--ease-drawer);
@@ -179,6 +179,15 @@ body.panel-animating .app-center > .titlebar .titlebar-right { opacity: 0; trans
   border-bottom-color: var(--border-light, var(--border));
   -webkit-app-region: drag;
 }
+/* plan-20261213-2：窄栏给系统按钮完整留位，标签另起一行，避免标题只剩半个字。 */
+@container right-tools (max-width: 384px) {
+  .app-pane-right:not(.fullscreen) .rp-head:has(.rp-tab) {
+    height: calc(var(--titlebar-h) + var(--btn-h-lg));
+    padding: var(--titlebar-h) 8px 4px;
+  }
+  .rp-tabs-empty { visibility: hidden; }
+  .app-pane-right:not(.fullscreen) .rp-head:has(.rp-tabs-empty) { padding-left: 4px; gap: 4px; }
+}
 /* plan-20261027-panel-tab：标签条整条退出窗口拖拽区。
    此前只给 .rp-tab / .rp-hbtn 声明 no-drag（且没有 !important），而 .rp-head 本身是 drag 区，
    标签内部的图标 / 文字 / 关闭按钮（svg、span 仍是 drag）落点会被系统拖拽 hit-test 接走——
@@ -193,7 +202,7 @@ body.panel-animating .app-center > .titlebar .titlebar-right { opacity: 0; trans
 /* ── 分隔条：只保留拖拽命中区与悬停提示线，不再画常驻接缝线（卡片之间以留白分隔） ── */
 .resize-handle::after { display: none; }
 /* 右分隔条落在两张卡片之间的留白里：命中区 [中间卡片右缘 - 2, 右面板左缘 + 2]，提示线在留白正中 */
-.app-right > .resize-handle-right { margin-left: -2px; margin-right: -8px; }
+.app-right > .resize-handle-right { margin-left: -2px; margin-right: calc(-2px - var(--shell-gap)); }
 
 /* ── 左上角导航组：不再画「标题栏同款底色 + 底线」，透出下方的左栏或中间卡片，纵向与卡片标题栏对齐 ── */
 .nav-cluster {
@@ -228,6 +237,13 @@ body.panel-animating .app-center > .titlebar .titlebar-right { opacity: 0; trans
   color: var(--text-2);
   pointer-events: auto;
   transition: background var(--dur-fast), color var(--dur-fast);
+}
+/* plan-20261213-2：左右开关共享尺寸与反馈，保留导航和系统按钮各自的固定槽位。 */
+.nav-cluster .sb-nav-arrow[aria-expanded], .wc-slot-panel .wc-btn {
+  flex: none;
+  width: var(--btn-h-md);
+  height: var(--btn-h-md);
+  transition: background-color var(--dur-2) var(--ease-standard), color var(--dur-2) var(--ease-standard);
 }
 .wc-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
 .wc-btn.is-on { color: var(--text-1); }
@@ -289,16 +305,41 @@ body.panel-animating .app-center > .titlebar .titlebar-right { opacity: 0; trans
   font-variant-numeric: tabular-nums;
   transition: opacity var(--dur-fast);
 }
+.sb-project:focus-within .sb-project-count,
 .sb-project:hover .sb-project-count,
 .sb-project.menu-open .sb-project-count { opacity: 0; }
-.sb-view-actions .sb-sort-toggle { height: 24px; padding: 0 6px; gap: 4px; color: var(--text-3); border-color: transparent; }
-.sb-view-actions .sb-sort-toggle:hover:not(:disabled) { color: var(--text-1); }
+/* plan-20261213-sidebar-ux：视图条内的按钮统一无边框、低强调，悬停才加深颜色与底色；
+   新增的「仅看运行中」「全部展开/收起」与排序按钮同规格，避免出现孤立边框。 */
+.sb-view-actions :is(.sb-sort-toggle, .sb-run-toggle) { height: max(24px, 1.8em); padding: 0 var(--action-inset-x); gap: var(--action-gap); color: var(--text-3); border-color: transparent; }
+.sb-view-actions :is(.sb-sort-toggle, .sb-run-toggle):hover:not(:disabled) { color: var(--text-1); }
+.sb-view-actions .sb-run-toggle[aria-pressed="true"] { color: var(--text-1); }
+.sb-view-actions .sb-fold-toggle { color: var(--text-3); border-color: transparent; }
+.sb-view-actions .sb-fold-toggle:hover:not(:disabled) { color: var(--text-1); }
 .sb-sort-label { display: inline-block; font-size: 12px; animation: mo-fade-in var(--dur-3) var(--ease-emphasized-decel) backwards; }
 /* plan-20261025-sidebar-row：窄侧栏（切换条内容宽 < 236px）下排序按钮只留图标——
    否则「分组/项目 + 最近 + 新建项目」会折成两行、操作组孤零零落到第二行。
    当前排序方式由 Tooltip 与 aria-label 承接，点击行为不变。 */
 .sb-viewbar[data-fit~="tight"] .sb-sort-label { display: none; }
 .sb-viewbar[data-fit~="tight"] .sb-view-actions .sb-sort-toggle { padding: 0 5px; }
+/* plan-20261213-sidebar-ux：常规侧栏补上「仅看运行中」「全部展开/收起」入口后，
+   默认 260px 宽度需要同步收起分段图标与排序文字，避免视图条折成两行。 */
+.sb-viewbar[data-fit~="tight"] .ui-seg.seg-sm .ui-seg-item { padding-inline: var(--sp-2); }
+.sb-viewbar[data-fit~="tight"] .ui-seg.seg-sm .ui-seg-item > svg { display: none; }
+.sb-viewbar[data-fit~="tight"] .sb-view-actions { gap: 2px; }
+.sb-view-actions > .btn.btn-icon-only { width: 24px; height: 24px; }
+.sb-view-actions .sb-run-toggle { font-variant-numeric: tabular-nums; }
+
+/* plan-20261213-sidebar-ux：常规侧栏补齐协作侧栏的底部「已归档」入口与归档列表。 */
+.sb-archived-entry { padding: 8px var(--nav-inset) 0; border-top: 1px solid var(--border-light); }
+.sb-archived-toggle { width: 100%; }
+.sb-archived-toggle .ui-badge { margin-inline-start: auto; }
+.sb-archived-project {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 12px var(--sb-row-pad) 4px;
+  font-size: var(--fs-sm); font-weight: 550; line-height: 1.5; color: var(--text-2);
+}
+.sb-archived-project > .sb-archived-project-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-archived-project-count { flex: none; min-width: 16px; text-align: right; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--text-3); }
 .sb-time-group + .sb-time-group { margin-top: 2px; }
 /* 空项目的「暂无任务」与会话标题左对齐（行内距 + 状态槽 + 间距），高度与会话行同档的一半，不显得空 */
 .sb-project-children > .sb-worktree-empty {
@@ -332,3 +373,89 @@ body.panel-animating .app-center > .titlebar .titlebar-right { opacity: 0; trans
 /* 运动期：窗口缩放 / 拖分隔条时卡片留白与预留宽度跟随几何即时变化，不追着过渡走 */
 html[data-window-motion="1"] :is(.app-center > .titlebar, .wc-slot),
 body.panel-dragging :is(.app-center > .titlebar, .wc-slot) { transition: none; }
+
+/* plan-20261213-pages：工作模式选择与顶部同一对齐线。单选仅用勾与字重，悬停/方向键独占底色。 */
+.nav-cluster > .btn > svg:last-child { transition: transform var(--dur-2) var(--ease-standard); }
+.nav-cluster > .btn[data-state="open"] > svg:last-child { transform: rotate(180deg); }
+/* 隐藏被浮层切成半截的快捷键尾部；不改变侧栏原有槽位，关闭后位置不变。 */
+.app-shell:has(.nav-cluster > .btn[data-state="open"]) .sb-nav .sb-kbd { visibility: hidden; }
+.mode-switch-menu { width: min(calc(100vw - 24px), clamp(204px, calc(88px + 8em), 232px)); }
+.mode-switch-menu .mode-switch-option {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) 16px; align-items: center;
+  gap: var(--sp-3); min-height: 36px; padding: 5px var(--sp-3); line-height: var(--lh-label);
+  transition: background-color var(--dur-1) var(--ease-standard);
+}
+.mode-switch-option + .mode-switch-option { margin-top: 2px; }
+.mode-switch-copy { display: flex; min-width: 0; gap: var(--sp-3); align-items: baseline; overflow-wrap: anywhere; }
+.mode-switch-copy > strong { flex: none; font-size: var(--fs-label); font-weight: 500; }
+.mode-switch-option[data-state="checked"] strong { font-weight: 650; }
+.mode-switch-copy > small { color: var(--text-2); font-size: var(--fs-sm); line-height: var(--lh-label); }
+.mode-switch-check, .mode-switch-check > span { display: grid; place-items: center; color: var(--text-1); }
+.mode-switch-menu .mode-switch-option[data-highlighted] { box-shadow: none; background: var(--bg-hover); }
+.mode-switch-menu .mode-switch-option:focus-visible { box-shadow: none; background: var(--bg-active); }
+
+/* plan-20261213-pages：鼠标与键盘共用主操作区，行尾按钮独立获取焦点。 */
+.sb-project-tools > button.sb-project-actions { padding: 0; border: 0; background: transparent; }
+.sb-project-tools > button.sb-project-actions:is(:hover,:focus-visible) { color: var(--text-1); background: var(--bg-active); }
+.sb-project:has(.sb-project-name:focus-visible), .sb-session:has(.sb-session-title:focus-visible),
+.ui-list-row.is-clickable:focus-visible { background: var(--bg-active); }
+.settings-sidebar .sb-list { scroll-padding-block: var(--sp-3); overscroll-behavior: contain; }
+.settings-sidebar .sb-nav-item:focus-visible, .settings-sidebar .sb-back-item:focus-visible {
+  background: var(--sidebar-hover); text-decoration: underline; text-underline-offset: 3px;
+}
+
+.sb-context-menu .context-menu-item { gap: var(--sp-3); line-height: var(--lh-label); font-size: var(--fs-label); min-height: 32px; }
+.sb-context-menu .context-menu-item:focus-visible { background: var(--bg-active); }
+.sb-context-menu .context-menu-item.danger:focus-visible { background: var(--error-soft); }
+
+/* plan-20261213-ultra-chrome：行本身承接所有文字的悬停反馈，热区在交互前后不改变。 */
+.sidebar.sb-v2 .sb-list { scroll-padding-block: var(--sp-3); overscroll-behavior: contain; min-height: 0; }
+.sidebar.sb-v2 :is(.sb-project, .sb-session) {
+  min-height: calc(1lh + 2 * var(--action-inset-y));
+  padding-inline-end: var(--action-inset-x);
+}
+.sidebar.sb-v2 :is(.sb-project, .sb-session):has(.co-row-hit:focus-visible) { background-color: var(--bg-active); }
+.sidebar.sb-v2 .sb-session-title, .sidebar.sb-v2 .sb-project-name { min-width: 0; text-align: start; }
+:is(.sb-project-name, .sb-session-title) > .sb-title-inner {
+  display: inline-block; vertical-align: top; white-space: nowrap; max-width: none;
+  transform: translateX(0); transition: transform var(--dur-2) var(--ease-standard);
+}
+:is(.sb-project-name, .sb-session-title).is-marquee { text-overflow: clip; mask-image: none; }
+:is(.sb-project-name, .sb-session-title).is-marquee > .sb-title-inner {
+  transform: translateX(var(--marquee-x)); will-change: transform;
+  transition: transform calc(var(--marquee-dur) * var(--motion-scale, 1)) linear var(--dur-4);
+}
+/* 末尾三个操作实际占用读取宽度。仅做遮罩会让跑马灯误以为末字已在屏幕内。 */
+.sidebar.sb-v2 .sb-project:is(:hover,:focus-within,.menu-open,:has([data-state="open"])) .sb-project-main {
+  mask-image: none;
+}
+.sidebar.sb-v2 .sb-project:has(.sb-project-tools):is(:hover,:focus-within,.menu-open,:has([data-state="open"])) .sb-project-main {
+  padding-inline-end: calc(var(--sb-tools-w) + var(--sp-1));
+}
+.sidebar.sb-v2 .sb-project:has(.sb-project-tools):is(:hover,:focus-within,.menu-open,:has([data-state="open"])) .sb-project-count {
+  position: absolute; inset-inline-end: var(--sb-row-pad); pointer-events: none;
+}
+.sidebar.sb-v2 .sb-project:not(:has(.sb-project-tools)) .sb-project-count { opacity: 1; }
+.sidebar.sb-v2 .sb-project-name { overflow: hidden; text-overflow: clip; }
+.sb-project-name:not(.is-marquee) > .sb-title-inner {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+.sidebar.sb-v2 .sb-worktree-tag { max-width: min(96px, 42%); }
+.sidebar.sb-v2 .sb-project-tools { right: var(--sb-row-pad); }
+.co-sidebar .sb-session > .sb-slot-pin.btn {
+  position: absolute; inset-inline-start: calc(var(--sb-row-pad) + 10px); z-index: 1;
+  width: var(--sb-icon-slot); height: var(--sb-icon-slot); border: 0;
+}
+.co-sidebar .sb-session:has(> .sb-slot-pin):is(:hover,:has(.sb-slot-pin:focus-visible)) .sb-session-slot { opacity: 0; }
+.co-sidebar .sb-session-slot { transition: opacity var(--dur-2) var(--ease-standard); }
+.co-sidebar .sb-session:has(.sb-slot-pin:focus-visible) .sb-slot-pin { opacity: 1; }
+.co-sidebar .sb-session:not(:hover) .sb-slot-pin:not(:focus-visible) { pointer-events: none; }
+.co-sidebar .co-sb-footer .btn-block { gap: var(--sb-row-gap); padding-inline: var(--action-inset-x); font-size: var(--sidebar-fs); }
+.co-sidebar .co-sb-footer .btn-block > svg { width: var(--sb-icon-slot); }
+.co-sidebar .sb-session-trail .sb-session-actions:disabled { opacity: 0; pointer-events: none; }
+.co-sidebar .sb-session:is(:hover,:focus-within) .sb-session-trail .sb-session-actions:disabled { opacity: .42; }
+.co-results[role="listbox"] { grid-template-columns: minmax(0, 1fr); scroll-padding: var(--action-inset-y); overscroll-behavior: contain; }
+.co-results [role="option"] { padding: var(--sp-3) var(--sp-4); }
+.co-results [role="option"][aria-selected="true"] { background: var(--bg-active); }
+.co-results [role="option"] .co-grow { display: grid; min-width: 0; gap: 2px; }
+.co-results [role="option"] .co-clip { line-height: var(--lh-label); }

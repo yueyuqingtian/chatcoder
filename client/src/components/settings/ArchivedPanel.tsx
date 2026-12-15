@@ -7,13 +7,13 @@
  *
  * 数据源：GET /projects?include_archived=true + GET /sessions?include_archived=true。
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectOut, type SessionOut } from "../../api/client";
 import { useChatStore } from "../../store/chat";
 import { formatRelativeTime } from "../../utils/time";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { Button, Checkbox, Empty, Input, PageActions, Section, Tooltip } from "../ui";
-import { IconCheck, IconFolder, IconMessageSquare, IconRotateCcw, IconSearch, IconTrash } from "../icons";
+import { Button, Checkbox, Empty, Input, Menu, PageActions, Section, Tooltip } from "../ui";
+import { IconCheck, IconFolder, IconMessageSquare, IconMoreHorizontal, IconRotateCcw, IconSearch, IconTrash } from "../icons";
 
 function shortPath(path: string): string {
   const clean = path.replace(/\\/g, "/").replace(/\/$/, "");
@@ -51,7 +51,11 @@ export function ArchivedPanel() {
   const [sessions, setSessions] = useState<SessionOut[]>([]);
   /** 全部会话（含活跃）：归档项目名下的会话通常仍是活跃状态，删除确认要把它们算进影响范围 */
   const [allSessions, setAllSessions] = useState<SessionOut[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [mutating, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const latestLoad = useRef(0);
+  const busy = mutating || loading || loadError;
   const [deleting, setDeleting] = useState(false);
   /** 最近一次永久删除的结果（工具条下方的中性说明，保留到下一次操作；失败仍走错误提示条） */
   const [lastResult, setLastResult] = useState<string | null>(null);
@@ -63,11 +67,15 @@ export function ArchivedPanel() {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const load = useCallback(async () => {
+    const request = ++latestLoad.current;
+    setLoading(true);
+    setLoadError(false);
     try {
       const [ps, ss] = await Promise.all([
         api.listProjects({ include_archived: true }),
         api.listSessions(undefined, true),
       ]);
+      if (request !== latestLoad.current) return;
       const archivedProjects = ps.filter((p) => p.archived);
       const archivedSessions = ss.filter((s) => s.status === "archived");
       setProjects(archivedProjects);
@@ -78,7 +86,9 @@ export function ArchivedPanel() {
       const sids = new Set(archivedSessions.map((s) => s.id));
       setPickedProjects((prev) => new Set([...prev].filter((id) => pids.has(id))));
       setPickedSessions((prev) => new Set([...prev].filter((id) => sids.has(id))));
-    } catch { /* 非阻塞 */ }
+    } catch {
+      if (request === latestLoad.current) setLoadError(true);
+    } finally { if (request === latestLoad.current) setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -118,13 +128,19 @@ export function ArchivedPanel() {
     });
   };
 
-  const allShownSessions = filteredSessions.length > 0 && filteredSessions.every((s) => pickedSessions.has(s.id));
-  const allShownProjects = filteredProjects.length > 0 && filteredProjects.every((p) => pickedProjects.has(p.id));
+  // plan-20261213-pages：只显示项目或只显示会话时，也可以再次点击按钮取消全选。
+  const allShown = filteredSessions.length + filteredProjects.length > 0 &&
+    filteredSessions.every((s) => pickedSessions.has(s.id)) && filteredProjects.every((p) => pickedProjects.has(p.id));
+  const changeQuery = (value: string) => {
+    setQuery(value);
+    setPickedProjects(new Set());
+    setPickedSessions(new Set());
+  };
   const pickedCount = pickedSessions.size + pickedProjects.size;
 
   const toggleAllShown = () => {
     setLastResult(null);
-    if (allShownSessions && allShownProjects) {
+    if (allShown) {
       setPickedSessions(new Set());
       setPickedProjects(new Set());
       return;
@@ -140,7 +156,7 @@ export function ArchivedPanel() {
       await api.updateProject(id, { archived: false });
       await loadBootstrap();
       await load();
-    } catch { /* 非阻塞 */ }
+    } catch (e) { useChatStore.setState({ error: "恢复失败：" + String(e) }); }
     finally { setBusy(false); }
   };
 
@@ -158,7 +174,7 @@ export function ArchivedPanel() {
       } else {
         await load();
       }
-    } catch { /* 非阻塞 */ }
+    } catch (e) { useChatStore.setState({ error: "恢复失败：" + String(e) }); }
     finally { setBusy(false); }
   };
 
@@ -228,30 +244,38 @@ export function ArchivedPanel() {
   return (
     <div className="archive-panel">
       <PageActions>
-        <Button variant="secondary" size="sm" onClick={() => void load()} disabled={busy}>刷新</Button>
+        <Button variant="secondary" size="sm" onClick={() => void load()} disabled={mutating || loading}>刷新</Button>
       </PageActions>
       {/* 工具条：搜索 + 全选 + 批量操作 */}
       <Section flush>
         <div className="ui-toolbar archive-toolbar">
           <Input
+            clearable
             wrapClassName="archive-search-input"
             prefix={<IconSearch size={13} />}
             placeholder="按名称搜索归档…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => changeQuery(e.target.value)}
             aria-label="搜索归档"
           />
           <div className="ui-toolbar-end">
-            <span className="archive-picked">已选 {pickedCount} 项</span>
+            <span className="archive-picked" role="status">已选 {pickedCount} 项</span>
             <Button variant="ghost" size="sm" onClick={toggleAllShown} disabled={busy || (filteredProjects.length === 0 && filteredSessions.length === 0)}>
-              {allShownSessions && allShownProjects ? "取消全选" : "全选当前"}
+              {allShown ? "取消全选" : "全选当前"}
             </Button>
             <Button variant="ghost" size="sm" icon={<IconRotateCcw size={12} />} onClick={() => void restorePicked()} disabled={busy || pickedCount === 0}>
               批量恢复
             </Button>
-            <Button variant="danger" size="sm" icon={<IconTrash size={12} />} onClick={() => setConfirmDelete(true)} disabled={busy || pickedCount === 0}>
-              批量删除
-            </Button>
+            <Menu
+              trigger={
+                <Button variant="ghost" iconOnly icon={<IconMoreHorizontal size={16} />}
+                  aria-label="更多归档操作" disabled={busy || pickedCount === 0} />
+              }
+              entries={[{
+                label: "批量删除", icon: <IconTrash size={14} />, danger: true,
+                onSelect: () => setConfirmDelete(true),
+              }]}
+            />
           </div>
         </div>
 
@@ -262,12 +286,14 @@ export function ArchivedPanel() {
           </div>
         )}
 
-        {empty && (
+        {loading && empty && <div role="status" className="navpage-empty">正在加载归档…</div>}
+        {loadError && <div role="alert" className="navpage-empty">{empty ? "无法读取归档，请刷新重试。" : "刷新未完成，仍显示上次的归档列表。"}</div>}
+        {empty && !loading && !loadError && (
           <Empty title="暂无归档的项目或会话" desc="归档后的内容会收在这里，随时可以恢复" />
         )}
         {noMatch && (
           <Empty mood="think" title={`没有匹配「${query}」的归档项`}
-            action={<Button variant="ghost" size="sm" onClick={() => setQuery("")}>清除搜索</Button>} />
+            action={<Button variant="ghost" size="sm" onClick={() => changeQuery("")}>清除搜索</Button>} />
         )}
       </Section>
 
@@ -278,7 +304,7 @@ export function ArchivedPanel() {
             {filteredProjects.map((p) => (
               <div key={p.id} className="sc-row">
                 <Checkbox
-                  checked={pickedProjects.has(p.id)}
+                  disabled={busy} checked={pickedProjects.has(p.id)}
                   onChange={() => toggleProject(p.id)}
                   aria-label={`选择项目 ${p.name || shortPath(p.path)}`}
                 />
@@ -308,7 +334,7 @@ export function ArchivedPanel() {
               return (
                 <div key={s.id} className="sc-row">
                   <Checkbox
-                    checked={pickedSessions.has(s.id)}
+                    disabled={busy} checked={pickedSessions.has(s.id)}
                     onChange={() => toggleSession(s.id)}
                     aria-label={`选择会话 ${s.title || s.id}`}
                   />

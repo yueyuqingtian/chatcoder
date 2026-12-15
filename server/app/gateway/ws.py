@@ -13,6 +13,7 @@ import json
 import logging
 import time
 from collections import defaultdict, deque
+from collections.abc import Callable
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
@@ -84,6 +85,8 @@ class ConnectionManager:
 
     def __init__(self) -> None:
         self._conns: dict[int, set[WebSocket]] = defaultdict(set)
+        # plan-20261213-5：协作里的内部会话只向所属房间推送，避免常规侧栏误报。
+        self.room_listeners: dict[int, Callable[[dict], None]] = {}
         # v37: 全局连接（不分会话）——侧栏需要感知「非当前会话」的运行状态与时间
         self._global_conns: set[WebSocket] = set()
         # v2.1: 会话级事件序号计数器（内存，进程重启归零——重启后客户端重建状态即可）
@@ -177,6 +180,10 @@ class ConnectionManager:
         return self._seqs[session_id]
 
     async def broadcast(self, session_id: int, event: dict) -> None:
+        listener = self.room_listeners.get(session_id)
+        if listener:
+            listener(event)
+            return
         # v2.1.1: 事件契约校验——事件名必须登记在 schemas 镜像表；
         # payload 宽松校验失败仅告警（不阻断广播，避免影响主流程）。
         from app.gateway.schemas import WS_EVENT_PAYLOAD_MODELS, WsEventPayload
@@ -393,6 +400,43 @@ async def ws_endpoint(ws: WebSocket, session_id: int) -> None:
         pass
     finally:
         manager.disconnect(session_id, ws)
+
+
+@ws_router.websocket("/ws/collaboration")
+async def ws_collaboration_global(ws: WebSocket) -> None:
+    """plan-20261213-collab-overhaul：协作模式全局状态通道，实时推送房间运行态/等待态/增删改变化。"""
+    from app.services.collaboration import runtime as collab_runtime
+
+    await ws.accept()
+    collab_runtime.subscribe_global(ws)
+    try:
+        while True:
+            await ws.receive_text()
+    except (WebSocketDisconnect, ConnectionError, asyncio.TimeoutError):
+        pass
+    finally:
+        collab_runtime.unsubscribe_global(ws)
+        manager._drop(ws)
+
+
+@ws_router.websocket("/ws/collaboration/{room_id}")
+async def ws_collaboration_room(ws: WebSocket, room_id: int) -> None:
+    """plan-20261213-collab-overhaul：协作房间实时流通道，推送思考/工具/上下文/回复增量。"""
+    from app.services.collaboration import runtime as collab_runtime
+
+    await ws.accept()
+    collab_runtime.subscribe_room(room_id, ws)
+    run = collab_runtime.active.get(room_id)
+    if run:
+        manager.send(ws, {"event": "round.snapshot", "payload": run.snapshot()})
+    try:
+        while True:
+            await ws.receive_text()
+    except (WebSocketDisconnect, ConnectionError, asyncio.TimeoutError):
+        pass
+    finally:
+        collab_runtime.unsubscribe_room(room_id, ws)
+        manager._drop(ws)
 
 
 async def _run_explain(approval_id: str) -> None:

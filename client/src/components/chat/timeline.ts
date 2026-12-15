@@ -11,6 +11,7 @@
  * - 思考内容（thinking）不进入主消息流文本，由 ThinkingBlock 独立消费
  */
 import { normalizeToolName } from "./toolLabels";
+import { regularToolArgs } from "./toolArguments";
 import type { AttachmentInfo, MessageOut, OutlineAttachment, OutlineRef } from "../../api/client";
 import type { ToolImage } from "../../store/chat";
 import { MsgType, SenderType } from "@chatcoder/shared";
@@ -394,7 +395,7 @@ function buildLeaf(call: MessageOut, result?: MessageOut): ToolLeaf {
     callKey: String(cc.call_key ?? call.id),
     // plan-20261017-ux-overhaul：ta3 伪装名（Edit / Bash …）归一为真实名，写操作判定、图标、文案才能一致
     tool: normalizeToolName(String(cc.tool ?? "tool")),
-    args: (cc.args && typeof cc.args === "object" ? cc.args : {}) as Record<string, unknown>,
+    args: regularToolArgs(cc.args, normalizeToolName(String(cc.tool ?? "tool"))),
     agentName: String(cc.agent_name ?? ""),
     threadId: call.thread_id != null ? Number(call.thread_id) : null,
     turnId: call.turn_id != null ? Number(call.turn_id) : null,
@@ -510,12 +511,15 @@ export function changedFilesOf(messages: MessageOut[]): string[] {
  *  - 连续非写操作 ≥2 合并为 action-cluster（运行中动词滚动，完成后摘要可展开）；
  *  - 单个非写操作退化为 leaf。 */
 function buildToolTree(calls: MessageOut[], resultsByKey: Map<string, MessageOut>): ToolNode[] {
+  return clusterToolLeaves(calls.map((c) => buildLeaf(c, resultsByKey.get(String((c.content as Record<string, unknown>).call_key ?? c.id)))));
+}
+
+/** plan-20261213-collab-parity：两种会话共用聚合边界，避免把协作调用伪造为常规消息。 */
+export function clusterToolLeaves(calls: readonly ToolLeaf[]): ToolNode[] {
   const nodes: ToolNode[] = [];
-  const leafOf = (c: MessageOut) =>
-    buildLeaf(c, resultsByKey.get(String((c.content as Record<string, unknown>).call_key ?? c.id)));
   let i = 0;
   while (i < calls.length) {
-    const first = leafOf(calls[i]);
+    const first = calls[i];
     // v25: 工具伪装写盘（terminal_exec 等带 change_stat）同样按写操作独占一行
     if (isWriteLeaf(first)) {
       // 紧邻同文件连续写合并
@@ -523,12 +527,12 @@ function buildToolTree(calls: MessageOut[], resultsByKey: Map<string, MessageOut
       let j = i + 1;
       if (path) {
         while (j < calls.length) {
-          const lj = leafOf(calls[j]);
+          const lj = calls[j];
           if (!isWriteLeaf(lj) || leafPathOf(lj) !== path) break;
           j++;
         }
       }
-      const leaves = calls.slice(i, j).map(leafOf);
+      const leaves = calls.slice(i, j);
       if (leaves.length >= 2) nodes.push({ kind: "write-merged", leaves });
       else nodes.push({ kind: "leaf", leaf: leaves[0] });
       i = j;
@@ -536,11 +540,11 @@ function buildToolTree(calls: MessageOut[], resultsByKey: Map<string, MessageOut
       // 收集连续非写操作
       let j = i + 1;
       while (j < calls.length) {
-        const lj = leafOf(calls[j]);
+        const lj = calls[j];
         if (isWriteLeaf(lj)) break;
         j++;
       }
-      const leaves = calls.slice(i, j).map(leafOf);
+      const leaves = calls.slice(i, j);
       if (leaves.length >= 2) nodes.push({ kind: "action-cluster", leaves });
       else nodes.push({ kind: "leaf", leaf: leaves[0] });
       i = j;
@@ -1377,7 +1381,9 @@ export function getTurnById(
 }
 
 /** plan-flow-redesign：属于“执行过程”可按时间序归并进 ProcessGroup 的条目类型。 */
-export function isInlineProcessItem(item: TurnItem): boolean {
+export type ProcessItem = TurnItem | { kind: "thinking"; expandKey: string } | { kind: "boundary" };
+
+export function isInlineProcessItem(item: ProcessItem): boolean {
   return item.kind === "thinking" || item.kind === "tools" || item.kind === "shot";
 }
 
@@ -1396,7 +1402,7 @@ export function flattenClusterNodes(nodes: readonly ToolNode[]): ToolNode[] {
 }
 
 /** plan-flow-redesign：统计一组过程项内的总步数（思考 + 工具调用叶 + 截图）。 */
-export function countProcessSteps(items: readonly TurnItem[], indices: readonly number[]): number {
+export function countProcessSteps(items: readonly ProcessItem[], indices: readonly number[]): number {
   let steps = 0;
   for (const idx of indices) {
     const it = items[idx];
@@ -1420,7 +1426,7 @@ export type ProcessChunk =
  *  把过程段内连续的思考/工具合并为同一时序 ProcessGroup，
  *  中间出现正文、计划卡、注入用户消息或分割线时自然断开，确保两段对话之间的过程各自收拢。
  *  仅含 1 个步骤（单条思考 / 单条工具 / 单个子代理）时直接平铺渲染，避免“1 行包 1 行”的多余套壳。 */
-export function chunkProcessIndices(items: readonly TurnItem[], indices: readonly number[]): ProcessChunk[] {
+export function chunkProcessIndices(items: readonly ProcessItem[], indices: readonly number[]): ProcessChunk[] {
   const chunks: ProcessChunk[] = [];
   let buf: number[] = [];
   const flush = () => {

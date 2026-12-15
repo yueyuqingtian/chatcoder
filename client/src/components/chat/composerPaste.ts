@@ -14,12 +14,18 @@ function isLongText(text: string): boolean {
   return false;
 }
 
-export function getPastedFiles(clipboard: Pick<DataTransfer, "items" | "getData">): File[] {
+export function getPastedFiles(
+  clipboard: Pick<DataTransfer, "items" | "getData"> & Partial<Pick<DataTransfer, "files">>,
+): File[] {
   const files: File[] = [];
   for (const item of Array.from(clipboard.items)) {
     if (item.kind !== "file") continue;
     const file = item.getAsFile();
     if (file) files.push(file);
+  }
+  // plan-20261213-collab-queue-attachments：部分 Windows 截图或资源管理器复制仅填充 clipboard.files。
+  if (files.length === 0 && clipboard.files && clipboard.files.length > 0) {
+    files.push(...Array.from(clipboard.files));
   }
   if (files.length > 0) return files;
 

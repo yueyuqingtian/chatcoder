@@ -447,3 +447,114 @@ def test_thinking_stream_uses_idle_timeout(monkeypatch):
     assert done["finish_reason"] == "timeout"
     assert done["thinking"] == "ponder..."
     assert done["content"] is None
+
+
+# ── v48: 额度自动恢复成功后必须原地重发一次 ──
+
+class _FakeErrorResponse:
+    """非流式错误响应（400 额度用尽）。"""
+
+    def __init__(self, status_code: int, body: str):
+        self.status_code = status_code
+        self._body = body
+        self.headers = {}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def aread(self):
+        return self._body.encode()
+
+
+class _FakeSSEResponse:
+    """正常 SSE 响应（anthropic 帧）。"""
+
+    status_code = 200
+
+    def __init__(self, lines: list[str]):
+        self._lines = lines
+        self.headers = {"content-type": "text/event-stream"}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def aread(self):
+        return b""
+
+    def aiter_lines(self):
+        async def _gen():
+            for line in self._lines:
+                yield line
+
+        return _gen()
+
+
+def test_quota_recovery_retries_request_once(monkeypatch):
+    """现场（2026-11-29）：透支返回 APPLIED 后仍直接抛错，本轮白白失败。
+
+    契约：额度恢复动作已提交时，原地重发一次；第二次成功即继续本轮。
+    """
+    p = _provider(anthropic=True, provider="kimi")
+    p._stream_idle_timeout = 5.0
+    quota_body = ('{"code":"user_quota_exceeded_daily","quota":'
+                  '{"percentUsed":100,"action":"overdraft","window":"DAILY"}}')
+    responses = [
+        _FakeErrorResponse(400, quota_body),
+        _FakeSSEResponse([
+            'data: {"type":"message_start","message":{"usage":{"input_tokens":1}}}',
+            'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}',
+            'data: {"type":"message_stop"}',
+        ]),
+    ]
+    calls: list[int] = []
+
+    def fake_stream(*_a, **_kw):
+        calls.append(1)
+        return responses.pop(0)
+
+    p._client.stream = fake_stream
+    from app.auth.ta3 import auto_recover
+
+    async def fake_recover(*_a, **_kw):
+        return True
+
+    monkeypatch.setattr(auto_recover, "maybe_auto_recover", fake_recover)
+    events = asyncio.run(_collect_stream(p, ChatRequest(messages=[], model="kimi-k3")))
+    assert len(calls) == 2, "额度恢复后必须重发一次请求"
+    done = [e for e in events if e["type"] == "done"][0]
+    assert done["content"] == "ok"
+
+
+def test_quota_error_without_recovery_raises(monkeypatch):
+    """恢复未提交（未开配置/无窗口可操作）时保持原行为：直接上报错误，不重发。"""
+    p = _provider(anthropic=True, provider="kimi")
+    p._stream_idle_timeout = 5.0
+    responses = [
+        _FakeErrorResponse(400, '{"code":"user_quota_exceeded_daily"}'),
+    ]
+    calls: list[int] = []
+
+    def fake_stream(*_a, **_kw):
+        calls.append(1)
+        return responses.pop(0)
+
+    p._client.stream = fake_stream
+    from app.auth.ta3 import auto_recover
+
+    async def fake_recover(*_a, **_kw):
+        return False
+
+    monkeypatch.setattr(auto_recover, "maybe_auto_recover", fake_recover)
+    try:
+        asyncio.run(_collect_stream(p, ChatRequest(messages=[], model="kimi-k3")))
+    except RuntimeError as exc:
+        assert "user_quota_exceeded_daily" in str(exc)
+    else:  # pragma: no cover - 必须抛错
+        raise AssertionError("额度未恢复时不应吞掉原始错误")
+    assert len(calls) == 1

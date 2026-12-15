@@ -123,6 +123,7 @@ def _purge_rows(s, project_ids: list[int], session_ids: list[int]) -> dict[str, 
 
     counts = purge_session_children(s, session_ids)
     purged_sessions: set[int] = {int(x) for x in session_ids}
+    room_files: set[str] = set()
 
     def _purge(model, *criteria) -> None:
         res = s.execute(_delete(model).where(*criteria))
@@ -131,6 +132,12 @@ def _purge_rows(s, project_ids: list[int], session_ids: list[int]) -> dict[str, 
     for chunk in _chunks(session_ids):
         _purge(Session, Session.id.in_(chunk))
     for chunk in _chunks(project_ids):
+        # plan-20261213-5：旧 SQLite 连接可能未开启级联删除。
+        from app.persistence.models.collaboration import Room, Round
+        room_ids = select(Room.id).where(Room.project_id.in_(chunk))
+        room_files |= session_service.collect_room_attachments(s, room_ids)
+        _purge(Round, Round.room_id.in_(room_ids))
+        _purge(Room, Room.project_id.in_(chunk))
         # 兜底：目标项目下若有解析之后新建的会话，一并清理，避免项目删除再次撞上外键
         late = [
             int(x)
@@ -148,7 +155,7 @@ def _purge_rows(s, project_ids: list[int], session_ids: list[int]) -> dict[str, 
         _purge(Project, Project.id.in_(chunk), Project.parent_project_id.is_not(None))
         _purge(Project, Project.id.in_(chunk))
     s.commit()
-    return {"counts": counts, "sessions": sorted(purged_sessions)}
+    return {"counts": counts, "sessions": sorted(purged_sessions), "room_files": room_files}
 
 
 async def _remove_tool_outputs(session_ids: list[int]) -> int:
@@ -274,6 +281,9 @@ async def purge(*, project_ids: list[int], session_ids: list[int]) -> dict[str, 
     if not projects and not sessions:
         return result
 
+    if projects:
+        from app.services.collaboration import runtime
+        await runtime.shutdown(projects)
     await session_service.prepare_session_removal(sessions)
     # 三个收集都是纯读且互不依赖，且必须在写事务之前完成（行被删后就查不到了）。
     # 串行 await 白白多等一次 DB 往返，这里并发拿。
@@ -285,6 +295,7 @@ async def purge(*, project_ids: list[int], session_ids: list[int]) -> dict[str, 
     purged = await run_write_locked(
         lambda s: _purge_rows(s, projects, sessions), label="archive.purge"
     )
+    attachments |= (purged or {}).get("room_files") or set()
     counts = (purged or {}).get("counts") or {}
     result["counts"] = {k: v for k, v in counts.items() if v}
     # 附件目录 / 备份文件 / 计划文档互不依赖，并发清理（各自内部也有自己的兜底）。

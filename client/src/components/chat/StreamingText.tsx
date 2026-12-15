@@ -183,7 +183,7 @@ export function StreamingText({ active, thinking, text, processingLabel = "处�
           </div>
           {/* 状态层：思考行出现前的「等待响应…」/ 瞬时提示；被思考层接棒后仍留在格内撑住一行高度 */}
           <div className="stream-state-layer" data-show={slotStateShown ? "true" : "false"}>
-            <StateLine label={statusLabel ?? waitingLabel} workStartMs={workStartMs} />
+            <RunStatusLine label={statusLabel ?? waitingLabel} workStartMs={workStartMs} />
           </div>
         </div>
       </div>
@@ -208,7 +208,7 @@ export function StreamingText({ active, thinking, text, processingLabel = "处�
 
           plan-20261112-loading-home-sidebar：有正文或思考时固定保留尾部状态行；
           两者均为空时交给槽位状态层，工具调用和正文落库的间隙仍有三点反馈。 */}
-      {tailStateShown && <StateLine label={statusLabel ?? processingLabel} workStartMs={workStartMs} />}
+      {tailStateShown && <RunStatusLine label={statusLabel ?? processingLabel} workStartMs={workStartMs} />}
     </div>
   );
 }
@@ -257,7 +257,7 @@ function DadaHopMark() {
 }
 
 /** 统一"进行中"状态行：小嗒嗒轻跃 + 流动状态文案 + 工作时长（四态共用，唯一样式出口）。 */
-function StateLine({ label, workStartMs }: { label: string; workStartMs?: number }) {
+export function RunStatusLine({ label, workStartMs, className }: { label: string; workStartMs?: number; className?: string }) {
   const hasTimer = typeof workStartMs === "number" && workStartMs > 0;
   useRunningTicker(hasTimer);
   let elapsedLabel = "";
@@ -267,7 +267,8 @@ function StateLine({ label, workStartMs }: { label: string; workStartMs?: number
     elapsedLabel = min > 0 ? `${min} 分 ${sec % 60} 秒` : `${sec} 秒`;
   }
   return (
-    <div className="turn-status-line bottom-loader-line" role="status" aria-live="polite">
+    <div className={"turn-status-line bottom-loader-line" + (className ? " " + className : "")}
+      role="status" aria-live="polite">
       <DadaHopMark />
       <span className="thinking-block-status text-shine">{label}</span>
       {elapsedLabel && <span className="loader-worktime">· 已工作 {elapsedLabel}</span>}

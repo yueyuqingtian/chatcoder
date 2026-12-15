@@ -13,32 +13,14 @@
   gap: var(--sp-4);
   flex-wrap: wrap;
   row-gap: 8px;
-  padding: 14px var(--sp-5) 8px;
-  background: var(--bg-main);
+  width: min(calc(100% - 32px), var(--page-max-w-xwide)); margin-inline: auto;
+  padding-block: var(--sp-6) var(--sp-4);
+  background: var(--bg-panel);
 }
 .mkt-topbar-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; flex: 1 1 auto; }
 .mkt-refresh.is-spinning svg { animation: mkt-spin var(--dur-spin) linear infinite; }
-.mkt-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1 1 160px;
-  min-width: 120px;
-  max-width: 248px;
-  height: var(--btn-h-md);
-  padding: 0 8px 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-ctl);
-  background: var(--color-input);
-  color: var(--text-3);
-  cursor: text;
-  transition: border-color var(--dur-2) var(--ease-standard), box-shadow var(--dur-2) var(--ease-standard);
-}
-.mkt-search:focus-within { border-color: var(--text-2); box-shadow: 0 0 0 3px color-mix(in oklab, var(--text-1) 8%, transparent); }
-.mkt-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text-1); font: inherit; font-size: 13px; }
-.mkt-search input::placeholder { color: var(--text-3); }
-.mkt-search-clear { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: none; border-radius: var(--r-pill); background: transparent; color: var(--text-3); cursor: pointer; }
-.mkt-search-clear:hover { background: var(--bg-hover); color: var(--text-1); }
+.mkt-search { flex: 1 1 160px; min-width: 120px; max-width: 280px; }
+.mkt-search .ui-input { font-size: var(--fs-label); }
 
 /* ── ② 分类：一行胶囊横向滚动 + 排序分段 ───────────────── */
 .mkt-filters { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-5); }
@@ -55,7 +37,11 @@
 }
 .mkt-cats::-webkit-scrollbar { display: none; }
 /* 溢出时右缘渐隐，提示还可以横向滑动 */
-.mkt-cats.is-overflow { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.mkt-cats { scroll-padding-inline: 30px; overscroll-behavior-inline: contain; }
+.mkt-cats.is-overflow { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.mkt-cats.has-before { mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
+.mkt-cats.has-before.is-overflow { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+.mkt-cats .mkt-cat:focus-visible { background: var(--bg-hover); color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; }
 .mkt-cat {
   flex-shrink: 0;
   display: inline-flex;
@@ -73,13 +59,13 @@
   transition: background var(--dur-2) var(--ease-standard), color var(--dur-2) var(--ease-standard), border-color var(--dur-2) var(--ease-standard);
 }
 .mkt-cat:hover { background: var(--bg-hover); color: var(--text-1); }
-.mkt-cat.is-on { background: var(--text-1); border-color: var(--text-1); color: var(--bg-main); font-weight: 500; }
-.mkt-cat-count { margin-left: 6px; font-size: 11px; font-variant-numeric: tabular-nums; opacity: 0.6; }
+.mkt-cat.is-on { background: var(--sidebar-selected); border-color: transparent; color: var(--action-ink); font-weight: 550; }
+.mkt-cat-count { margin-left: 6px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-2); }
 
 /* ── ③ 卡片网格 ──────────────────────────────────────────── */
 .mkt-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr));
   gap: 14px;
   transition: opacity var(--dur-3) var(--ease-standard);
 }
@@ -92,17 +78,16 @@
   min-height: 150px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: var(--r-card);
+  border-radius: var(--r-lg);
   background: var(--color-card);
   cursor: pointer;
   outline: none;
-  /* 错峰入场（前 12 张）；抬升用独立的 translate，避免与入场动画持有的 transform 冲突 */
-  animation: mo-rise-in var(--dur-5) var(--spring-soft) both;
-  animation-delay: calc(var(--i, 0) * 34ms * var(--motion-scale));
-  transition: border-color var(--dur-2) var(--ease-standard), box-shadow var(--dur-3) var(--ease-standard), translate var(--dur-spring) var(--spring-bouncy);
+  /* plan-20261212-1：批量展示只在首屏做短错峰，高频筛选后操作立即可见。 */
+  animation: mo-rise-in var(--dur-3) var(--ease-emphasized-decel) backwards;
+  animation-delay: calc(min(var(--i, 0), 5) * var(--dur-1) / 4);
+  transition: border-color var(--dur-2) var(--ease-standard), background-color var(--dur-2) var(--ease-standard);
 }
-.mkt-card:hover { border-color: var(--border-strong); box-shadow: 0 10px 24px rgba(0, 0, 0, calc(0.08 * var(--shadow-strength, 1))); translate: 0 -2px; }
-.mkt-card:focus-visible { border-color: color-mix(in oklab, var(--info) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--info) 18%, transparent); }
+.mkt-card:is(:hover, :focus-visible) { border-color: var(--control-hover); background: var(--bg-elevated); }
 .mkt-card-head { display: flex; align-items: center; gap: 12px; }
 .mkt-card-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .mkt-card-name { font-size: 14px; font-weight: 600; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -163,7 +148,24 @@
 
 /* ── ④ 窄窗口：标题不竖排折行，装饰图让出位置 ───────────── */
 .market-hero-title { flex-wrap: wrap; white-space: nowrap; }
-@media (max-width: 1100px) { .market-hero-art { display: none; } }
+@container market (max-width: 816px) {
+  .mkt-topbar > .ui-seg { width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  .mkt-topbar .ui-seg-item { justify-content: center; flex: 1 0 auto; }
+  .mkt-topbar-right { flex-basis: 100%; }
+  .mkt-search { max-width: none; }
+  .market-hero-art { display: none; }
+  .market-hero { min-height: 0; }
+  .market-inner { padding-top: var(--sp-4); }
+}
+@container market (max-width: 460px) {
+  .mkt-topbar-right .btn { padding-inline: var(--btn-px-xs); }
+  .mkt-search { min-width: 0; }
+  .market-hero-title { font-size: 21px; }
+}
+@container market (max-width: 380px) {
+  .mkt-topbar-right { flex-wrap: wrap; }
+  .mkt-search { flex-basis: calc(100% - 44px); }
+}
 
 /* ── ⑤ 个性化图标：标题小标 + 英雄区插画（组件见 MarketArt.tsx）──────────
  * 入场用 backwards 填充：动画结束后不再持有 transform / rotate，悬停等交互属性才能生效。
@@ -180,13 +182,10 @@
   border-radius: var(--r-lg);
   background: linear-gradient(150deg, var(--m-top), var(--m-deep));
   color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 -2px 0 rgba(0, 0, 0, 0.12), 0 6px 14px color-mix(in oklab, var(--m-deep) 36%, transparent);
+  filter: saturate(.68);
 }
-.mkt-mark::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 55%); pointer-events: none; }
-.mkt-mark-glyph { position: relative; z-index: 1; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.24)); transition: rotate var(--dur-spring) var(--spring-bouncy), scale var(--dur-spring) var(--spring-bouncy); }
-.market-hero-title:hover .mkt-mark-glyph { rotate: -10deg; scale: 1.1; }
-
-.market-hero-art { position: relative; width: 272px; height: 144px; flex-shrink: 0; }
+.mkt-mark-glyph { display: block; }
+.market-hero-art { position: relative; width: 188px; height: 100px; flex-shrink: 0; filter: saturate(.72); }
 .mkt-art { position: absolute; inset: 0; }
 .mkt-art-svg { display: block; width: 100%; height: 100%; overflow: visible; }
 /* 中性部件（技能卡面 / 插座面板）取主题变量，深浅主题都立得住 */
@@ -196,7 +195,7 @@
 .mkt-socket-face { fill: var(--color-card); stroke: var(--border); stroke-width: 1; }
 .mkt-socket-inset { fill: color-mix(in oklab, var(--text-1) 5%, transparent); }
 .mkt-screw { fill: color-mix(in oklab, var(--text-1) 24%, transparent); }
-.mkt-led { fill: #3cc96e; transition: opacity var(--dur-3) var(--ease-standard); animation: mkt-led-on calc(520ms * var(--motion-scale)) var(--ease-standard) calc(620ms * var(--motion-scale)) backwards; }
+.mkt-led { fill: #3cc96e; transition: opacity var(--dur-3) var(--ease-standard); animation: mkt-led-on var(--dur-5) var(--ease-standard) var(--dur-1) backwards; }
 @keyframes mkt-led-on { from { fill: #94a0ae; filter: none; } }
 
 /* 星芒闪烁 / 小圆点漂浮：慢速循环，只做装饰 */
@@ -213,23 +212,23 @@
 :root[data-motion="off"] .mkt-art .mkt-dot { animation: none; }
 
 /* 插件：最后一块拼图从斜上方落下、咔地嵌进缺口；悬停时它跳起来再落回 */
-.mkt-snap { transform-box: fill-box; transform-origin: 50% 50%; transition: translate var(--dur-spring) var(--spring-bouncy), rotate var(--dur-spring) var(--spring-bouncy); animation: mkt-snap-in calc(900ms * var(--motion-scale)) var(--spring-bouncy) calc(160ms * var(--motion-scale)) backwards, mo-fade-in calc(220ms * var(--motion-scale)) ease-out calc(160ms * var(--motion-scale)) backwards; }
+.mkt-snap { transform-box: fill-box; transform-origin: 50% 50%; transition: translate var(--dur-spring) var(--spring-bouncy), rotate var(--dur-spring) var(--spring-bouncy); animation: mkt-snap-in var(--dur-5) var(--spring-bouncy) var(--dur-1) backwards, mo-fade-in var(--dur-3) ease-out var(--dur-1) backwards; }
 @keyframes mkt-snap-in { from { transform: translate(20px, -40px) rotate(18deg); } }
 .mkt-art:hover .mkt-snap { translate: 5px -11px; rotate: 6deg; }
 
 /* 技能：三张卡从叠放状态扇形展开；悬停时张得更开，居中那张微微抬起 */
-.mkt-fan { --k: 1; rotate: calc(var(--a) * var(--k)); transition: rotate var(--dur-spring) var(--spring-bouncy); animation: mkt-fan-open calc(820ms * var(--motion-scale)) var(--spring-bouncy) calc(140ms * var(--motion-scale)) backwards; }
+.mkt-fan { --k: 1; rotate: calc(var(--a) * var(--k)); transition: rotate var(--dur-spring) var(--spring-bouncy); animation: mkt-fan-open var(--dur-5) var(--spring-bouncy) var(--dur-1) backwards; }
 @keyframes mkt-fan-open { from { rotate: 0deg; } }
 .mkt-art:hover .mkt-fan { --k: 1.45; }
-.mkt-fan-front { transition: translate var(--dur-spring) var(--spring-bouncy); animation: mkt-front-rise calc(700ms * var(--motion-scale)) var(--spring-bouncy) calc(80ms * var(--motion-scale)) backwards; }
+.mkt-fan-front { transition: translate var(--dur-spring) var(--spring-bouncy); animation: mkt-front-rise var(--dur-5) var(--spring-bouncy) var(--dur-1) backwards; }
 @keyframes mkt-front-rise { from { transform: translateY(6px); } }
 .mkt-art:hover .mkt-fan-front { translate: 0 -5px; }
 
 /* 连接器：插头顺着线缆滑进插座，指示灯随后点亮，接通处迸出一点电火花；悬停时插头拔出一截，移开又弹回去 */
-.mkt-plug { transition: translate var(--dur-spring) var(--spring-bouncy); animation: mkt-plug-in calc(900ms * var(--motion-scale)) var(--spring-snappy) calc(120ms * var(--motion-scale)) backwards; }
+.mkt-plug { transition: translate var(--dur-spring) var(--spring-bouncy); animation: mkt-plug-in var(--dur-5) var(--spring-snappy) var(--dur-1) backwards; }
 @keyframes mkt-plug-in { from { transform: translateX(-36px); } }
 .mkt-art:hover .mkt-plug { translate: -10px 0; }
 .mkt-art:hover .mkt-led { opacity: 0.25; }
-.mkt-zap { transform-box: fill-box; transform-origin: 50% 100%; transition: opacity var(--dur-2) var(--ease-standard), scale var(--dur-spring) var(--spring-bouncy); animation: mkt-zap-pop calc(700ms * var(--motion-scale)) var(--spring-bouncy) calc(560ms * var(--motion-scale)) backwards; }
+.mkt-zap { transform-box: fill-box; transform-origin: 50% 100%; transition: opacity var(--dur-2) var(--ease-standard), scale var(--dur-spring) var(--spring-bouncy); animation: mkt-zap-pop var(--dur-5) var(--spring-bouncy) var(--dur-1) backwards; }
 @keyframes mkt-zap-pop { from { transform: scale(0.1); opacity: 0; } 40% { opacity: 1; } }
 .mkt-art:hover .mkt-zap { opacity: 0; scale: 0.5; }

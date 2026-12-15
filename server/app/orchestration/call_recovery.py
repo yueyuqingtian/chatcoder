@@ -194,6 +194,10 @@ class RetryBudget:
     def __post_init__(self) -> None:
         self.intervals = tuple(self.intervals)
 
+    @property
+    def exhausted(self) -> bool:
+        return self.attempts >= len(self.intervals)
+
 
 async def recover_model_call(
     *,

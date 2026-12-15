@@ -370,22 +370,30 @@ function DiffView({
   );
 }
 
-export function GitPanel({ sessionId = null, visible = true }: { sessionId?: number | null; visible?: boolean }) {
+export function GitPanel({ sessionId = null, projectId: overrideProjectId = null, visible = true,
+  workspaceRunning, initialFile, onOpenFile, onCompareFile,
+}: {
+  sessionId?: number | null; projectId?: number | null; visible?: boolean;
+  workspaceRunning?: boolean; initialFile?: { path: string; staged: boolean } | null;
+  onOpenFile?: (path: string) => void;
+  onCompareFile?: (path: string, staged: boolean) => void;
+}) {
   // 严格按会话隔离：优先用 RightPanel 传入的 sessionId（所属会话桶）定位项目与 GitScope，
-  // 避免后台保活会话在切换后错读其他会话的项目或主工作树。
+  // 协作模式可直接传入 overrideProjectId 复用完整 Git 变更与分支能力（plan-20261213-collab-overhaul）。
   const activeBucket = usePanelStore((s) => s.activeBucket);
-  const effectiveSessionId = sessionId === undefined ? bucketSessionId(activeBucket) : sessionId;
+  const effectiveSessionId = overrideProjectId != null ? null : sessionId === undefined ? bucketSessionId(activeBucket) : sessionId;
   const fallbackProjectId = useChatStore((s) => s.currentProjectId);
   const sessionProjectId = useChatStore((s) =>
     effectiveSessionId == null ? null : findSession(s, effectiveSessionId)?.project_id ?? null,
   );
-  const projectId = sessionProjectId ?? fallbackProjectId;
-  const isRunning = useChatStore((s) =>
+  const projectId = overrideProjectId ?? sessionProjectId ?? fallbackProjectId;
+  const regularRunning = useChatStore((s) =>
     effectiveSessionId == null
       ? s.isRunning
       : (s.sessionState[effectiveSessionId]?.isRunning ?? (s.currentSessionId === effectiveSessionId && s.isRunning)),
   );
 
+  const isRunning = workspaceRunning ?? regularRunning;
   const [status, setStatus] = useState<GitStatusOut | null>(null);
   const [repos, setRepos] = useState<GitRepoOut[]>([]);
   const [repoSel, setRepoSel] = useState<{ projectId: number | null; rel: string }>({ projectId: null, rel: "" });
@@ -484,12 +492,13 @@ export function GitPanel({ sessionId = null, visible = true }: { sessionId?: num
   const openInFilesPanel = useCallback(
     (relPath: string) => {
       const fullRel = repo ? `${repo}/${relPath}` : relPath;
+      if (onOpenFile) return onOpenFile(fullRel);
       const ps = usePanelStore.getState();
       ps.setPreviewPath(fullRel);
       ps.openPanel();
       ps.openTab("files");
     },
-    [repo],
+    [repo, onOpenFile],
   );
 
   /** 读取仓库状态 */
@@ -740,7 +749,10 @@ export function GitPanel({ sessionId = null, visible = true }: { sessionId?: num
   );
 
   /** 工具卡点击文件 → 切到「变更」视图并展开对应分区的差异 */
-  const gitFocus = usePanelStore((s) => s.gitFocus);
+  const regularFocus = usePanelStore((s) => s.gitFocus);
+  // plan-20261213-collab-parity：协作面板的预览、运行状态与常规标签各自隔离。
+  const [localFocus, setLocalFocus] = useState(() => initialFile ? { ...initialFile, projectId, repo: "" } : null);
+  const gitFocus = overrideProjectId != null ? localFocus : regularFocus;
   useEffect(() => {
     if (!visible || !gitFocus || !status || !reposReady) return;
     if (gitFocus.projectId != null && projectId != null && gitFocus.projectId !== projectId) {
@@ -752,7 +764,8 @@ export function GitPanel({ sessionId = null, visible = true }: { sessionId?: num
       chooseRepo(target);
       return;
     }
-    usePanelStore.getState().clearGitFocus();
+    if (overrideProjectId != null) setLocalFocus(null);
+    else usePanelStore.getState().clearGitFocus();
     const path =
       repo && (gitFocus.path === repo || gitFocus.path.startsWith(`${repo}/`))
         ? gitFocus.path.slice(repo.length + 1)
@@ -778,6 +791,14 @@ export function GitPanel({ sessionId = null, visible = true }: { sessionId?: num
     }
     wasRunning.current = isRunning;
   }, [isRunning, visible, refresh, refreshStashes]);
+
+  useEffect(() => {
+    if (!workspaceRunning || !visible || !reposReady || busy || loading || view !== "changes") return;
+    const timer = window.setTimeout(() => {
+      if (!document.hidden) void refresh();
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [workspaceRunning, visible, reposReady, busy, loading, refresh, view]);
 
   // 会话工具卡里切换分支 / 暂存后广播该事件
   useEffect(() => {
@@ -1161,12 +1182,17 @@ export function GitPanel({ sessionId = null, visible = true }: { sessionId?: num
             <button
               type="button"
               className="gp-row-main"
+              aria-expanded={active}
+              aria-label={"查看差异 " + tipText + "，" + label}
               onClick={() => void openDiff(r.section, r.path)}
             >
               <span className="gp-file-ic"><FileIcon name={name} size={15} /></span>
-              <span className="gp-name">{name}</span>
-              {dir && <span className="gp-dir">{dir}</span>}
-              {r.oldPath && <span className="gp-dir">← {r.oldPath}</span>}
+              <span className="gp-file-text">
+                <span className="gp-name">{name}</span>
+                {(dir || r.oldPath) && (
+                  <span className="gp-dir">{dir.slice(0, -1)}{r.oldPath && " ← " + r.oldPath}</span>
+                )}
+              </span>
               <Tooltip content={label} side="top">
                 <span className={`gp-state ${stateCls}`} aria-label={label}>{letter}</span>
               </Tooltip>
@@ -1260,7 +1286,8 @@ export function GitPanel({ sessionId = null, visible = true }: { sessionId?: num
           {() => (
             <div className="gp-diff-inline">
               <div className="gp-diff-actions">
-                <Button size="xs" variant="ghost" onClick={() => openInFilesPanel(r.path)}>打开文件</Button>
+                {onCompareFile && <Button size="xs" variant="ghost" onClick={() => onCompareFile(repo ? repo+"/"+r.path : r.path, r.section === "staged")}>并排对比</Button>}
+                {!isDeleted && <Button size="xs" variant="ghost" onClick={() => openInFilesPanel(r.path)}>打开文件</Button>}
                 <Button size="xs" variant="ghost" disabled={busy != null}
                   onClick={() => r.section === "staged" ? unstagePaths([r.path]) : stagePaths([r.path])}>
                   {r.section === "staged" ? "取消暂存" : "暂存"}

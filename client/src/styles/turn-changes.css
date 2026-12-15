@@ -57,6 +57,7 @@
    消息流底色是 --bg-panel；卡片用 --bg-elevated（浅色白底、深色亮一档），
    两个主题都能看出层次，又不靠阴影制造「浮起感」。 */
 .tcc-card {
+  container: change-card / inline-size;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
@@ -141,6 +142,26 @@
   transform: rotate(0deg);
 }
 
+.tcc-leading {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+/* plan-20261213-collab-flow-overhaul → plan-20261213-collab-v2：保留增删统计，同时防止中文计数被压成竖排单字。 */
+.tcc-head .tcc-leading + .tcc-count {
+  min-width: 0;
+  flex: 0 1 auto;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+@container change-card (max-width: 360px) {
+  .tcc-head:has(.tcc-leading) { gap: 5px; padding-inline: 5px 8px; }
+  .tcc-head .tcc-leading + .tcc-count { font-size: var(--fs-sm); }
+}
+
 .tcc-count {
   flex: 0 0 auto;
   /* 与消息流正文同字号（--fs-md 即设置里的「对话字号」）：此前 +1px 让表头
@@ -205,7 +226,8 @@
   align-items: center;
   gap: 8px;
   min-height: calc(var(--fs-md, 13px) * 2.7);
-  padding: 0 6px;
+  padding: 0 var(--action-inset-x);
+  margin-inline: -2px;
   border-radius: var(--r-md);
   transition: background var(--dur-2) var(--ease-standard);
 }
@@ -389,26 +411,24 @@
 
 /* ── 窄宽度：目录名先让位，文件名与操作区优先 ─────────────── */
 
-@media (max-width: 520px) {
-  .tcc-dir {
-    display: none;
-  }
-
-  .tcc-name {
-    max-width: none;
-  }
+@container change-card (max-width: 520px) {
+  .tcc-dir { display: none; }
+  .tcc-name { max-width: none; }
 }
 
-/* 极窄（侧边对话等）：只保留「打开 ⌄」的角标入口，避免按钮换行挤压文件名。
-   角标菜单里仍有「审查」以外的全部打开方式与复制路径，功能不丢失。 */
-@media (max-width: 380px) {
-  .tcc-row-ops > .btn-outline {
-    display: none;
+/* plan-20261213-shared-flow：按卡片实际宽度压缩打开分体按钮；保留审查与选择打开方式。 */
+@container change-card (max-width: 414px) {
+  .tcc-row { gap: 6px; }
+  .tcc-split > .btn { display: none; }
+  .tcc-split-caret {
+    border: 1px solid var(--border-strong); border-radius: var(--r-md);
+    height: var(--btn-h-sm); width: var(--btn-h-sm);
   }
-
-  .tcc-split > .btn {
-    display: none;
-  }
+}
+@container change-card (max-width: 310px) {
+  .tcc-row, .tcc-head { flex-wrap: wrap; height: auto; padding-block: 5px; }
+  .tcc-row .tcc-path.btn { min-width: min(65%, 120px); }
+  .tcc-row-ops { margin-inline-start: auto; }
 }
 
 /* plan-20261105-file-review：维持原卡片结构，只收紧纵向节奏，文件主体承担查看入口。 */
@@ -446,7 +466,7 @@
 .rb-file-path { display: block; overflow-wrap: anywhere; }
 .rb-file-path > span { color: var(--text-3); }
 .rb-file-reason { display: block; margin-top: 2px; color: var(--text-3); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.rb-file-state { flex-shrink: 0; color: var(--text-3); font-size: 12px; line-height: 1.5; }
+.rb-file-state { flex-shrink: 0; white-space: nowrap; color: var(--text-3); font-size: 12px; line-height: 1.5; }
 .rb-file-state.is-kept { color: var(--warning); }
 .rb-file-caret { display: flex; flex-shrink: 0; width: 12px; color: var(--text-3); transition: transform var(--dur-3); }
 .rb-file-row[aria-expanded="true"] .rb-file-caret { transform: rotate(90deg); }

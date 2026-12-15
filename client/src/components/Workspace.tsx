@@ -31,7 +31,7 @@ export function Workspace({ nav, onSessionStart }: {
     return (
       <main className="workspace">
         {/* plan-282-1421（第3项）：导航页切换过渡（id=nav 变化即播放一次入场） */}
-        <PageTransition id={nav} className={"ws-body ws-navpage" + (nav === "skills" ? " is-fill" : "")}>
+        <PageTransition id={nav} className="ws-body ws-navpage is-fill">
           {nav === "scheduled" && <ScheduledPage />}
           {/* plan-41-198：左面板「拓展」= 市场视图（浏览与安装）；设置页「扩展管理」只展示
               已安装内容。MarketPanel 自带头部与内容滚动区，容器加 is-fill 让外层不再滚动
@@ -49,7 +49,7 @@ export function Workspace({ nav, onSessionStart }: {
         {/* plan-353-1738 M3（S9）：空态 ⇄ 会话态此前是裸 div 瞬切（外层 id 也不变）。
             这里包一层 PageTransition，让「新建会话 / 退出会话」也有与其它切换一致的入场。
             fill=false：保持原 .ws-body 的盒模型（flex:1 撑满，不引入 height:100%）。 */}
-        <PageTransition id="workspace-empty" fill={false} className="ws-body ws-empty">
+        <PageTransition id="workspace-empty" direction="none" fill={false} className="ws-body ws-empty">
           <PluginSlot slot="empty-state" onStarted={() => onSessionStart?.()} />
         </PageTransition>
       </main>
@@ -59,7 +59,7 @@ export function Workspace({ nav, onSessionStart }: {
   return (
     <main className="workspace workspace-session">
       {/* plan-282-1421（第3项）：会话切换过渡（id=sessionId） */}
-      <PageTransition id={currentSessionId ?? 0} className="ws-body">
+      <PageTransition id={currentSessionId ?? 0} direction="none" className="ws-body">
         <ChatPanel />
       </PageTransition>
       {/* 工作流确认弹层：会话期间只挂载这一处，卡片、胶囊与右侧面板共用同一份确认状态 */}
@@ -78,21 +78,22 @@ export function EmptyState({ onStarted }: { onStarted?: () => void }) {
     <div className="empty-state es-home">
       <div className="es-hero">
         <div className="es-hero-inner mo-stagger">
-          <BadgeHero />
-          <div className="es-headline">
-            <h1 className="es-title">{t("workspace.tagline")}</h1>
-            {/* plan-114-449：当前工作目录嵌进副标语，点文字即可搜索 / 切换 / 新建（与输入框下的 chip 共用列表） */}
-            <div className="es-sub es-sub-ws">
-              <span>在</span>
-              <WorkspaceChip
-                variant="inline"
-                projects={activeProjects}
-                currentId={currentProjectId ?? null}
-                locked={false}
-                onSelect={(id) => useChatStore.setState({ currentProjectId: id })}
-              />
-              <span>和嗒嗒一起，把想法聊成代码</span>
+          <div className="es-welcome">
+            <div className="es-headline">
+              <h1 className="es-title">{t("workspace.tagline")}</h1>
+              {/* plan-114-449：当前工作目录跟随标题，点文字即可搜索 / 切换 / 新建（与输入框下的 chip 共用列表） */}
+              <div className="es-sub es-sub-ws">
+                <span>当前项目</span>
+                <WorkspaceChip
+                  variant="inline"
+                  projects={activeProjects}
+                  currentId={currentProjectId ?? null}
+                  locked={false}
+                  onSelect={(id) => useChatStore.setState({ currentProjectId: id })}
+                />
+              </div>
             </div>
+            <BadgeHero />
           </div>
           <UsageCard />
         </div>

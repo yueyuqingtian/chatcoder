@@ -17,9 +17,8 @@ import re
 from functools import lru_cache
 from typing import Any, Iterable
 
+from app.models.response_text import ZERO_WIDTH_CHAR as ZERO_WIDTH_CHAR
 from app.models.schemas import ChatMessage
-
-ZERO_WIDTH_CHAR = "\u200b"
 
 # 单条关键词最大长度与列表上限（防异常超长输入拖慢正则编译/匹配）
 MAX_KEYWORD_LENGTH = 80

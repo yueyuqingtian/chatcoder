@@ -1,0 +1,48 @@
+/* plan-20261213-tool-arguments：跟随实际可用列宽收排，长命令、带空格的路径与连续字符均可换行。 */
+.co-parameters {
+  container-type: inline-size;
+  min-width: 0;
+  line-height: 1.55;
+  text-align: start;
+  color: var(--text-1);
+  white-space: normal;
+}
+.co-parameters-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-light);
+  font-size: var(--fs-sm, 0.92em);
+  max-height: 18em;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.co-parameter {
+  display: grid;
+  grid-template-columns: minmax(0, min(6em, 26%)) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+.co-parameter :is(dt, dd) {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  line-height: 1.55;
+}
+.co-parameter dt { color: var(--text-2); }
+.co-parameter dd { font-family: var(--font-mono); white-space: pre-wrap; color: var(--text-1); }
+.co-parameters > .btn { max-width: 100%; margin-top: 4px; color: var(--text-2); }
+.co-parameters > .btn .tc-chevron { opacity: 1; margin: 0; }
+.co-parameters .tc-collapse-inner { min-width: 0; }
+.co-parameters .tc-plain { overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+@container (max-width: 275px) {
+  .co-parameter { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .co-parameter dt { font-weight: 500; }
+  .co-parameters-fields { gap: 8px; }
+}

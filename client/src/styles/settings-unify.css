@@ -31,6 +31,102 @@
 /* ── ④ 页内分段标签：与下方内容拉开间距（执行策略 / 电脑操控） ── */
 .perm-tabs-bar { margin-bottom: var(--sp-4); }
 
+/* plan-20261212-1：窄栏优先保证表单标题可读，宽控件独占下一行。 */
+.settings-sidebar .settings-return, .settings-sidebar .sb-list { padding-inline: var(--sp-4); }
+.settings-sidebar .settings-return { flex: none; }
+.settings-sidebar .settings-return .sb-back-item { margin: 4px 0; }
+/* plan-20261213-2：导航高亮只改变颜色，指针移过已选项时不改变字重、位置与图标。 */
+.settings-sidebar .sb-nav-item:is(:hover, :focus-visible) .sb-nav-icon { color: inherit; }
+.settings-sidebar .sb-back-item, .settings-sidebar .sb-nav-item {
+  justify-content: flex-start;
+  border-color: transparent;
+  text-align: left;
+  font-size: var(--sidebar-fs);
+  line-height: var(--lh-label);
+  padding-inline: var(--btn-px-xs);
+}
+.settings-sidebar .sb-section-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.settings-sidebar .sb-section-group + .sb-section-group { margin-top: var(--sp-3); }
+.settings-sidebar .sb-section-label { padding-inline: var(--sp-3); font-size: 12px; font-weight: 550; line-height: 1.5; }
+.sidebar.settings-sidebar .sb-nav-item.active { color: var(--sidebar-focus); font-weight: 600; background: var(--sidebar-selected); }
+.settings-tex-host .ui-page-inner { container: preferences / inline-size; gap: var(--sp-6); }
+.settings-tex-host .ui-page.is-fill { padding-bottom: var(--sp-4); }
+.settings-tex-host .ui-page-head { gap: var(--sp-3) var(--sp-5); }
+.settings-tex-host .ui-page-heading { flex: 1 1 300px; }
+.settings-tex-host .ui-page-subtitle { margin-top: 2px; text-wrap: pretty; line-height: var(--lh-description); }
+.settings-tex-host :is(.ui-page-title, .ui-section-title, .ui-page-subtitle, .ui-section-desc) { overflow-wrap: anywhere; }
+.settings-tex-host :is(.ui-page-head-actions, .ui-toolbar-end, .ui-section-actions) { row-gap: var(--sp-2); }
+.settings-tex-host .ui-list-row-meta { line-height: var(--lh-label); }
+.settings-tex-host .ui-page { scroll-padding-block: var(--sp-4); overscroll-behavior: contain; }
+.settings-tex-host .ui-page-head-actions { flex-wrap: wrap; max-width: 100%; }
+.settings-tex-host .ui-section-head { align-items: center; gap: var(--sp-2) var(--sp-4); }
+.settings-tex-host .ui-section-actions { flex-wrap: wrap; max-width: 100%; gap: 4px; }
+.settings-tex-host .ui-section-desc { color: var(--text-2); line-height: var(--lh-description); }
+.settings-tex-host .ui-list-row-name { line-height: var(--lh-label); font-weight: 550; }
+.settings-tex-host .ui-list-row-actions { gap: 4px; }
+.settings-tex-host .ui-card-row, .settings-tex-host .ui-list-row {
+  transition: background-color var(--dur-2) var(--ease-standard);
+}
+.settings-tex-host .ui-card-row:has(.ui-card-row-control):hover:not(.is-disabled) {
+  background-color: var(--surface);
+}
+.settings-tex-host .ui-empty-title { color: var(--text-1); font-weight: 550; }
+.settings-tex-host .ui-empty-desc { color: var(--text-2); text-wrap: pretty; }
+.settings-tex-host .ui-empty-dada .dada-sketch { color: var(--action-ink); }
+.settings-tex-host .ui-page-cards { gap: var(--sp-6); }
+.settings-tex-host .ui-card-row-desc,
+.settings-tex-host .ui-list-row-desc { margin-top: 4px; line-height: var(--lh-description); color: var(--text-2); overflow-wrap: anywhere; }
+.settings-tex-host .ui-card-row-title { font-weight: 550; line-height: var(--lh-label); }
+.settings-tex-host .ui-card-row:has(+ .world-grid) { border-bottom: none; }
+.settings-tex-host .ui-card-row:has(:focus-visible) { background: var(--surface); }
+/* plan-20261213-appearance：字号改变时轨道宽度保持稳定；窄窗下让文案和控件自然分行。 */
+.appearance-range .ui-slider-row { width: 220px; }
+.appearance-range .ui-slider-value {
+  min-width: 70px;
+  color: var(--text-1);
+  font-weight: 550;
+  white-space: nowrap;
+}
+@container preferences (max-width: 540px) {
+  .ui-card-row:has(.ui-card-row-control):not(.is-compact):not(:has(.ui-card-row-control > :is(.ui-switch-root, .btn):only-child)) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-3);
+  }
+  .ui-card-row .ui-card-row-control { justify-content: flex-start; flex-wrap: wrap; max-width: 100%; }
+  .ui-card-row .ui-slider-row { width: 100%; }
+  .appearance-range .ui-slider-row { flex: 1; width: auto; }
+  .appearance-range .ui-card-row-control { flex-wrap: nowrap; }
+  .ui-card-row .ui-select-trigger { max-width: 100%; }
+  .settings-tex-host .ui-page-heading { flex-basis: 236px; }
+  .ui-page-head .ui-page-title { font-size: 21px; }
+  .ui-page-head .ui-page-symbol { width: 38px; height: 38px; }
+  .settings-tex-host .ui-page-head-actions { margin-left: auto; }
+  .ui-card-row-control > :is(.ui-input-wrap, .ui-input, .ui-seg) { max-width: 100%; }
+  .ui-card-row-control .ui-seg { overflow-x: auto; }
+  .ui-card-row-control .ui-seg-item { flex-shrink: 0; }
+  .ui-section .ui-list-row-actions { flex-wrap: wrap; }
+  .world-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 164px), 1fr)); }
+  .world-grid .world-card { gap: var(--sp-2); }
+  .world-card-art { width: 44px; }
+  .settings-tex-host .ui-card-row-control > div { min-width: 0; max-width: 100%; }
+  .settings-tex-host .ui-card-row-control > div:not([class]) { flex-wrap: wrap; }
+  .settings-tex-host .ui-section :is(.ui-list-row, .ui-card-row) { padding: var(--sp-4); }
+  .settings-tex-host .ui-list-row { gap: var(--sp-3); }
+  .settings-tex-host :is(.ui-page-cards,.settings-card-stack,.sc-page) { gap: var(--sp-5); }
+  .world-card-mood { font-size: var(--fs-sm); }
+}
+@container preferences (max-width: 660px) {
+  .models-page .models-body:not(.is-empty) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(76px, 25%) minmax(0, 1fr);
+  }
+  .models-page .models-side { border-right: none; border-bottom: 1px solid var(--border); }
+  .models-page .models-detail { padding: var(--sp-4); min-width: 0; }
+  .models-page .models-field.is-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-2); }
+  .models-page .models-detail-title-row { min-width: 0; flex-wrap: nowrap; }
+}
+
 /* ── 卡片与行标准对齐（Group B：统一 .settings-card/.settings-row 与 .ui-card/.ui-card-row/.ui-list） ── */
 .settings-card,
 .ui-card,
@@ -38,14 +134,11 @@
 .sc-list,
 .settings-resource-list {
   border-radius: var(--r-lg);
-  border: 1px solid var(--border-light, var(--border));
-  background: var(--bg-main);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-xs);
 }
-.ui-section .ui-list {
-  background: var(--bg-main);
-  border-color: var(--border-light, var(--border));
-}
+
 .settings-row,
 .ui-card-row,
 .ui-section .ui-card-row,
@@ -61,7 +154,8 @@
 .ui-list-row-name,
 .sc-row-title,
 .settings-resource-name {
-  font-size: 13.5px;
+  font-size: 14px;
+  line-height: var(--lh-label);
 }
 .settings-card-stack,
 .sc-page {
@@ -139,6 +233,18 @@
 .archive-toolbar {
   padding: 12px var(--sp-5);
   border-bottom: 1px solid var(--border-light, var(--border));
+}
+.archive-toolbar:last-child { border-bottom: 0; }
+.settings-tex-host .sc-row-title { overflow-wrap: anywhere; }
+.settings-tex-host .sc-row-desc { color: var(--text-2); line-height: var(--lh-label); }
+@container preferences (max-width: 520px) {
+  .archive-panel .sc-row {
+    display: grid; grid-template-columns: 16px 32px minmax(0, 1fr);
+    align-items: start; gap: var(--sp-3); padding: var(--sp-4);
+  }
+  .archive-panel .sc-row > :first-child { display: grid; place-items: center; min-height: 32px; }
+  .archive-panel .sc-row-actions { grid-column: 3; margin-inline-start: 0; flex-wrap: wrap; }
+  .archive-panel .sc-row-title { line-height: var(--lh-label); }
 }
 .archive-toolbar .archive-search-input {
   flex: 1 1 200px;
@@ -225,8 +331,7 @@
   border-radius: var(--r-md); font-size: 13px; color: var(--text-1);
 }
 .models-side-item:hover { background: var(--bg-hover); }
-.models-side-item.active { background: var(--color-card); box-shadow: 0 1px 2px rgba(20, 20, 30, .06), 0 0 0 1px var(--border-light, var(--border)); font-weight: 500; }
-:root[data-theme="dark"] .models-side-item.active { background: var(--bg-active); box-shadow: none; }
+.models-side-item.active { background: var(--action-tint); color: var(--action-ink); font-weight: 600; }
 .models-side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 行尾槽位：状态点与拖拽手柄同一位置，悬停时互换（此前手柄在行首绝对定位，压在图标上） */
 .models-side-tail { position: relative; display: grid; place-items: center; width: 20px; height: 20px; flex-shrink: 0; }
@@ -398,15 +503,16 @@
 /* ── ⑤ 记忆页 / 拓展页（plan-114-452） ───────────────────────
  * 记忆页：页头 → AI 开关组 → 工具条 → 单张列表卡；卡片本身是滚动边界，滚动条在卡片内侧，
  *   组头吸顶、批量操作在卡片顶部的固定表头行（无选中时仍占位 ⇒ 全选 / 取消不引起换行或跳变）。
- * 工具条 .is-nowrap：左分段标签不收缩，右侧搜索框吃剩余宽度（窄窗收缩而非折行）。 */
-.ui-toolbar.is-nowrap { flex-wrap: nowrap; }
-.ui-toolbar.is-nowrap > :first-child { flex-shrink: 0; }
-.ui-toolbar.is-nowrap .ui-toolbar-end { flex: 1 1 0; justify-content: flex-end; }
-.ui-toolbar.is-nowrap .ui-toolbar-search,
-.ui-toolbar.is-nowrap .inst-search { flex: 1 1 140px; width: auto; min-width: 120px; max-width: 240px; }
-.ui-toolbar.is-nowrap .ui-toolbar-end > * { flex-shrink: 0; }
-.ui-toolbar.is-nowrap .ui-toolbar-end > .ui-toolbar-search,
-.ui-toolbar.is-nowrap .ui-toolbar-end > .inst-search { flex-shrink: 1; }
+ * plan-20261213-1：筛选与搜索按内容宽度换行，来源筛选出现时也不覆盖分类标签。 */
+.ui-toolbar.is-nowrap { flex-wrap: wrap; }
+.ui-toolbar.is-nowrap > .ui-seg { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.ui-toolbar.is-nowrap .ui-toolbar-end { flex: 1 1 180px; justify-content: flex-end; flex-wrap: wrap; }
+.ui-toolbar.is-nowrap .ui-toolbar-search { flex: 1 1 150px; width: auto; min-width: 120px; max-width: 260px; }
+@container preferences (max-width: 600px) {
+  .ui-toolbar.is-nowrap .ui-toolbar-search { max-width: none; }
+  .ui-toolbar.is-nowrap .ui-seg-item { flex-shrink: 0; padding-inline: var(--sp-3); }
+}
+
 
 .mem-page { padding-bottom: var(--sp-5); }
 .mem-listcard { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-color: var(--border-light, var(--border)); }
@@ -454,15 +560,52 @@
 .mem-more-hint { padding: 14px var(--sp-5) 6px; text-align: center; font-size: 12px; color: var(--text-3); }
 
 /* 拓展页：行等高（无描述的行不再比有描述的矮）；滚动条悬浮在内容列外侧，卡片右缘与工具条对齐 */
-.inst-row { min-height: 64px; }
+/* plan-20261213-2：分类按实际计数占宽，右侧来源固定、搜索可伸缩。窄窗口两组分别占满一行。 */
+.inst-toolbar.ui-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(328px, 1fr);
+  gap: var(--sp-4);
+  flex: none;
+}
+.inst-toolbar .ui-seg { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.inst-toolbar .ui-seg .ui-seg-item {
+  flex: 1 0 auto; justify-content: center; gap: 4px;
+  height: calc(var(--ctl-h-md) - 6px); padding-inline: clamp(7px, 1.3cqi, 12px);
+}
+.inst-toolbar .ui-toolbar-end { gap: 8px; margin: 0; justify-content: flex-end; }
+.inst-toolbar .ui-select-trigger { flex: none; width: 108px; font-size: var(--fs-label); }
+.inst-toolbar .ui-toolbar-search { flex: 1 1 auto; width: auto; min-width: 0; max-width: 264px; }
+.inst-toolbar .ui-input { font-size: var(--fs-label); }
+.inst-row { min-height: 64px; align-items: center; gap: var(--sp-4); }
+.inst-row .inst-hit { gap: var(--sp-4); align-items: center; }
+.inst-row .inst-name { line-height: var(--lh-label); }
+.inst-row .inst-desc { margin-top: 0; line-height: var(--lh-description); }
+.inst-row .inst-actions .sb-hover-actions { gap: 2px; }
+@container preferences (max-width: 699px) {
+  .inst-toolbar.ui-toolbar { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+  .inst-toolbar .ui-toolbar-search { max-width: none; }
+  .inst-row { padding-inline: var(--sp-4); }
+}
+@container preferences (max-width: 359px) {
+  .inst-toolbar .ui-toolbar-end { flex-wrap: wrap; }
+  .inst-toolbar .ui-toolbar-search { order: -1; flex-basis: 100%; }
+  .inst-toolbar .ui-select-trigger { flex: 1; }
+  .inst-row { gap: var(--sp-3); flex-wrap: wrap; }
+  .inst-row .inst-actions { margin-left: auto; }
+}
 .inst-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inst-name .sb-badge { flex-shrink: 0; }
 .inst-row .inst-desc { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .inst-desc.is-empty { opacity: .6; }
-.inst-scroll { scrollbar-gutter: auto; margin-right: -14px; padding-right: 14px; }
+.inst-scroll { scrollbar-gutter: auto; }
 
-/* 归档页批量工具条：计数文本定宽（1 位 → 3 位数字不推挤右侧按钮），整行不折行 */
-.archive-toolbar { flex-wrap: nowrap; }
+/* plan-20261213-1：小窗口优先保留完整搜索和恢复入口。 */
+.archive-toolbar .ui-toolbar-end { flex-wrap: wrap; gap: 4px; }
+@container preferences (max-width: 550px) {
+  .archive-toolbar .archive-search-input { flex-basis: 100%; }
+  .archive-toolbar .ui-toolbar-end { width: 100%; }
+  .archive-toolbar .archive-picked { margin-right: auto; text-align: left; }
+}
 .archive-picked { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .archive-toolbar > .btn { flex-shrink: 0; }
 

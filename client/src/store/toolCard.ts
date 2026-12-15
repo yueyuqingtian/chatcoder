@@ -191,10 +191,10 @@ export function useSectionsOf(sessionId: number | null): SectionMap {
 }
 
 /** 订阅某会话是否想要展开卡片：会话里有手动记录取记录，否则取全局默认形态。 */
-export function useWantExpanded(sessionId: number | null): boolean {
+export function useWantExpanded(sessionId: number | null, allowDefaultExpansion = true): boolean {
   const own = useToolCardStore((s) => (sessionId == null ? undefined : s.expandedBySession[sessionId]));
   const defaultForm = useToolCardStore((s) => s.defaultForm);
-  return own ?? defaultForm === "expanded";
+  return own ?? (allowDefaultExpansion && defaultForm === "expanded");
 }
 
 /** 修改全局默认并「修改即保存」：先写 store（界面立即跟随），再落后端；落库失败只影响下次启动。 */

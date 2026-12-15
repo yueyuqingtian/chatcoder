@@ -1,9 +1,11 @@
-"""plan-290: 凭据冷却策略单测。
+"""凭据冷却与重试期间状态的数据库回归（plan-290、plan-20261126-credential-retry）。
 
 两条规则：
 1. 连续失败达阈值才冷却——单次抖动只累计 fail_count，凭据仍可用；
 2. 供应商只有一个凭据时永不冷却（冷却等于全局不可用，没有备选可切）。
 """
+from types import SimpleNamespace
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -28,8 +30,8 @@ async def db(tmp_path):
     _we.configure(None)
 
 
-async def _make_creds(db, provider_name: str, n: int) -> tuple[int, list[int]]:
-    provider = Provider(tenant_id=1, name=provider_name, api_format="openai",
+async def _make_creds(db, provider_name: str, n: int, *, api_format: str = "openai") -> tuple[int, list[int]]:
+    provider = Provider(tenant_id=1, name=provider_name, api_format=api_format,
                         base_url="https://x.example/v1")
     db.add(provider)
     await db.flush()
@@ -104,6 +106,82 @@ async def test_success_resets_fail_count(db):
     assert c.fail_count == 0
     assert c.status == "ok"
     assert c.last_error is None
+
+
+async def test_legacy_cooldown_waits_for_retry_budget_and_keeps_only_enabled_account(db, monkeypatch):
+    monkeypatch.setattr(cs.settings, "provider_credential_fail_threshold", 3)
+    _, (first, second) = await _make_creds(db, "重试中的账号", 2, api_format="ta3")
+    for attempt in range(1, 5):
+        assert not await cs.mark_failed(db, first, "503 bad gateway", allow_cooldown=False)
+        credential = await _reload(db, first)
+        assert credential.fail_count == attempt
+        assert credential.is_active and credential.status == "ok" and credential.cooldown_until is None
+    assert await cs.mark_failed(db, first, "503 bad gateway")
+    assert (await _reload(db, first)).status == "cooldown"
+
+    disabled = await _reload(db, second)
+    disabled.is_active = False
+    disabled.status = "disabled"
+    await db.commit()
+    assert not await cs.mark_failed(db, first, "503 bad gateway")
+    assert not await cs.mark_failed(db, second, "503 bad gateway")
+    assert (await _reload(db, first)).status == "ok"
+    assert (await _reload(db, second)).status == "disabled"
+
+
+async def test_batched_health_persists_actual_cooldown_and_recovery(db, monkeypatch):
+    monkeypatch.setattr(cs.settings, "provider_credential_fail_threshold", 3)
+    monkeypatch.setattr(cs, "_state", {})
+    monkeypatch.setattr(cs, "_pending_flush", set())
+    monkeypatch.setattr(cs, "_flusher", None)
+    _, (first, _) = await _make_creds(db, "健康状态落盘", 2)
+
+    cs.report_success(first)
+    await cs._flusher
+    cs.report_failure(first, "502 upstream")
+    await cs._flusher
+    assert (await _reload(db, first)).fail_count == 1
+    cs.report_success(first)
+    await cs._flusher
+    assert (await _reload(db, first)).fail_count == 0
+
+    for _ in range(3):
+        cs.report_failure(first, "503 upstream", allow_cooldown=False)
+    await cs._flusher
+    credential = await _reload(db, first)
+    assert credential.fail_count == 3 and credential.status == "ok"
+    assert credential.cooldown_until is None
+
+    cs.report_failure(first, "503 upstream", allow_cooldown=False)
+    cs.report_failure(first, "503 upstream")
+    await cs._flusher
+    credential = await _reload(db, first)
+    assert credential.fail_count == 5 and credential.status == "cooldown"
+    assert credential.is_active and credential.cooldown_until is not None
+
+    cs.report_success(first)
+    await cs._flusher
+    credential = await _reload(db, first)
+    assert credential.fail_count == 0 and credential.status == "ok"
+    assert credential.cooldown_until is None and credential.last_error is None
+
+
+async def test_ta3_retry_selects_cooled_backup_and_keeps_legacy_policy(db, monkeypatch):
+    from app.models import registry
+
+    provider_id, (first, second, third) = await _make_creds(db, "TA3 备用账号", 3, api_format="ta3")
+    backup = await _reload(db, second)
+    backup.status = "cooldown"
+    backup.cooldown_until = "2099-01-01T00:00:00+00:00"
+    disabled = await _reload(db, third)
+    disabled.is_active = False
+    await db.commit()
+
+    monkeypatch.setattr(registry, "_build_provider", lambda **kwargs: SimpleNamespace())
+    model = SimpleNamespace(provider_id=provider_id, name="测试模型")
+    provider, _, credential_id = await registry.ModelRegistry().next_provider_for_model(db, model, {first})
+    assert credential_id == second
+    assert provider.credential_row_id == second and provider.credential_legacy
 
 
 async def test_populated_single_credential_cool_state_is_ignored(db):

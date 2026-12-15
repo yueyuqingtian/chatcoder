@@ -9,21 +9,21 @@
  *  · 键盘：↑↓ 移动、→ 展开 / 进入、← 折叠 / 回父级、Enter 打开、Home / End；
  *  · 预览头：路径面包屑（点目录 → 在树里定位）+ 分段切换（变更对比 / 当前内容，预览 / 源码）+ 外部打开 + 关闭；
  *  · 没有预览时树占满整个面板，打开预览后树收成侧栏（宽度带弹簧过渡）。 */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FileDiffView } from "./FileDiffView";
 import { ResourceLoading } from "./ResourceLoading";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { api, previewApi, type PreviewSource, type TreeNode } from "../../api/client";
+import { api, previewApi, type GitStatusOut, type PreviewSource, type TreeNode } from "../../api/client";
 import { useChatStore } from "../../store/chat";
-import { bucketKeyOf, usePanelStore } from "../../store/panel";
-import { IconArrowLeft, IconArrowToggle, IconAt, IconChevronLeft, IconChevronRight, IconCopy, IconExternalLink, IconFileSearch, IconFolderPlus, IconMoreHorizontal, IconPanelLeft, IconPlus, IconSearch, IconX, IconFolderTree } from "../icons";
+import { useUiStore } from "../../store/ui";
+import { bucketKeyOf, usePanelStore, type DiffPreview } from "../../store/panel";
+import { IconArrowLeft, IconArrowToggle, IconAt, IconChevronLeft, IconChevronRight, IconCopy, IconExternalLink, IconFilePlus, IconFolder, IconFolderOpen, IconFolderPlus, IconListFilter, IconLocate, IconMoreHorizontal, IconPanelLeft, IconSearch, IconX } from "../icons";
 import ResourcePreview from "./ResourcePreview";
 import { Button, Collapse, Empty, FormDialog, IconButton, Input, Menu, Segmented, Tooltip } from "../ui";
 import { PointContextMenu } from "../ui/ContextMenu";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { FileIcon } from "../iconkit/FileIcon";
 import { ProjectIcon } from "../project/ProjectIcon";
-import { projectColorKey, projectIconKey } from "../project/projectMeta";
 import { recordComponentRender } from "../../perf/metrics";
 import { isBusy, subscribe } from "../../perf/bus";
 
@@ -133,11 +133,13 @@ interface FlatRow {
   node: TreeNode;
   depth: number;
   open: boolean;
+  directory?: string;
   /** 过滤命中的字符区间（用于高亮） */
   hit: [number, number] | null;
 }
 
-const ROW_H = 28;
+const ROW_H = 30;
+const RESULT_H = 46;
 
 /** 面板窄于此值时，目录树与预览不再并排（各 200px 上下的代码预览根本放不下）：打开预览就占满面板，用「返回」回到目录树 */
 const NARROW_PX = 540;
@@ -207,23 +209,54 @@ function Hit({ text, range }: { text: string; range: [number, number] | null }) 
   return <>{text.slice(0, range[0])}<mark className="ft-mark">{text.slice(range[0], range[1])}</mark>{text.slice(range[1])}</>;
 }
 
-export function FileTreePanel({ visible = true, sessionId = null }: { visible?: boolean; sessionId?: number | null }) {
-  // plan-75-334 阶段0：记录组件渲染（仅采集期间统计，零开销）
-  recordComponentRender("filePanel");
+/** plan-20261213-files-unified：复用目录和查看器；房间的选中项、差异与引用不写常规会话桶。 */
+export interface CollaborationFilesHost {
+  roomId: number;
+  projectId: number;
+  path: string | null;
+  line?: number | null;
+  target?: PreviewSource | null;
+  requestId: number;
+  revision: string;
+  diff: DiffPreview | null;
+  comparing: boolean;
+  status: GitStatusOut | null;
+  refresh: () => void;
+  select: (path: string | null, target?: PreviewSource) => void;
+  reference: (path: string) => void;
+}
 
-  const session = useChatStore((s) => s.sessions.find(x => x.id === sessionId));
-  const currentProjectId = session?.project_id ?? null;
+export function FileTreePanel({ visible = true, sessionId = null, collaboration }: {
+  visible?: boolean; sessionId?: number | null; collaboration?: CollaborationFilesHost;
+}) {
+  recordComponentRender("filePanel");
+  const session = useChatStore((s) => collaboration ? undefined : s.sessions.find(x => x.id === sessionId));
+  const currentProjectId = collaboration?.projectId ?? session?.project_id ?? null;
   const projects = useChatStore((s) => s.projects);
-  const previewRequestId = usePanelStore((s) => s.buckets[bucketKeyOf(sessionId)]?.previewRequestId ?? 0);
-  const previewTarget = usePanelStore((s) => s.buckets[bucketKeyOf(sessionId)]?.previewTarget ?? null);
-  const previewPath = usePanelStore((s) => s.buckets[bucketKeyOf(sessionId)]?.previewPath ?? null);
-  const previewLine = usePanelStore((s) => s.buckets[bucketKeyOf(sessionId)]?.previewLine ?? null);
-  const setPreviewPath = usePanelStore((s) => s.setPreviewPath);
-  const turnFileReview = usePanelStore(s => s.buckets[bucketKeyOf(sessionId)]?.turnFileReview ?? null);
-  const diffPreview = usePanelStore((s) => s.buckets[bucketKeyOf(sessionId)]?.diffPreview ?? null);
-  // 按本实例所属会话桶读取「计划查看后收起目录树」请求（各会话的文件面板常驻挂载，不能共用投影值）
-  const planCollapsePending = usePanelStore((s) => s.buckets[bucketKeyOf(sessionId)]?.planCollapsePending ?? false);
-  const turnChanges = useChatStore((s) => s.turnChanges);
+  const bucket = usePanelStore(s => collaboration ? undefined : s.buckets[bucketKeyOf(sessionId)]);
+  const previewRequestId = collaboration?.requestId ?? bucket?.previewRequestId ?? 0;
+  const previewTarget = collaboration?.target ?? bucket?.previewTarget ?? null;
+  const previewPath = collaboration?.path ?? bucket?.previewPath ?? null;
+  const previewLine = collaboration?.line ?? bucket?.previewLine ?? null;
+  const selectRegularFile = usePanelStore(s => s.setPreviewPath);
+  const setPreviewPath = collaboration?.select ?? selectRegularFile;
+  const turnFileReview = bucket?.turnFileReview ?? null;
+  const diffPreview = collaboration?.diff ?? bucket?.diffPreview ?? null;
+  const planCollapsePending = bucket?.planCollapsePending ?? false;
+  const turnChanges = useChatStore(s => collaboration ? undefined : s.turnChanges);
+  const hostRef = useRef(collaboration);
+  hostRef.current = collaboration;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  function currentPreview() {
+    if (!mounted.current) return null;
+    if (collaboration) return hostRef.current;
+    const panel = usePanelStore.getState();
+    return panel.activeBucket === bucketKeyOf(sessionId) ? { path: panel.previewPath, requestId: panel.previewRequestId } : null;
+  }
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [openPaths, updateOpenPaths] = useState<Set<string>>(new Set());
   const openPathsRef = useRef(openPaths);
@@ -257,7 +290,7 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
   const [contentError, setContentError] = useState<string | null>(null);
   useEffect(()=>setContentError(null),[previewPath,previewTarget]);
   // v11: 变更对比 / 当前内容 视图切换（仅当 diff 与当前文件匹配时生效）
-  const [diffLayout, setDiffLayout] = useState("side");
+  const [diffLayout, setDiffLayout] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"diff" | "content">("diff");
   // v17: Markdown 文件支持 预览/源码 切换（默认预览渲染）
   const panelRef = useRef<HTMLDivElement>(null);
@@ -282,10 +315,14 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
 
   const project = projects.find((p) => p.id === currentProjectId);
   const projectRoot = session?.worktree_path || project?.path || "";
-  const workspaceKey = JSON.stringify([currentProjectId, projectRoot, sessionId]);
+  const workspaceKey = JSON.stringify([currentProjectId, projectRoot, sessionId, collaboration?.roomId]);
   const workspaceRef = useRef(workspaceKey);
   workspaceRef.current = workspaceKey;
-  const projectSource = (path: string): Extract<PreviewSource,{source:"project"}> | null => sessionId != null && currentProjectId != null ? {source:"project", session_id:sessionId, project_id:currentProjectId, path} : null;
+  const projectSource = (path: string): Extract<PreviewSource,{source:"project"|"collaboration"}> | null => {
+    if (currentProjectId == null) return null;
+    if (collaboration) return {source:"collaboration", room_id:collaboration.roomId, project_id:currentProjectId, path};
+    return sessionId == null ? null : {source:"project", session_id:sessionId, project_id:currentProjectId, path};
+  };
   const resourceSource = previewTarget ?? (previewPath ? projectSource(previewPath) : null);
   /** 预览文件的相对路径 / 树节点路径 / 比较键 */
   const previewRel = previewPath ? relativeTo(projectRoot, previewPath) : "";
@@ -328,8 +365,12 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
    *  同一文件在同一个 turn 中被二次修改（行数变化）也会换签名 → 重新读盘，
    *  保持「文件落盘后重新读取真实磁盘内容」的语义；其它文件变化则签名不变、不读盘。 */
   const previewChangeSignature = useMemo(() => {
-    if (!previewPath) return "";
-    const norm = previewPath.replace(/\\/g, "/");
+    // previewTarget（文件树/变更卡直接打开的 project 源）同样要按写盘事件刷新，
+    // 否则 AI 改完图片后已打开的面板会一直停在旧图上。
+    const diskPath = previewPath ?? (previewTarget?.source === "project" ? previewTarget.path : null);
+    if (!diskPath) return "";
+    if (!turnChanges) return collaboration?.revision ?? "";
+    const norm = diskPath.replace(/\\/g, "/");
     const parts: string[] = [];
     for (const key of Object.keys(turnChanges)) {
       for (const c of turnChanges[Number(key)] ?? []) {
@@ -338,7 +379,7 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
       }
     }
     return parts.join("|");
-  }, [turnChanges, previewPath]);
+  }, [turnChanges, previewPath, previewTarget, collaboration?.revision]);
 
   // v11: 当前是否处于 diff 视图（diffPreview 与预览文件匹配）
   const hasDiff = diffPreview != null && diffPreview.path === previewPath;
@@ -447,11 +488,11 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
     return () => { refreshRequest.current?.abort(); treeGeneration.current++; loadedScope.current = ""; };
   }, [currentProjectId, projectRoot, sessionId]);
   useEffect(() => {
-    const scope = `${workspaceKey}:${showHidden}`;
+    const scope = JSON.stringify([workspaceKey, showHidden, collaboration?.revision]);
     if (!visible || loadedScope.current === scope) return;
     loadedScope.current = scope;
     void loadTree();
-  }, [visible, workspaceKey, showHidden]);
+  }, [visible, workspaceKey, showHidden, collaboration?.revision]);
 
   useEffect(() => {
     setSearchResults([]);
@@ -479,7 +520,8 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
   const refreshMarks = async (stillCurrent: () => boolean) => {
     if (currentProjectId == null) return;
     try {
-      const status = await api.gitStatusAll(currentProjectId, { sessionId });
+      const status = collaboration ? collaboration.status : await api.gitStatusAll(currentProjectId, { sessionId });
+      if (!status) { if (stillCurrent()) setGitMarks(new Map()); return; }
       const marks = new Map<string, string>();
       for (const group of [status.staged, status.unstaged, status.untracked, status.conflicts]) {
         for (const file of group) {
@@ -498,9 +540,10 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
     let current = true;
     const refresh = () => void refreshMarks(() => current);
     refresh();
+    if (collaboration) return () => { current = false; };
     const timer = window.setInterval(refresh, 10000);
     return () => { current = false; window.clearInterval(timer); };
-  }, [visible, currentProjectId, projectRoot, sessionId, turnChanges]);
+  }, [visible, currentProjectId, projectRoot, sessionId, turnChanges, collaboration?.status]);
 
   useEffect(() => {
     if (!previewPath) return;
@@ -516,25 +559,63 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
     });
   }, [previewPath, projectRoot]);
 
-  const openExternal = (relOrAbsPath: string) => {
-    if (!relOrAbsPath) return;
-    let full = relOrAbsPath;
-    if (projectRoot) {
-      const pRoot = projectRoot.replace(/\\/g, "/").replace(/\/$/, "");
-      const cleanRel = relOrAbsPath.replace(/\\/g, "/").replace(/^\.\//, "");
-      if (!cleanRel.startsWith(pRoot) && !/^[A-Za-z]:\//.test(cleanRel) && !cleanRel.startsWith("/")) {
-        full = `${pRoot}/${cleanRel}`;
+  // 只接受经预览服务验证过的本项目路径；不把模型生成的相对路径直接交给桌面端。
+  const openExternal = async (path: string, target: "default" | "explorer" | "vscode" | "idea" = "default") => {
+    const source = projectSource(path);
+    if (!source) return;
+    try {
+      const resource = await previewApi.location(source);
+      if (workspaceRef.current !== workspaceKey || !currentPreview()) return;
+      const full = resource.path;
+      const desktop = window.chatcoderAPI;
+      if (target === "default") {
+        if (!desktop?.openPath) throw new Error("默认应用打开仅在桌面端可用");
+        const error = await desktop.openPath(full);
+        if (error) throw new Error(error);
+        return;
       }
-    }
-    window.chatcoderAPI?.openPath?.(full);
+      const app = target;
+      const result = app === "explorer" && desktop?.showItemInFolder
+        ? await desktop.showItemInFolder(full)
+        : desktop?.openInApp ? await desktop.openInApp(app, full) : await api.openPathOnHost(full, app);
+      if (result && !result.ok) throw new Error(result.error ?? "打开应用失败");
+    } catch (error) { setContentError(String(error)); }
+  };
+  const linkedFile = (source: PreviewSource) => {
+    void previewApi.resolve(source).then(data => {
+      if (currentPreview()?.requestId !== previewRequestId || workspaceRef.current !== workspaceKey) return;
+      if (data.kind === "directory") void revealDirectory(data.path);
+      else if (collaboration && (source.source === "local_ref" || source.source === "upload")) {
+        collaboration.select(data.name || data.path, source);
+      } else {
+        setPreviewPath(data.path);
+      }
+    }).catch(error => {
+      if (currentPreview()?.requestId === previewRequestId) setContentError(String(error));
+    });
   };
 
   /* ── 虚拟化的目录树 ── */
   const remoteSearch = searchMode !== "tree" && Boolean(filter.trim());
-  const rows = useMemo<FlatRow[]>(() => remoteSearch ? searchResults.map((rel) => ({
-    node: { path: toNodePath(projectRoot, rel), name: rel, type: "file" },
-    depth: 0, open: false, hit: null,
-  })) : flatten(tree, openPaths, filter), [tree, openPaths, filter, remoteSearch, searchResults, projectRoot]);
+  // plan-20261213-2：同名结果先读文件名，再用第二行区分目录。行高与虚拟列表测量同步。
+  // plan-20261213-panel-detail：虚拟行和文字同步缩放，双行搜索结果不挤压下一行。
+  const fontSize = useUiStore((s) => s.globalFontSize);
+  const rowHeight = remoteSearch
+    ? Math.max(RESULT_H, Math.ceil(fontSize * 2.7) + 8)
+    : Math.max(ROW_H, Math.ceil(fontSize * 1.5) + 6);
+  const treeId = useId();
+  const rows = useMemo<FlatRow[]>(() => {
+    if (!remoteSearch) return flatten(tree, openPaths, filter);
+    return searchResults.map((rel) => {
+      const parts = rel.replaceAll("\\", "/").split("/");
+      const name = parts.pop() || rel;
+      return {
+        node: { path: toNodePath(projectRoot, rel), name, type: "file" as const },
+        directory: parts.join("/") || "项目根目录",
+        depth: 0, open: false, hit: null,
+      };
+    });
+  }, [tree, openPaths, filter, remoteSearch, searchResults, projectRoot]);
   const indexByPath = useMemo(() => {
     const m = new Map<string, number>();
     rows.forEach((r, i) => m.set(pathKey(r.node.path), i));
@@ -543,9 +624,13 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => treeRef.current,
-    estimateSize: () => ROW_H,
+    estimateSize: () => rowHeight,
     overscan: 14,
   });
+  useLayoutEffect(() => { virtualizer.measure(); }, [virtualizer, rowHeight]);
+  const cursorIndex = cursor ? indexByPath.get(pathKey(cursor)) : undefined;
+  const virtualRows = virtualizer.getVirtualItems();
+  const activeDescendant = virtualRows.some((v) => v.index === cursorIndex) ? treeId + "-" + cursorIndex : undefined;
 
   // 行列表更新后兑现待定位请求（展开祖先目录是异步的，不能在同一拍里 scrollToIndex）
   useEffect(() => {
@@ -670,9 +755,9 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
     if (directory && pathKey(node) !== pathKey(root)) dirs.push(node);
     try {
       const lists = await Promise.all(dirs.map((dir) => previewApi.children({ ...source, path: dir }, undefined, 1, showHiddenRef.current)));
-      const panel = usePanelStore.getState();
-      if (generation !== treeGeneration.current || workspaceRef.current !== workspaceKey || panel.activeBucket !== bucketKeyOf(sessionId)) return;
-      if ((closePreview || !explicit) && panel.previewRequestId !== previewRequestId) return;
+      const panel = currentPreview();
+      if (generation !== treeGeneration.current || workspaceRef.current !== workspaceKey || !panel) return;
+      if ((closePreview || !explicit) && panel.requestId !== previewRequestId) return;
       setTree((old) => lists.reduce((nodes, data, index) => replaceChildren(nodes, index === 0 ? data.path : dirs[index], data.children),
         old.length ? old : [{ name: project?.name ?? root, path: lists[0]?.path ?? root, type: "dir", children: [] }]));
       if (explicit) { setFilter(""); setTreeCollapsed(false); }
@@ -688,7 +773,7 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
       !previewKey.startsWith(pathKey(projectRoot) + "/") || indexByPath.has(previewKey) || filter.trim()) return;
     // 从 Git 或聊天打开的深层文件可能不在已预读的目录里，沿路径补齐。
     void revealNode(previewNode, false, false, false);
-  }, [visible, previewRequestId, previewNode, workspaceKey]);
+  }, [visible, previewRequestId, previewNode, workspaceKey, loadingTree]);
   const revealDirectory = (node: string) => revealNode(node, true, true);
   const revealDir = (dirRel: string) => { void revealDirectory(toNodePath(projectRoot, dirRel)); };
 
@@ -738,9 +823,9 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
         const next = [parentOf(rename.path), value].filter(Boolean).join("/");
         if (previous === next) { setRename(null); return; }
         const data = await api.projectFileRename(currentProjectId, { src: previous, dst: next, session_id: sessionId });
-        const panel = usePanelStore.getState();
-        if (panel.activeBucket === bucketKeyOf(sessionId) && panel.previewPath) {
-          const open = relativeTo(projectRoot, panel.previewPath);
+        const panel = currentPreview();
+        if (panel?.path) {
+          const open = relativeTo(projectRoot, panel.path);
           if (open === previous || open.startsWith(previous + "/")) setPreviewPath(toNodePath(projectRoot, data.relative_path + open.slice(previous.length)));
         }
         setRename(null);
@@ -760,9 +845,9 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
     void handleMutation(async () => {
       const path = relativeTo(projectRoot, deleting.path);
       await api.projectFileDelete(currentProjectId, { path, recursive: deleting.type === "dir", session_id: sessionId });
-      const panel = usePanelStore.getState();
-      if (panel.activeBucket === bucketKeyOf(sessionId) && panel.previewPath) {
-        const open = relativeTo(projectRoot, panel.previewPath);
+      const panel = currentPreview();
+      if (panel?.path) {
+        const open = relativeTo(projectRoot, panel.path);
         if (open === path || open.startsWith(path + "/")) setPreviewPath(null);
       }
       setDeleting(null);
@@ -774,6 +859,7 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
   };
   const copyPath = (path: string) => void navigator.clipboard.writeText(path).catch((error: unknown) => setContentError(String(error)));
   const referenceFile = (path: string) => {
+    if (collaboration) return collaboration.reference(relativeTo(projectRoot, path));
     window.dispatchEvent(new CustomEvent("chatcoder:composer-file-reference", {
       detail: { sessionId, path: relativeTo(projectRoot, path) },
     }));
@@ -802,7 +888,12 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
     if (directory) items.push({ label: "在此处打开终端", onClick: () => {
       void api.openPathOnHost(node.path, "terminal").catch((error: unknown) => setContentError(String(error)));
     } });
-    else items.push({ label: "引用到对话", onClick: () => referenceFile(node.path) });
+    else items.push(
+      { label: "引用到对话", onClick: () => referenceFile(node.path) },
+      ...(window.chatcoderAPI?.openPath ? [{ label: "用默认应用打开", onClick: () => { void openExternal(node.path); } }] : []),
+      { label: "用 VS Code 打开", onClick: () => { void openExternal(node.path, "vscode"); } },
+      { label: "用 IntelliJ IDEA 打开", onClick: () => { void openExternal(node.path, "idea"); } },
+    );
     if (root || canModify(node)) items.splice(1, 0,
       { label: directory ? "新建文件…" : "新建同级文件…", onClick: () => startCreate("file", parent) },
       { label: directory ? "新建文件夹…" : "新建同级文件夹…", onClick: () => startCreate("dir", parent) },
@@ -840,8 +931,18 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
     if (el) el.scrollLeft = el.scrollWidth;
   }, [previewPath, narrow]);
 
-  if(previewTarget) return <div className="ft-panel resource-attachment-panel" ref={panelRef}>
-    <ResourcePreview key={`${previewRequestId}:${JSON.stringify(previewTarget)}`} source={previewTarget} onClose={()=>setPreviewPath(null)} onDirectory={path=>void revealDirectory(path)}/>
+  if (previewTarget) return <div className="ft-panel resource-attachment-panel" ref={panelRef}>
+    <ResourcePreview
+      key={`${previewRequestId}:${JSON.stringify(previewTarget)}:${previewChangeSignature}`}
+      source={previewTarget}
+      line={previewLine}
+      onProjectLink={collaboration ? linkedFile : undefined}
+      onClose={() => setPreviewPath(null)}
+      onDirectory={(dirPath) => {
+        setPreviewPath(null);
+        void revealDirectory(dirPath);
+      }}
+    />
   </div>;
 
   return (
@@ -852,21 +953,18 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
         <div className="ft-tree-col" aria-hidden={previewPath && treeCollapsed && !narrow ? true : undefined}>
           <div className="ft-tree-head">
             <Tooltip content={projectRoot || "未关联项目"} side="bottom">
-            <span className="ft-root">
-              {project ? <ProjectIcon icon={projectIconKey(project.icon)} color={projectColorKey(project.color)} size={16} /> : <IconFolderTree size={15} />}
-              <span className="ft-root-name">{project?.name || project?.path.split(/[\\/]/).pop() || "项目"}</span>
-            </span>
+              <span className="ft-root">{remoteSearch ? "搜索结果" : "项目文件"}</span>
             </Tooltip>
             <div className="ft-actions">
-              <IconButton size="xs" title="新建文件" icon={<IconPlus size={14} />} disabled={!projectRoot} onClick={() => startCreate("file")} />
-              <IconButton size="xs" title="新建文件夹" icon={<IconFolderPlus size={14} />} disabled={!projectRoot} onClick={() => startCreate("dir")} />
-              <IconButton size="xs" title="定位当前文件" icon={<IconFileSearch size={14} />} disabled={!previewPath} onClick={() => void revealNode(previewNode)} />
+              <IconButton size="xs" title="新建文件" icon={<IconFilePlus size={15} />} disabled={!projectRoot} onClick={() => startCreate("file")} />
+              <IconButton size="xs" title="新建文件夹" icon={<IconFolderPlus size={15} />} disabled={!projectRoot} onClick={() => startCreate("dir")} />
+              <IconButton size="xs" title="定位当前文件" icon={<IconLocate size={15} />} disabled={!previewPath} onClick={() => void revealNode(previewNode)} />
               <Menu trigger={<IconButton size="xs" aria-label="更多文件操作" icon={<IconMoreHorizontal size={14} />} disabled={!projectRoot} />}
                 entries={[
                   { label: "显示隐藏项和忽略目录", active: showHidden, onSelect: () => setShowHidden(!showHidden) },
                   { label: "展开前三层", onSelect: expandFirstLevels },
                   { label: "全部折叠", onSelect: () => setOpenPaths(new Set(tree.map((node) => pathKey(node.path)))) },
-                  { label: "刷新", onSelect: () => { void loadTree(); void refreshMarks(() => true); } },
+                  { label: "刷新", onSelect: () => { if (collaboration) collaboration.refresh(); else { void loadTree(); void refreshMarks(() => true); } } },
                   { label: "打开项目目录", onSelect: () => revealExternal(projectRoot) },
                 ]} />
             </div>
@@ -875,7 +973,7 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
             <Input
               className="ft-filter-input"
               size="sm"
-              prefix={<IconSearch size={13} />}
+              prefix={<IconSearch size={14} />}
               clearable
               value={filter}
               placeholder={searchMode === "content" ? "搜索全文…" : searchMode === "path" ? "搜索路径…" : "过滤文件…"}
@@ -887,7 +985,7 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
                 if (e.key === "Enter" && filter.trim() && searchMode === "tree") setSearchMode("path");
               }}
             />
-            <Menu trigger={<IconButton size="xs" active={searchMode !== "tree"} aria-label="搜索范围" icon={<IconFileSearch size={14} />} />}
+            <Menu trigger={<IconButton size="xs" active={searchMode !== "tree"} aria-label="搜索范围" icon={<IconListFilter size={15} />} />}
               entries={[
                 { label: "过滤目录树", active: searchMode === "tree", onSelect: () => setSearchMode("tree") },
                 { label: "全库按路径搜索", active: searchMode === "path", onSelect: () => setSearchMode("path") },
@@ -898,27 +996,31 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
             <div className="ft-search"><Input size="sm" value={extension} onChange={(e) => setExtension(e.target.value)}
               aria-label="扩展名过滤" placeholder="限定扩展名（如 ts）" /></div>
           </Collapse>
-          <div className={"ft-tree" + (toggling ? " is-toggling" : "")} ref={treeRef} role="tree" tabIndex={0} aria-label="项目文件" aria-busy={loadingTree || undefined} onKeyDown={onTreeKeyDown}>
+          <div className={"ft-tree" + (toggling ? " is-toggling" : "")} ref={treeRef} role="tree" tabIndex={0} aria-label="项目文件" aria-activedescendant={activeDescendant} aria-busy={loadingTree || searching || undefined} onKeyDown={onTreeKeyDown}>
             <div className="ft-tree-inner" style={{ height: virtualizer.getTotalSize() }}>
-              {virtualizer.getVirtualItems().map((v) => {
+              {virtualRows.map((v) => {
                 const r = rows[v.index];
                 const n = r.node;
                 const isDir = n.type === "dir";
+                const Folder = r.open ? IconFolderOpen : IconFolder;
+                const root = isDir && r.depth === 0;
+                const selected = previewKey ? pathKey(n.path) === previewKey : n.path === cursor;
                 const mark = gitMarks.get(pathKey(n.path));
                 const editing = rename && pathKey(rename.path) === pathKey(n.path);
                 const entering = revealRange != null && v.index >= revealRange[0] && v.index <= revealRange[1];
                 return (
                   <div
                     key={n.path}
+                    id={treeId + "-" + v.index}
                     role="treeitem"
                     aria-level={r.depth + 1}
                     aria-expanded={isDir ? r.open : undefined}
-                    aria-selected={isDir ? n.path === cursor : pathKey(n.path) === previewKey}
-                    className={"ft-row" + (isDir ? "" : " ft-file") + ((isDir ? n.path === cursor : pathKey(n.path) === previewKey) ? " active" : "") + (n.path === cursor ? " is-cursor" : "") + (entering ? " is-entering" : "")}
+                    aria-selected={selected}
+                    className={"ft-row" + (isDir ? "" : " ft-file") + (root ? " ft-project" : "") + (selected ? " active" : "") + (n.path === cursor ? " is-cursor" : "") + (entering ? " is-entering" : "")}
                     style={{
-                      height: ROW_H,
+                      height: rowHeight,
                       transform: `translateY(${v.start}px)`,
-                      paddingLeft: 6 + r.depth * 14,
+                      paddingLeft: remoteSearch ? 4 : `min(${4 + r.depth * 14}px, 32%)`,
                       // 入场错峰：越靠下的行越晚出现，最多错开 12 档
                       ...(entering ? { ["--i" as string]: Math.min(v.index - revealRange[0], 12) } : null),
                     }}
@@ -928,15 +1030,23 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
                       setContext({ x: e.clientX, y: e.clientY, node: n });
                     }}
                   >
-                    <span className="ft-chev">{isDir && <IconArrowToggle open={r.open} size={11} />}</span>
-                    <FileIcon name={n.name} folder={isDir} open={r.open} size={16} />
+                    {!remoteSearch && <span className="ft-chev">{isDir && <IconArrowToggle open={r.open} size={12} />}</span>}
+                    {root && project ? <ProjectIcon icon={project.icon} color={project.color} size={16} />
+                      : isDir ? <Folder size={16} className="ft-folder" /> : <FileIcon name={n.name} size={16} />}
                     {editing ? <Input size="sm" className="ft-rename" autoFocus value={editValue} disabled={mutating}
                       aria-label="新名称" invalid={!!editError} onFocus={(e) => e.currentTarget.select()}
                       onChange={(e) => setEditValue(e.target.value)} onKeyDown={(e) => {
                         e.stopPropagation();
                         if (e.key === "Enter") { e.preventDefault(); saveEdit(); }
                         if (e.key === "Escape") { setRename(null); setEditError(""); treeRef.current?.focus(); }
-                      }} /> : <span className="ft-name"><Hit text={n.name} range={r.hit} /></span>}
+                      }} /> : (
+                      <Tooltip content={n.path} side="bottom">
+                        <span className="ft-label">
+                          <span className="ft-name"><Hit text={n.name} range={r.hit} /></span>
+                          {r.directory && <span className="ft-directory">{r.directory}</span>}
+                        </span>
+                      </Tooltip>
+                    )}
                     {mark && <span className={`ft-git-mark mark-${mark === "•" ? "dir" : mark.toLowerCase()}`}
                       aria-label={mark === "•" ? "目录中有 Git 变更" : `Git 状态 ${mark}`}>{mark}</span>}
                   </div>
@@ -991,8 +1101,14 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
                 <Menu trigger={<IconButton size="xs" aria-label="预览文件操作" icon={<IconMoreHorizontal size={14} />} />}
                   entries={[
                     { label: "复制相对路径", icon: <IconCopy size={14} />, onSelect: () => copyPath(previewRel) },
-                    { label: "引用到对话", icon: <IconAt size={14} />, onSelect: () => referenceFile(previewNode) },
-                    { label: "在目录树中定位", icon: <IconFileSearch size={14} />, onSelect: () => void revealNode(previewNode, false, narrow) },
+                    ...(!isDeletedDiff ? [
+                      { label: "引用到对话", icon: <IconAt size={14} />, onSelect: () => referenceFile(previewNode) },
+                      { label: "在资源管理器中显示", icon: <IconFolderOpen size={14} />, onSelect: () => void openExternal(previewPath, "explorer") },
+                      ...(window.chatcoderAPI?.openPath ? [{ label: "用默认应用打开", icon: <IconExternalLink size={14} />, onSelect: () => void openExternal(previewPath) }] : []),
+                      { label: "用 VS Code 打开", icon: <IconExternalLink size={14} />, onSelect: () => void openExternal(previewPath, "vscode") },
+                      { label: "用 IntelliJ IDEA 打开", icon: <IconExternalLink size={14} />, onSelect: () => void openExternal(previewPath, "idea") },
+                    ] : []),
+                    { label: "在目录树中定位", icon: <IconLocate size={15} />, onSelect: () => void revealNode(previewNode, false, narrow) },
                   ]} />
                 {(hasDiff || turnFileReview) && !isDeletedDiff && (
                   <Segmented
@@ -1003,7 +1119,7 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
                     options={[{ value: "diff", label: "变更对比" }, { value: "content", label: "当前内容" }]}
                   />
                 )}
-                {!isDeletedDiff && (
+                {!isDeletedDiff && window.chatcoderAPI?.openPath && (
                   <Tooltip content="在外部打开" side="bottom">
                     <button type="button" className="ui-icon-btn" aria-label="在外部打开" onClick={() => openExternal(previewPath)}><IconExternalLink size={14} /></button>
                   </Tooltip>
@@ -1033,7 +1149,8 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
                 </div>
               )}
             </div>
-            {turnFileReview?.loading ? <ResourceLoading>正在读取本轮变更…</ResourceLoading>
+            {collaboration?.comparing ? <ResourceLoading>正在对比文件版本…</ResourceLoading>
+            : turnFileReview?.loading ? <ResourceLoading>正在读取本轮变更…</ResourceLoading>
             : turnFileReview?.error ? <div className="resource-state" role="alert"><p>{turnFileReview.error}</p><Button size="sm" variant="outline" onClick={() => void usePanelStore.getState().openTurnFile(turnFileReview, turnFileReview.index, "diff")}>重试</Button></div>
             : showDiff ? (
               <div className="ft-diff-body">
@@ -1042,13 +1159,13 @@ export function FileTreePanel({ visible = true, sessionId = null }: { visible?: 
                     dispose 旧 TextModel 又 reset 新 model，抛
                     "TextModel got disposed before DiffEditorWidget model got reset"。 */}
                 {mountedDiffKey === diffModelKey && (
-                  <FileDiffView key={`${previewRequestId}:${mountedDiffKey}`} diff={diffPreview!} language={contentLang} mode={diffLayout} onModeChange={setDiffLayout}/>
+                  <FileDiffView key={`${previewRequestId}:${mountedDiffKey}`} diff={diffPreview!} language={contentLang} mode={diffLayout ?? (narrow ? "inline" : "side")} onModeChange={setDiffLayout}/>
 
                 )}
 
               </div>
             ) : resourceSource ? (
-              <ResourcePreview showName={false} key={`${previewRequestId}:${JSON.stringify(resourceSource)}:${previewChangeSignature}`} source={resourceSource} line={previewLine} onDirectory={path=>void revealDirectory(path)} />
+              <ResourcePreview showName={false} key={`${previewRequestId}:${JSON.stringify(resourceSource)}:${previewChangeSignature}`} source={resourceSource} line={previewLine} onProjectLink={collaboration ? linkedFile : undefined} onDirectory={path=>void revealDirectory(path)} />
             ) : <div className="resource-state">此会话未关联项目，无法读取项目文件。</div>}
           </div>
         )}

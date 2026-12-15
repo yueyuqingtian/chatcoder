@@ -390,6 +390,46 @@ def load_persisted_workspace() -> None:
                 setattr(settings, _key, max(_lo, min(_hi, int(data[_key]))))
             except (TypeError, ValueError):
                 pass
+    # plan-20261213-collab-overhaul：启动时恢复协作模式配置到运行时 settings。
+    if "collab_default_mode" in data:
+        settings.collab_default_mode = _collab_enum(data["collab_default_mode"], _COLLAB_MODES, "relay")
+    if "collab_codex_sandbox" in data:
+        settings.collab_codex_sandbox = _collab_enum(
+            data["collab_codex_sandbox"], _COLLAB_CODEX_SANDBOXES, "workspace-write"
+        )
+    if "collab_codex_approval" in data:
+        settings.collab_codex_approval = _collab_enum(
+            data["collab_codex_approval"], _COLLAB_CODEX_APPROVALS, "on-request"
+        )
+    if "collab_agy_mode" in data:
+        settings.collab_agy_mode = _collab_enum(data["collab_agy_mode"], _COLLAB_AGY_MODES, "auto")
+    if "collab_chatcoder_approval" in data:
+        settings.collab_chatcoder_approval = _collab_enum(
+            data["collab_chatcoder_approval"], _COLLAB_CC_APPROVALS, "ask"
+        )
+    for _cflag in (
+        "collab_handoff_include_tools",
+        "collab_agy_skip_permissions",
+        "collab_agy_sandbox",
+        "collab_auto_expand_tools",
+        "collab_auto_expand_thinking",
+        "collab_show_context_bar",
+    ):
+        if _cflag in data:
+            setattr(settings, _cflag, bool(data[_cflag]))
+    for _ckey, (_clo, _chi) in _COLLAB_INT_BOUNDS.items():
+        if _ckey in data:
+            try:
+                setattr(settings, _ckey, max(_clo, min(_chi, int(data[_ckey]))))
+            except (TypeError, ValueError):
+                pass
+    for _cstr, _climit in (
+        ("collab_system_prompt", 4000),
+        ("collab_codex_path", 400),
+        ("collab_agy_path", 400),
+    ):
+        if _cstr in data:
+            setattr(settings, _cstr, str(data[_cstr] or "").strip()[:_climit])
     # 已显式保存的子代理开关必须还原到运行时：此前只做“缺失补写”，
     # 用户保存的 false 重启后运行时回落为默认 true，而设置页读文件仍显示关闭。
     # plan-549-2281：subsession_enabled 已删除，这里只剩子代理开关。
@@ -540,6 +580,41 @@ class GlobalSettingsOut(BaseModel):
     workflow_conflict_policy: str = "queue"
     workflow_auto_merge: bool = True
     workflow_isolation_default: str = "shared"
+    # plan-20261213-collab-overhaul：协作模式设置
+    collab_default_mode: str = "relay"
+    collab_handoff_rounds: int = 4
+    collab_handoff_max_chars: int = 8000
+    collab_handoff_include_tools: bool = True
+    collab_system_prompt: str = ""
+    collab_codex_sandbox: str = "workspace-write"
+    collab_codex_approval: str = "on-request"
+    collab_codex_path: str = ""
+    collab_agy_mode: str = "auto"
+    collab_agy_skip_permissions: bool = False
+    collab_agy_sandbox: bool = False
+    collab_agy_path: str = ""
+    collab_chatcoder_approval: str = "ask"
+    collab_member_timeout_sec: int = 900
+    collab_auto_expand_tools: bool = False
+    collab_auto_expand_thinking: bool = False
+    collab_show_context_bar: bool = True
+
+
+_COLLAB_MODES = ("relay", "parallel", "orchestrated")
+_COLLAB_CODEX_SANDBOXES = ("read-only", "workspace-write", "danger-full-access")
+_COLLAB_CODEX_APPROVALS = ("on-request", "untrusted", "never")
+_COLLAB_AGY_MODES = ("auto", "accept-edits", "plan")
+_COLLAB_CC_APPROVALS = ("ask", "auto", "plan")
+_COLLAB_INT_BOUNDS: dict[str, tuple[int, int]] = {
+    "collab_handoff_rounds": (0, 10),
+    "collab_handoff_max_chars": (1000, 32000),
+    "collab_member_timeout_sec": (0, 7200),
+}
+
+
+def _collab_enum(value: object, allowed: tuple[str, ...], default: str) -> str:
+    text = str(value or "").strip()
+    return text if text in allowed else default
 
 
 # 工作流数值设置的取值范围（0 = 不限，仅并发上限支持）；PUT 与启动恢复共用同一口径
@@ -665,6 +740,24 @@ class GlobalSettingsIn(BaseModel):
     workflow_conflict_policy: str | None = None
     workflow_auto_merge: bool | None = None
     workflow_isolation_default: str | None = None
+    # plan-20261213-collab-overhaul：协作模式设置
+    collab_default_mode: str | None = None
+    collab_handoff_rounds: int | None = None
+    collab_handoff_max_chars: int | None = None
+    collab_handoff_include_tools: bool | None = None
+    collab_system_prompt: str | None = None
+    collab_codex_sandbox: str | None = None
+    collab_codex_approval: str | None = None
+    collab_codex_path: str | None = None
+    collab_agy_mode: str | None = None
+    collab_agy_skip_permissions: bool | None = None
+    collab_agy_sandbox: bool | None = None
+    collab_agy_path: str | None = None
+    collab_chatcoder_approval: str | None = None
+    collab_member_timeout_sec: int | None = None
+    collab_auto_expand_tools: bool | None = None
+    collab_auto_expand_thinking: bool | None = None
+    collab_show_context_bar: bool | None = None
 
 
 def _global_settings_out(data: dict) -> GlobalSettingsOut:
@@ -806,6 +899,59 @@ def _global_settings_out(data: dict) -> GlobalSettingsOut:
         workflow_auto_merge=bool(data.get("workflow_auto_merge", settings.workflow_auto_merge)),
         workflow_isolation_default=_isolation_default(
             data.get("workflow_isolation_default", settings.workflow_isolation_default)
+        ),
+        collab_default_mode=_collab_enum(
+            data.get("collab_default_mode", settings.collab_default_mode), _COLLAB_MODES, "relay"
+        ),
+        collab_handoff_rounds=max(
+            0, min(10, int(data.get("collab_handoff_rounds", settings.collab_handoff_rounds)))
+        ),
+        collab_handoff_max_chars=max(
+            1000,
+            min(32000, int(data.get("collab_handoff_max_chars", settings.collab_handoff_max_chars))),
+        ),
+        collab_handoff_include_tools=bool(
+            data.get("collab_handoff_include_tools", settings.collab_handoff_include_tools)
+        ),
+        collab_system_prompt=str(
+            data.get("collab_system_prompt", settings.collab_system_prompt) or ""
+        )[:4000],
+        collab_codex_sandbox=_collab_enum(
+            data.get("collab_codex_sandbox", settings.collab_codex_sandbox),
+            _COLLAB_CODEX_SANDBOXES,
+            "workspace-write",
+        ),
+        collab_codex_approval=_collab_enum(
+            data.get("collab_codex_approval", settings.collab_codex_approval),
+            _COLLAB_CODEX_APPROVALS,
+            "on-request",
+        ),
+        collab_codex_path=str(data.get("collab_codex_path", settings.collab_codex_path) or "")[:400],
+        collab_agy_mode=_collab_enum(
+            data.get("collab_agy_mode", settings.collab_agy_mode), _COLLAB_AGY_MODES, "auto"
+        ),
+        collab_agy_skip_permissions=bool(
+            data.get("collab_agy_skip_permissions", settings.collab_agy_skip_permissions)
+        ),
+        collab_agy_sandbox=bool(data.get("collab_agy_sandbox", settings.collab_agy_sandbox)),
+        collab_agy_path=str(data.get("collab_agy_path", settings.collab_agy_path) or "")[:400],
+        collab_chatcoder_approval=_collab_enum(
+            data.get("collab_chatcoder_approval", settings.collab_chatcoder_approval),
+            _COLLAB_CC_APPROVALS,
+            "ask",
+        ),
+        collab_member_timeout_sec=max(
+            0,
+            min(7200, int(data.get("collab_member_timeout_sec", settings.collab_member_timeout_sec))),
+        ),
+        collab_auto_expand_tools=bool(
+            data.get("collab_auto_expand_tools", settings.collab_auto_expand_tools)
+        ),
+        collab_auto_expand_thinking=bool(
+            data.get("collab_auto_expand_thinking", settings.collab_auto_expand_thinking)
+        ),
+        collab_show_context_bar=bool(
+            data.get("collab_show_context_bar", settings.collab_show_context_bar)
         ),
     )
 
@@ -1098,6 +1244,46 @@ def set_global_settings(body: GlobalSettingsIn) -> GlobalSettingsOut:
             _clamped = max(_lo, min(_hi, int(_val)))
             data[_key] = _clamped
             updates[_key] = _clamped
+    # plan-20261213-collab-overhaul：协作模式设置落盘并即时同步运行时。
+    for _efield, _allowed, _default in (
+        ("collab_default_mode", _COLLAB_MODES, "relay"),
+        ("collab_codex_sandbox", _COLLAB_CODEX_SANDBOXES, "workspace-write"),
+        ("collab_codex_approval", _COLLAB_CODEX_APPROVALS, "on-request"),
+        ("collab_agy_mode", _COLLAB_AGY_MODES, "auto"),
+        ("collab_chatcoder_approval", _COLLAB_CC_APPROVALS, "ask"),
+    ):
+        _eval = getattr(body, _efield)
+        if _eval is not None:
+            _clean = _collab_enum(_eval, _allowed, _default)
+            data[_efield] = _clean
+            updates[_efield] = _clean
+    for _cflag in (
+        "collab_handoff_include_tools",
+        "collab_agy_skip_permissions",
+        "collab_agy_sandbox",
+        "collab_auto_expand_tools",
+        "collab_auto_expand_thinking",
+        "collab_show_context_bar",
+    ):
+        _cval = getattr(body, _cflag)
+        if _cval is not None:
+            data[_cflag] = bool(_cval)
+            updates[_cflag] = bool(_cval)
+    for _ckey, (_clo, _chi) in _COLLAB_INT_BOUNDS.items():
+        _ival = getattr(body, _ckey)
+        if _ival is not None:
+            _iclamped = max(_clo, min(_chi, int(_ival)))
+            data[_ckey] = _iclamped
+            updates[_ckey] = _iclamped
+    for _cstr, _climit in (
+        ("collab_system_prompt", 4000),
+        ("collab_codex_path", 400),
+        ("collab_agy_path", 400),
+    ):
+        if _cstr in body.model_fields_set:
+            _sval = str(getattr(body, _cstr) or "").strip()[:_climit]
+            data[_cstr] = _sval
+            updates[_cstr] = _sval
     _save_config(data)
     for key, value in updates.items():
         setattr(settings, key, value)

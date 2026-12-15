@@ -67,7 +67,14 @@ async def _reset_shared_test_db():
                                    ("agents", "subagent_profile_name", "VARCHAR(60)"),
                                    ("subagent_profiles", "display_name", "VARCHAR(60)"),
                                    ("subagent_profiles", "execution_mode", "VARCHAR(16)"),
-                                   ("subagent_profiles", "revision", "INTEGER DEFAULT 0 NOT NULL")):
+                                   ("subagent_profiles", "revision", "INTEGER DEFAULT 0 NOT NULL"),
+                                   # plan-20261213-collab-overhaul → plan-20261213-collab-v2：复用临时测试库时同步补齐协作模式新列。
+                                   ("collaboration_rooms", "pinned", "BOOLEAN DEFAULT 0 NOT NULL"),
+                                   ("collaboration_rooms", "default_mode", "VARCHAR(24) DEFAULT 'relay' NOT NULL"),
+                                   ("collaboration_rooms", "roles_config", "JSON"),
+                                   ("collaboration_rounds", "resources", "JSON"),
+                                   ("collaboration_rounds", "mode", "VARCHAR(24) DEFAULT 'relay' NOT NULL"),
+                                   ("collaboration_rounds", "plan", "JSON")):
             existing = (await conn.exec_driver_sql(f"PRAGMA table_info({table})")).all()
             if not any(row[1] == column for row in existing):
                 await conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")

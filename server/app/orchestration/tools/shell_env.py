@@ -11,6 +11,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from app.core.ripgrep_env import locate_ripgrep
+
 _log = logging.getLogger(__name__)
 
 # 设置项中需要显式指定可执行文件的 Shell（auto 不在此列，走平台默认）
@@ -149,6 +151,18 @@ def shell_label() -> str:
     }[kind]
 
 
+def shell_child_env() -> dict[str, str]:
+    """Expose packaged ripgrep to terminal jobs without changing the parent PATH."""
+    env = os.environ.copy()
+    rg = locate_ripgrep()
+    if rg is not None and rg.source == "bundled":
+        directory = str(Path(rg.path).parent)
+        previous = env.get("PATH", "")
+        if os.path.normcase(directory) not in {os.path.normcase(p) for p in previous.split(os.pathsep)}:
+            env["PATH"] = os.pathsep.join(filter(None, (directory, previous)))
+    return env
+
+
 def shell_hint() -> str:
     """注入系统提示词的环境说明，告诉 agent 当前 shell 与可用命令。
 
@@ -158,11 +172,15 @@ def shell_hint() -> str:
     3) 用 /dev/null 重定向（Windows 无此设备）。
     """
     kind = shell_kind()
+    if locate_ripgrep() is not None:
+        search = ('- 项目内容搜索优先使用 fs_grep；需要在终端中搜索时优先用 ripgrep（rg），'
+                  '例如 `rg -n -F -- "关键词" .`；按文件名找可用 `rg --files`。\n')
+    else:
+        search = "- 内容搜索请优先使用 fs_grep（当前未检测到 ripgrep，避免依赖系统未装的 grep / rg）。\n"
     common = (
         "\n## Shell 环境\n"
         f"- 当前 shell: {shell_label()}。命令会按该 shell 的真实语法执行，请勿假设是 bash。\n"
-        "- 内容搜索请优先使用 fs_grep 工具（支持正则、可过滤目录/扩展名），"
-        "不要在终端里依赖 grep/ripgrep——Windows 机器通常没有这些命令。\n"
+        f"{search}"
         "- 长驻进程（dev server、watch、后端服务）用 terminal_exec 的 waitForCompletion=false "
         "后台启动（返回 shell_id），用 terminal_bg_status 查日志、terminal_bg_kill 终止；"
         "长命令（安装/构建/测试）用 timeout 参数延长等待。"

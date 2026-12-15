@@ -142,7 +142,11 @@ export function describeCron(cron: string): string {
   if (m != null && h != null && dom === "*" && mon === "*" && dow === "*") return `每天 ${pad2(h)}:${pad2(m)}`;
   if (m != null && h != null && dom === "*" && mon === "*" && /^[\d,\-]+$/.test(dow)) {
     const days = expandDow(dow);
-    if (days) return `每周 ${days.map((x) => WEEKDAY_LABELS[x]).join("、")} ${pad2(h)}:${pad2(m)}`;
+    // plan-20261213-2：模板和列表共享时间说明，避免重复显示“每周 周五”。
+    if (days?.length) {
+      const label = days.join(",") === "1,2,3,4,5" ? "工作日" : "每周" + days.map((x) => WEEKDAY_LABELS[x].slice(1)).join("、");
+      return label + " " + pad2(h) + ":" + pad2(m);
+    }
   }
   const d = num(dom);
   if (m != null && h != null && d != null && mon === "*" && dow === "*") return `每月 ${d} 日 ${pad2(h)}:${pad2(m)}`;

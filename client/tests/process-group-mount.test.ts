@@ -23,7 +23,7 @@ const dependencies: Record<string, unknown> = {
   "../../store/flowExpand": flowExpand,
   "../icons": { IconChevronRight: emptyView },
   "../iconkit/ToolGlyphs": { ToolGlyph: emptyView },
-  "./ChatCollapse": { ChatCollapse: emptyView },
+  "./ChatCollapse": { ChatCollapse: ({ open, children }: { open: boolean; children: React.ReactNode }) => open ? children : null },
   "./ThinkingBlock": { ThinkingBlock: emptyView },
   "./ThinkingTicker": { ThinkingTicker: emptyView },
   "./ThinkingExpanded": { ThinkingExpanded: emptyView },
@@ -84,8 +84,9 @@ for (const flow of ["main", "subagent"] as const) {
 
   const pending = propsOf([read, readDone, run], flow);
   const pendingHtml = render(pending);
-  assert.match(pendingHtml, /class="tc-process-preview text-shine"[^>]*>正在运行 npm run build</, `${flow}：历史读取完成后，真实 pending 仍应预览并扫光`);
+  assert.match(pendingHtml, /class="tc-process-preview text-shine"[^>]*>正在运行 npm run build</, `${flow}：历史读取完成后，真实 pending 仍应单行预览并流光显示`);
   assert.doesNotMatch(pendingHtml, /正在读取/, `${flow}：已完成读取不能抢占预览`);
+  assert.doesNotMatch(pendingHtml, /tc-deck/, `${flow}：禁止渲染独立两行卡片`);
 
   // plan-20261114-message-flow：实时结果可能先于落库到达，挂载时应直接读 results 收口。
   for (const ok of [true, false]) {

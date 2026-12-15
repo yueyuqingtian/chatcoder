@@ -55,6 +55,18 @@
 }
 /* 热力图自带头部 / 外框：与卡片同内距 */
 .up-stack > .usage-heatmap { padding: 14px 18px 16px; }
+.usage-heatmap-head { flex-wrap: wrap; gap: var(--sp-3); }
+.usage-heatmap-head .usage-block-sub { white-space: normal; line-height: var(--lh-description); }
+.usage-hm-month { left: min(var(--month-start), calc(100% - 2.5em)); }
+@container up (max-width: max(540px, 40rem)) {
+  .usage-hm-month:nth-child(even) { display: none; }
+  .usage-hm-month:last-child { left: auto; right: 0; }
+}
+@container up (max-width: 540px) {
+  .up-kpis .up-kpi { gap: 4px; padding: var(--sp-4); }
+  .up-kpis .up-kpi-value { font-size: 21px; }
+  .up-kpis .up-kpi-foot { white-space: normal; line-height: var(--lh-label); }
+}
 .usage-hm-legend { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 2px; font-size: 11px; color: var(--text-3); }
 .usage-hm-legend .usage-hm-cell { flex: none; }
 .usage-hm-legend span:first-child { margin-right: 2px; }
@@ -63,7 +75,7 @@
 /* ── KPI ── */
 .up-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); }
 @container up (max-width: 760px) { .up-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container up (max-width: 460px) { .up-kpis { grid-template-columns: minmax(0, 1fr); } }
+@container up (max-width: 380px) { .up-kpis { grid-template-columns: minmax(0, 1fr); } }
 .up-kpi { --tone: var(--text-2); display: flex; flex-direction: column; gap: 8px; padding: 14px 16px 12px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--r-lg); min-width: 0; }
 .up-kpi.tone-blue { --tone: #3b82f6; }
 .up-kpi.tone-green { --tone: #22c55e; }
@@ -72,7 +84,7 @@
 .up-kpi.tone-sky { --tone: #06b6d4; }
 .up-kpi.tone-rose { --tone: #ec4899; }
 .up-kpi-head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
-.up-kpi-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-md); color: var(--tone); background: color-mix(in oklab, var(--tone) 14%, transparent); }
+.up-kpi-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-md); color: color-mix(in oklab, var(--tone) 63%, var(--text-1)); background: color-mix(in oklab, var(--tone) 14%, transparent); }
 .up-kpi-ic svg { display: block; }
 .up-kpi-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; min-height: 34px; }
 .up-kpi-value { font-size: 26px; font-weight: 650; line-height: 1.15; letter-spacing: -0.3px; color: var(--text-1); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -154,15 +166,15 @@
 .up-mt-name { display: flex; align-items: center; gap: 8px; color: var(--text-1); font-weight: 500; }
 .up-mt-total { display: flex; align-items: center; justify-content: flex-end; gap: 8px; color: var(--text-1); }
 .up-mt-total .v { font-weight: 600; }
-.up-mt-total .p { width: 44px; color: var(--text-3); font-weight: 500; }
-.up-meter { flex: 0 0 64px; height: 6px; border-radius: 999px; background: var(--bg-hover); overflow: hidden; }
+.up-mt-total .p { min-width: 6.5ch; color: var(--text-2); font-weight: 500; }
+.up-meter { flex: 0 1 64px; min-width: 0; height: 6px; border-radius: 999px; background: var(--bg-hover); overflow: hidden; }
 .up-meter i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width var(--dur-4) var(--ease-standard); }
 .up-sort { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-sm); transition: color var(--dur-2) var(--ease-standard); }
-.up-sort:hover, .up-sort.is-active { color: var(--text-1); }
+.up-sort:is(:hover,:focus-visible), .up-sort.is-active { color: var(--text-1); }
 /* 数字列：图标放在文字左侧，文字右缘始终与下方数字对齐 */
 .up-mt .num .up-sort { flex-direction: row-reverse; }
 .up-sort-ic { opacity: 0; transition: opacity var(--dur-2) var(--ease-standard), transform var(--dur-3) var(--ease-standard); }
-.up-sort.is-active .up-sort-ic { opacity: 1; }
+.up-sort:is(.is-active,:focus-visible,:hover) .up-sort-ic { opacity: 1; }
 .up-sort-ic.is-asc { transform: rotate(180deg); }
 
 /* 窄容器：记录表横向滚动已兜底；模型明细收成四列 */
@@ -172,5 +184,12 @@
   .up-meter { flex-basis: 40px; }
 }
 
+/* plan-20261213-pages：窄列先让出横条，再把总量与占比分行。大字号下不隐藏数字。 */
+@container up (max-width: 560px) {
+  .up-mt-row { grid-template-columns: minmax(0, 1fr) repeat(2, minmax(6ch, auto)) minmax(7ch, auto); column-gap: var(--sp-3); }
+  .up-mt-total { flex-direction: column; gap: 2px; align-items: flex-end; padding-block: var(--sp-2); }
+  .up-mt-total .up-meter { display: none; }
+  .up-mt-total .p { font-size: var(--fs-sm); }
+}
 /* ── 错误条（概览） ── */
 .up-view .usage-error .btn { margin-left: auto; }

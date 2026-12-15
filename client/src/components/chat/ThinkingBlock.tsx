@@ -10,16 +10,19 @@ import { ChatCollapse } from "./ChatCollapse";
 import { useChatStore } from "../../store/chat";
 import { thinkingKey, liveThinkingKey, useFlowExpand } from "../../store/flowExpand";
 
-export const ThinkingBlock = memo(function ThinkingBlock({ text, active, turnId, agentId, msgId }: {
+export const ThinkingBlock = memo(function ThinkingBlock({ text, active, turnId, agentId, msgId, expandKey, autoOpen, usage }: {
   text: string;
   active: boolean;
   turnId?: number;
   agentId?: number;
   /** 思考消息 id：展开状态按它记忆，块重挂载（如并入过程段）后保持用户的选择 */
   msgId: number;
+  expandKey?: string;
+  autoOpen?: boolean;
+  usage?: string;
 }) {
   void turnId;
-  const [open, setOpen] = useFlowExpand(msgId === 0 ? liveThinkingKey(agentId) : thinkingKey(msgId));
+  const [open, setOpen] = useFlowExpand(expandKey ?? (msgId === 0 ? liveThinkingKey(agentId) : thinkingKey(msgId)), autoOpen);
 
   // plan-20261020-retry-cred-perf E13：只有「正在思考且尚未落库」的块才消费流式缓冲。
   // 历史块已有 text、根本用不到订阅值；而主代理 id 全库单例——此前所有已挂载的历史块都订阅
@@ -46,6 +49,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ text, active, turnId,
       >
         <span className="tc-icon"><ToolGlyph tool="thinking" size={16} /></span>
         <span className={"tc-verb" + (isThinking ? " text-shine" : "")}>{isThinking ? "正在思考" : "思考过程"}</span>
+        {usage && <span className="tc-meta">{usage}</span>}
         {isThinking ? (
           open ? (
             // v41: 展开时隐藏刷字 ticker，仅保留呼吸点作为活动指示

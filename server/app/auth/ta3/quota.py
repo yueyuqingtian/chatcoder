@@ -62,6 +62,21 @@ def _headers(token: str, *, form: bool = False) -> dict:
     return headers
 
 
+async def _app_headers(db: AsyncSession, provider_id: int) -> dict:
+    """额度接口必须与模型请求使用同一个组织身份。
+
+    模型 dispatch 会带 `lcappid` / `x-app-id`（见 ta3 provider `_base_headers`），
+    额度查询/透支/重置此前不带，于是按账号默认组织算额度：设置页显示「已恢复」，
+    模型请求却仍按另一个组织判额度用尽。这里对齐同一 appId；解析失败不影响请求。
+    """
+    try:
+        app_id = str(await resolve_app_id(db, provider_id) or "").strip()
+    except Exception:  # noqa: BLE001 - 额度接口不能因组织解析失败而不可用
+        logger.debug("[ta3] 额度接口解析 appId 失败(忽略)", exc_info=True)
+        return {}
+    return {"lcappid": app_id, "x-app-id": app_id} if app_id else {}
+
+
 async def _current_token(db: AsyncSession, provider_id: int) -> str:
     provider = await db.get(Provider, provider_id, populate_existing=True)
     if provider is None:
@@ -87,8 +102,10 @@ async def _request_json(db: AsyncSession, provider_id: int, api_base: str, path:
     auth = await ta3_session.load_auth(db, provider_id)
     gen = auth.session_generation if auth else None
     account = str((auth.account or {}).get("id") or "") if auth else ""
+    app_headers = await _app_headers(db, provider_id)
+
     async def send(value):
-        kwargs = {"headers": _headers(value, form=form is not None)}
+        kwargs = {"headers": {**_headers(value, form=form is not None), **app_headers}}
         if form is not None:
             kwargs["content"] = urlencode(form)
         return await endpoints.request(provider, method, path, timeout=timeout, client_kwargs=client_kwargs,

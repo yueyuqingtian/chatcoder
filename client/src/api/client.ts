@@ -1067,6 +1067,8 @@ export interface SessionOutline {
   revision: number;
 }
 
+export const collaborationHttp = { get, post, patch, del, postCancel };
+
 export const api = {
   // ── 项目 ──
   listProjects: (params?: { include_archived?: boolean }) =>
@@ -2415,6 +2417,40 @@ export interface GlobalSettingsOut {
   workflow_conflict_policy?: "queue" | "ask";
   /** 子工作流未声明隔离方式时的默认值：shared 共享工作区 / worktree 独立工作树 */
   workflow_isolation_default?: "shared" | "worktree";
+  /** plan-20261213-collab-overhaul → plan-20261213-collab-v2：协作模式默认执行方式（relay / parallel / orchestrated） */
+  collab_default_mode?: "relay" | "parallel" | "orchestrated";
+  /** 接力时附带的近期全员轮次上限（0~10） */
+  collab_handoff_rounds?: number;
+  /** 每条前序交接回复的最大字符数（1000~32000） */
+  collab_handoff_max_chars?: number;
+  /** 接力交接时附带上游成员改动文件与命令统计 */
+  collab_handoff_include_tools?: boolean;
+  /** 协作附加系统提示词 */
+  collab_system_prompt?: string;
+  /** Codex CLI 沙盒策略 */
+  collab_codex_sandbox?: "read-only" | "workspace-write" | "danger-full-access";
+  /** Codex CLI 审批策略 */
+  collab_codex_approval?: "on-request" | "untrusted" | "never";
+  /** Codex CLI 自定义可执行文件路径（留空自动探测） */
+  collab_codex_path?: string;
+  /** Antigravity CLI 运行模式 */
+  collab_agy_mode?: "auto" | "accept-edits" | "plan";
+  /** Antigravity CLI 自动跳过工具权限询问 */
+  collab_agy_skip_permissions?: boolean;
+  /** Antigravity CLI 沙盒模式 */
+  collab_agy_sandbox?: boolean;
+  /** Antigravity CLI 自定义可执行文件路径（留空自动探测） */
+  collab_agy_path?: string;
+  /** ChatCoder 协作成员审批与执行策略 */
+  collab_chatcoder_approval?: "ask" | "auto" | "plan";
+  /** 单成员执行超时（秒，0 = 不限） */
+  collab_member_timeout_sec?: number;
+  /** 执行中自动展开工具调用流 */
+  collab_auto_expand_tools?: boolean;
+  /** 执行中自动展开实时思考正文 */
+  collab_auto_expand_thinking?: boolean;
+  /** 在成员卡片和消息行展示实时上下文占用条 */
+  collab_show_context_bar?: boolean;
 }
 
 export type GlobalSettingsIn = Partial<Omit<GlobalSettingsOut, "default_context_sanitize_keywords">>;
@@ -2761,23 +2797,48 @@ export interface ForkHistoryOut {
   nodes?: { id: number; run_id: number; title: string; task?: string; status: string; output_json?: Record<string, unknown> }[];
 }
 
-/** plan-20261103-attachment-preview：来源明确，附件不借用项目路径权限。 */
+/** plan-20261103-attachment-preview → plan-20261213-md-attachments：来源明确，附件不借用项目路径权限。 */
 export type PreviewSource = (
   | { source: "upload"; file_id: string; filename: string; session_id?: number }
   | { source: "attachment"; session_id: number; message_id: number; file_id: string }
-  | { source: "project"; session_id: number; project_id: number; path: string }) & {relative?: string};
-export interface PreviewResource { name: string; path: string; kind: "directory" | "text" | "word" | "spreadsheet" | "pdf" | "image" | "unsupported"; size: number; content?: string; truncated?: boolean }
+  | { source: "collaboration"; session_id?: never; room_id: number; project_id: number; path: string }
+  | { source: "project"; session_id: number; project_id: number; path: string }
+  | { source: "local_ref"; room_id?: number; round_id?: number; session_id?: number; path: string }) & {relative?: string};
+export type PreviewKind = "directory" | "text" | "word" | "spreadsheet" | "pdf" | "image" | "video" | "audio" | "presentation" | "unsupported";
+export interface PreviewResource { name: string; path: string; kind: PreviewKind; size: number; mtime_ns?: number; content?: string; truncated?: boolean }
+export interface PreviewStat { exists: boolean; is_dir: boolean; kind: PreviewKind | "missing"; name: string; path: string; size: number; mtime_ns?: number | null }
 export interface SheetMeta { name: string; rows: number; cols: number }
 export interface SheetRegion { cells: {row:number;col:number;text:string;style:Record<string,string|number>}[]; merges:number[][]; widths:Record<number,number>; heights:Record<number,number> }
 export function previewQuery(source: PreviewSource): string {
-  return new URLSearchParams(Object.entries(source).map(([k,v]) => [k,String(v)])).toString();
+  return new URLSearchParams(
+    Object.entries(source)
+      .filter(([, v]) => v !== undefined && v !== null)
+      .map(([k, v]) => [k, String(v)]),
+  ).toString();
+}
+export interface SlideObject {
+  x: number; y: number; w: number; h: number; font: number; text: string;
+  color?: string; fill?: string; bold?: boolean; align?: "left" | "center" | "right";
+  image?: string;
+}
+export interface SlideDeck {
+  width: number; height: number; slides: { background: string; items: SlideObject[] }[];
+  media: Record<string, string>;
 }
 export const previewApi = {
+  location: (source: PreviewSource) => get<{path:string}>('/preview/location?' + previewQuery(source)),
+  stat: (source: PreviewSource, signal?: AbortSignal) => get<PreviewStat>(`/preview/stat?${previewQuery(source)}`, signal),
+  comparison: (roomId: number, projectId: number, path: string, staged: boolean, signal?: AbortSignal) =>
+    get<{path:string; before:string|null; after:string|null; deleted:boolean; truncated:boolean}>(
+      "/preview/comparison?" + new URLSearchParams({room_id:String(roomId), project_id:String(projectId), path, staged:String(staged)}), signal),
+  slides: (source: PreviewSource, signal?: AbortSignal) => get<SlideDeck>('/preview/slides?' + previewQuery(source), signal),
   text: (source: PreviewSource, signal?: AbortSignal) => get<PreviewResource>(`/preview/text?${previewQuery(source)}`, signal),
   resolve: (source: PreviewSource, signal?: AbortSignal) => get<PreviewResource>(`/preview/resource?${previewQuery(source)}`, signal),
   children: (source: PreviewSource, signal?: AbortSignal, depth = 1, showHidden = false) =>
     get<{path:string;children:TreeNode[]}>(`/preview/children?${previewQuery(source)}&depth=${depth}&show_hidden=${showHidden ? "true" : "false"}`, signal),
   workbook: (source: PreviewSource, signal?: AbortSignal) => get<{sheets:SheetMeta[];notice:string}>(`/preview/workbook?${previewQuery(source)}`, signal),
   region: (source: PreviewSource, sheet:string, row:number, col:number, signal?: AbortSignal) => get<SheetRegion>(`/preview/region?${previewQuery(source)}&${new URLSearchParams({sheet,row:String(row),col:String(col)})}`, signal),
-  contentUrl: (source: PreviewSource, download = false) => resolveFileUrl(`/api/preview/content?${previewQuery(source)}&download=${download}`),
+  /** version：文件版本号（mtime_ns）。同一路径被改写后必须换 URL，否则浏览器会复用旧内容的图片/PDF 缓存。 */
+  contentUrl: (source: PreviewSource, download = false, version?: number | string | null) =>
+    resolveFileUrl(`/api/preview/content?${previewQuery(source)}&download=${download}${version ? `&v=${encodeURIComponent(String(version))}` : ""}`),
 };

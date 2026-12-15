@@ -37,7 +37,10 @@ const OVERLAY_SELECTOR = ".tcard-shell, .jump-dots, .ui-pop";
 
 type Side = "left" | "right";
 
-export function ContentWidthResizer({ hostRef }: { hostRef: RefObject<HTMLElement> }) {
+export function ContentWidthResizer({ hostRef, columnSelector = ".chat-panel-flow .mf-list" }: {
+  hostRef: RefObject<HTMLElement>;
+  columnSelector?: string;
+}) {
   const [handle, setHandle] = useState<{ side: Side; top: number; height: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   // 拖拽态同时放 ref：指针事件回调读 ref，避免旧闭包里的 dragging=false 在拖动中把柄隐藏
@@ -68,7 +71,7 @@ export function ContentWidthResizer({ hostRef }: { hostRef: RefObject<HTMLElemen
     const rects = () => {
       const now = performance.now();
       if (!cache || now - cache.at > 500) {
-        const list = host.querySelector<HTMLElement>(".chat-panel-flow .mf-list");
+        const list = host.querySelector<HTMLElement>(columnSelector);
         cache = {
           col: list?.getBoundingClientRect() ?? null,
           host: host.getBoundingClientRect(),
@@ -150,7 +153,7 @@ export function ContentWidthResizer({ hostRef }: { hostRef: RefObject<HTMLElemen
       cancelAnimationFrame(frame.current);
       clearDwell();
     };
-  }, [hostRef]);
+  }, [hostRef, columnSelector]);
 
   /** 拖拽中组件卸载（切换会话 / 面板折叠 / 退出缩放）：不提交中途宽度，
    *  只把遮罩、总线登记与 window 监听清干净——否则残留的 move 闭包会继续改写宽度。 */
@@ -164,7 +167,7 @@ export function ContentWidthResizer({ hostRef }: { hostRef: RefObject<HTMLElemen
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const host = hostRef.current;
-    const col = host?.querySelector<HTMLElement>(".chat-panel-flow .mf-list")?.getBoundingClientRect();
+    const col = host?.querySelector<HTMLElement>(columnSelector)?.getBoundingClientRect();
     if (!host || !col || !handle) return;
     // 右键 / 中键不进入拖拽：旧实现未判按钮，右键按下也会锁住指针并改写宽度。
     if (e.button !== 0) return;
@@ -279,7 +282,7 @@ export function ContentWidthResizer({ hostRef }: { hostRef: RefObject<HTMLElemen
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
     const host = hostRef.current;
-    const col = host?.querySelector<HTMLElement>(".chat-panel-flow .mf-list")?.getBoundingClientRect();
+    const col = host?.querySelector<HTMLElement>(columnSelector)?.getBoundingClientRect();
     if (!col) return;
     const step = 50; // 与鼠标拖拽 / 设置页滑杆同一吸附刻度
     const cur = Math.round(col.width / 50) * 50;

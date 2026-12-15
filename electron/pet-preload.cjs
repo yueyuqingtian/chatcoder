@@ -17,15 +17,13 @@ contextBridge.exposeInMainWorld("petAPI", {
   /** 交互态切换：false=穿透（透明区域不挡下层点击），true=可交互 */
   setInteractive: (on) => ipcRenderer.invoke("pet:setInteractive", !!on),
 
-  /** 开始拖拽：传入「鼠标在窗口客户区内的偏移」（抓取点语义）与启动帧的初判方向。
-   *  之后主进程自己轮询光标定位窗口**并持续判定行走方向**（拖拽期间窗口跟随光标，
-   *  鼠标相对窗口不再移动，渲染层收不到 pointermove —— 方向只能由主进程判定）。 */
-  dragBegin: (offsetX, offsetY, initialDir) =>
-    ipcRenderer.invoke("pet:dragBegin", { offsetX, offsetY, initialDir }),
+  /** 按下即提交抓取点（plan-20261125-01），由主进程判定轻点或拖动。 */
+  dragBegin: (offsetX, offsetY, useSystemButton) =>
+    ipcRenderer.invoke("pet:dragBegin", { offsetX, offsetY, useSystemButton }),
   /** 开始缩放：传入当前 scale，主进程按光标纵向位移 1:1 调整（窗口尺寸不变） */
   scaleBegin: (startScale) => ipcRenderer.invoke("pet:scaleBegin", startScale),
   /** 交互提前收尾（渲染层监听到 pointerup 时调用；主进程也会自行判定按键松开） */
-  interactionEnd: () => ipcRenderer.invoke("pet:interactionEnd"),
+  interactionEnd: (cancelled = false) => ipcRenderer.invoke("pet:interactionEnd", cancelled),
   /** 光标在窗口客户区内的坐标（DIP）；窗口已销毁返回 null。
    *  用于悬停态兜底：透明穿透窗口会丢 mouseleave，需按真实光标位置校正。 */
   cursorClient: () => ipcRenderer.invoke("pet:cursorClient"),
@@ -69,11 +67,17 @@ contextBridge.exposeInMainWorld("petAPI", {
     ipcRenderer.on("pet:mainFocus", handler);
     return () => ipcRenderer.removeListener("pet:mainFocus", handler);
   },
-  /** 交互结束（主进程判定按键松开后通知）：渲染层据此复位拖拽/缩放的视觉态 */
+  /** 交互结束：轻点切换面板，拖拽复位视觉态（plan-20261125-01）。 */
   onInteractionEnded: (cb) => {
     const handler = (_e, payload) => cb(payload || {});
     ipcRenderer.on("pet:interactionEnded", handler);
     return () => ipcRenderer.removeListener("pet:interactionEnded", handler);
+  },
+  /** 位移过阈值才切换到拖动视觉态（plan-20261125-01）。 */
+  onDragStarted: (cb) => {
+    const handler = (_e, dir) => cb(dir);
+    ipcRenderer.on("pet:dragStarted", handler);
+    return () => ipcRenderer.removeListener("pet:dragStarted", handler);
   },
   /** 拖拽行走方向（主进程按光标水平位移判定，仅方向变化时推送）：
    *  渲染层据此切换 running-left / running-right 动画。 */

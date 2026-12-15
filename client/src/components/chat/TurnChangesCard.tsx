@@ -34,11 +34,11 @@ const inflight = new Set<string>();
 
 /** 用户手动展开过的轮次：消息流是虚拟列表，卡片滚出视口再滚回会重新挂载——
  *  默认折叠后若不记住，用户点开看文件的卡片一滚动就会自己收起。 */
-const expandedTurns = new Set<number>();
+const expandedTurns = new Set<number | string>();
 
 /** 已经出现过的轮次卡片：入场动画只在「第一次出现」时播放。
  *  消息流是虚拟列表，卡片滚出视口再滚回会重新挂载——不记下来的话每次滚动都会重播一遍。 */
-const enteredTurns = new Set<number>();
+const enteredTurns = new Set<number | string>();
 
 /** 列表首次展示的最大行数（其余收进「展开」）。
  *  默认 5 行：变更卡片是每轮都出现的辅助信息，默认铺 10 行会把消息流拉得很长。 */
@@ -114,32 +114,13 @@ export function TurnChangesCard({ turnId, turnIds }: { turnId: number; turnIds?:
   const projects = useChatStore((s) => s.projects);
   const setFlowError = useChatStore((s) => s.setFlowError);
 
+  const iconSmall = useUiStore((s) => Math.max(10, Math.round(s.globalFontSize * .92)));
   const openTurnFile = usePanelStore((s) => s.openTurnFile);
 
-  // 卡片内的图标与徽标随「设置 → 外观 → 对话字号」缩放：
-  // 字号调小时只缩文字会让图标显得突兀，这里统一按同一比例派生。
-  // 13px（默认档）时分别为 15 / 14 / 17，与原设计一致。
-  const chatFontSize = useUiStore((s) => s.chatFontSize) || 13;
-  const iconMain = Math.max(11, Math.round(chatFontSize * 1.15));
-  const iconSmall = Math.max(10, Math.round(chatFontSize * 0.92));
-  const badgeSize = Math.max(13, Math.round(chatFontSize * 1.3));
-
-  /** 默认折叠：变更卡片是每轮都出现的辅助信息，默认铺开列表会把消息流拉得很长，
-   *  用户按需点开查看（表头已显示文件数与该轮增删行数，信息不丢失）。
-   *  用户点开过的轮次记在 expandedTurns，虚拟列表重挂载后仍保持展开。 */
-  const [collapsed, setCollapsed] = useState(() => !expandedTurns.has(turnId));
-  const [showAll, setShowAll] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reverting, setReverting] = useState(false);
   /** 撤销被严格拒绝时的原因（文件在本轮之后被改动）；非空时撤销弹窗显示「已取消」视图 */
   const [rejected, setRejected] = useState<{ message: string; conflicts: Array<{ path: string; reason: string }> } | null>(null);
-  /** 刚复制的菜单项 key；2 秒后回退文案（不依赖全局 toast） */
-  const [copied, setCopied] = useState<string | null>(null);
-  /** 首次挂载时读一次：这张卡此前从未展示过才播放入场（见 enteredTurns） */
-  const [playEnter] = useState(() => !enteredTurns.has(turnId));
-  useEffect(() => {
-    if (files && files.length > 0) enteredTurns.add(turnId);
-  }, [files, turnId]);
 
   // 未加载、或缓存还是单轮口径时补拉：effect 内直接读最新 store，不依赖 files——
   // 否则「加载完成」会再触发一次拉取。
@@ -153,30 +134,6 @@ export function TurnChangesCard({ turnId, turnIds }: { turnId: number; turnIds?:
     void loadTurnChanges(turnId, roundSig.split(",").map(Number).slice(1)).finally(() => inflight.delete(key));
   }, [turnId, roundSig, loadTurnChanges]);
 
-  // 复制反馈自动回退
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(null), 2000);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-
-  const totals = useMemo(() => {
-    const list = files ?? [];
-    return list.reduce(
-      (acc, c) => ({ add: acc.add + c.additions, del: acc.del + c.deletions }),
-      { add: 0, del: 0 },
-    );
-  }, [files]);
-
-  // 未加载或本轮没有改动：不占位（虚拟滚动里空卡片会留下一条空白）
-  if (!files || files.length === 0) return null;
-
-  const root = projects.find((p) => p.id === currentProjectId)?.path ?? "";
-  // plan-20261019-motion-sweep：首屏 PAGE_SIZE 行常显，其余行放进独立的折叠容器——
-  // 「展开其余」是高度过渡而不是整块弹出（此前按 showAll 切片，列表瞬间变长）
-  const headFiles = files.slice(0, PAGE_SIZE);
-  const restFiles = files.slice(PAGE_SIZE);
-  const restCount = restFiles.length;
   // 撤销顺序锁：只有最新有文件改动的轮次可撤销，更早的轮次要先撤销后面的。
   // 锁未拉到（切会话瞬间 / 请求失败）时按钮也禁用，但提示文案必须说实话——
   // 此前一律显示「请先撤销更新轮次的改动」，把加载态误报成「你可能还有更晚的改动」。
@@ -186,34 +143,151 @@ export function TurnChangesCard({ turnId, turnIds }: { turnId: number; turnIds?:
     : revertLockLoaded
       ? "请先撤销更晚轮次的改动"
       : "正在读取本会话的可撤销状态…";
-  const hasDesktop = typeof window !== "undefined" && !!window.chatcoderAPI;
-
   function openFile(path: string, mode: "content" | "diff") {
     const list = files ?? [];
     void openTurnFile({ turnId, extraTurnIds: roundIds.slice(1), files: list, index: 0, mode }, list.findIndex(f => f.path === path), mode);
   }
 
+  function closeRevert() {
+    setConfirmOpen(false);
+    // 关闭动画结束前保留「已取消」视图，避免淡出过程中内容瞬间切回确认文案
+    window.setTimeout(() => setRejected(null), 300);
+  }
+
+  async function confirmRevert() {
+    setReverting(true);
+    try {
+      const res = await revertTurnFiles(turnId, false, roundIds.slice(1));
+      // 严格拒绝：弹窗切到「已取消」视图，逐文件说明原因（未动任何文件）；
+      // 其余失败已由 store 写进消息流错误卡，这里只解除忙碌态、允许关闭弹窗
+      if (res.ok) setConfirmOpen(false);
+      else if (res.conflicts) setRejected({ message: res.message ?? "撤销已取消", conflicts: res.conflicts });
+    } finally {
+      // plan-20261018-turn-changes-fix：必须 finally——store 若在 setFlowError / 状态写入阶段
+      // 抛出同步异常，reverting 会永久停在 true，按钮与弹窗一起钉死在「撤销中…」。
+      setReverting(false);
+    }
+  }
+
+
+  if (!files?.length) return null;
+  const root = projects.find((p) => p.id === currentProjectId)?.path ?? "";
+  return <>
+    <ChangeListCard identity={turnId} files={files} root={root} onOpen={openFile}
+      reportError={(reason) => setFlowError(reason, turnId)}
+      actions={(
+        <Tooltip content={revertHint}>
+          <span className="tcc-revert" onClick={(e) => e.stopPropagation()}>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<IconRotateCcw size={iconSmall} />}
+              disabled={!canRevert || reverting}
+              onClick={() => setConfirmOpen(true)}
+            >
+              撤销
+            </Button>
+          </span>
+        </Tooltip>
+      )}
+    />
+      <Dialog open={confirmOpen} onClose={reverting ? () => {} : closeRevert}
+        width={rejected ? 500 : 560} title={rejected ? "无法撤销" : "撤销文件改动"}
+        footer={rejected ? <Button variant="secondary" onClick={closeRevert}>知道了</Button> : <>
+          <Button variant="secondary" disabled={reverting} onClick={closeRevert}>取消</Button>
+          <Button variant="danger" loading={reverting} onClick={() => void confirmRevert()}>确认撤销</Button>
+        </>}
+      >
+        <p className="rb-impact">{rejected
+          ? `${rejected.conflicts.length} 个文件无法安全撤销，本次未修改任何文件。`
+          : `将撤销本轮 ${files.length} 个文件的改动，保留对话。此操作不可恢复。`}</p>
+        <RollbackFileGroups<RollbackFileRow> key={`${turnId}:${rejected ? "rejected" : "confirm"}`}
+          files={rejected
+            ? rejected.conflicts.map((file) => ({ ...file, conflict: true }))
+            : files.map((file) => ({ path: file.path, conflict: false, action: file.action === "added" ? "delete" : "restore" }))}
+          showAction={!rejected} />
+      </Dialog>
+  </>;
+}
+
+/** plan-20261213-shared-flow：外部软件不一定给出行数或可撤销快照。无证据不展示零行、不开放撤销。 */
+export type ChangeCardFile = Pick<FileChangeOut, "path" | "action"> & Partial<Pick<FileChangeOut, "additions" | "deletions">>;
+export function ChangeListCard({ identity, files, root, onOpen, reportError, actions, leading, title }: {
+  identity: string | number;
+  files: readonly ChangeCardFile[];
+  root: string;
+  onOpen: (path: string, mode: "content" | "diff") => void;
+  reportError: (reason: string) => void;
+  actions?: React.ReactNode;
+  leading?: React.ReactNode;
+  title?: string;
+}) {
+  // 图标与徽标随全局字号等比缩放，避免缩小正文后图标显得过重。
+  const fontSize = useUiStore((s) => s.globalFontSize);
+  const iconMain = Math.max(11, Math.round(fontSize * 1.15));
+  const iconSmall = Math.max(10, Math.round(fontSize * 0.92));
+  const badgeSize = Math.max(13, Math.round(fontSize * 1.3));
+
+  /** 默认折叠：变更卡片是每轮都出现的辅助信息，默认铺开列表会把消息流拉得很长，
+   *  用户按需点开查看（表头已显示文件数与该轮增删行数，信息不丢失）。
+   *  用户点开过的轮次记在 expandedTurns，虚拟列表重挂载后仍保持展开。 */
+  const [collapsed, setCollapsed] = useState(() => !expandedTurns.has(identity));
+  const [showAll, setShowAll] = useState(false);
+  /** 刚复制的菜单项 key；2 秒后回退文案（不依赖全局 toast） */
+  const [copied, setCopied] = useState<string | null>(null);
+  /** 首次挂载时读一次：这张卡此前从未展示过才播放入场（见 enteredTurns） */
+  const [playEnter] = useState(() => !enteredTurns.has(identity));
+  useEffect(() => {
+    if (files && files.length > 0) enteredTurns.add(identity);
+  }, [files, identity]);
+
+  // 复制反馈自动回退
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const totals = useMemo(() => {
+    const measured = files.filter(hasStats);
+    if (measured.length !== files.length) return null;
+    return measured.reduce((acc, c) => ({ add: acc.add + c.additions, del: acc.del + c.deletions }), { add: 0, del: 0 });
+  }, [files]);
+  if (!files.length) return null;
+  const headFiles = files.slice(0, PAGE_SIZE);
+  const restFiles = files.slice(PAGE_SIZE);
+  const restCount = restFiles.length;
+  const hasDesktop = typeof window !== "undefined" && !!window.chatcoderAPI;
+
   /** 用外部应用打开：桌面版走 IPC，网页调试环境由本机后端代开 */
   async function openWith(target: OpenTarget, abs: string) {
     // 终端按目录打开：部分终端无法直接打开文件（用户口径）。
     const targetPath = target === "terminal" ? parentDirPath(abs) : abs;
-    if (hasDesktop) {
-      if (target === "explorer") {
-        // 资源管理器：文件定位、目录直接打开。失败要提示——旧实现不看返回值，
-        // 路径拼错 / 文件已被删除时图标静默无效，用户只会看到「点了没反应」。
-        const res = await window.chatcoderAPI?.showItemInFolder?.(abs);
-        if (res && res.ok === false) setFlowError(`打开失败：${res.error ?? "路径不存在"}`, turnId);
-        return;
-      }
-      const res = await window.chatcoderAPI?.openInApp?.(target, targetPath);
-      if (res && res.ok === false) setFlowError(`打开失败：${res.error ?? "未找到可用的应用"}`, turnId);
+    if (!root && !isAbsolutePath(targetPath)) {
+      reportError("项目目录不可用，请先确认工作区路径");
       return;
     }
     try {
-      const res = await api.openPathOnHost(targetPath, target);
-      if (!res.ok) setFlowError(`打开失败：${res.error ?? "未知原因"}`, turnId);
+      if (!hasDesktop) {
+        const res = await api.openPathOnHost(targetPath, target);
+        if (!res.ok) reportError(`打开失败：${res.error ?? "未知原因"}`);
+        return;
+      }
+      if (target === "explorer") {
+        // 资源管理器：文件定位、目录直接打开。失败要提示——旧实现不看返回值，
+        // 路径拼错 / 文件已被删除时图标静默无效，用户只会看到「点了没反应」。
+        if (!window.chatcoderAPI?.showItemInFolder) {
+          reportError("此客户端暂不支持在资源管理器中定位文件");
+          return;
+        }
+        const res = await window.chatcoderAPI.showItemInFolder(abs);
+        if (res && !res.ok) reportError(`打开失败：${res.error ?? "路径不存在"}`);
+        return;
+      }
+      const res = await window.chatcoderAPI?.openInApp?.(target, targetPath);
+      if (!res || res.ok === false) reportError(`打开失败：${res?.error ?? "未找到可用的应用"}`);
     } catch (e) {
-      setFlowError(`打开失败：${String(e)}`, turnId);
+      reportError(`打开失败：${String(e)}`);
     }
   }
 
@@ -222,7 +296,7 @@ export function TurnChangesCard({ turnId, turnIds }: { turnId: number; turnIds?:
       await navigator.clipboard.writeText(text);
       setCopied(key);
     } catch {
-      /* 剪贴板不可用（非安全上下文）时静默 */
+      reportError("无法写入剪贴板，请检查复制权限");
     }
   }
 
@@ -259,59 +333,38 @@ export function TurnChangesCard({ turnId, turnIds }: { turnId: number; turnIds?:
    *  用函数式更新：记忆必须跟着真实下一态走，连点两次时读闭包旧值会记反。 */
   function toggleCollapsed() {
     setCollapsed((v) => {
-      if (v) expandedTurns.add(turnId);
-      else expandedTurns.delete(turnId);
+      if (v) expandedTurns.add(identity);
+      else expandedTurns.delete(identity);
       return !v;
     });
   }
 
-  function closeRevert() {
-    setConfirmOpen(false);
-    // 关闭动画结束前保留「已取消」视图，避免淡出过程中内容瞬间切回确认文案
-    window.setTimeout(() => setRejected(null), 300);
-  }
-
-  async function confirmRevert() {
-    setReverting(true);
-    try {
-      const res = await revertTurnFiles(turnId, false, roundIds.slice(1));
-      // 严格拒绝：弹窗切到「已取消」视图，逐文件说明原因（未动任何文件）；
-      // 其余失败已由 store 写进消息流错误卡，这里只解除忙碌态、允许关闭弹窗
-      if (res.ok) setConfirmOpen(false);
-      else if (res.conflicts) setRejected({ message: res.message ?? "撤销已取消", conflicts: res.conflicts });
-    } finally {
-      // plan-20261018-turn-changes-fix：必须 finally——store 若在 setFlowError / 状态写入阶段
-      // 抛出同步异常，reverting 会永久停在 true，按钮与弹窗一起钉死在「撤销中…」。
-      setReverting(false);
-    }
-  }
-
   /** 单个文件行（首屏行与「展开其余」里的行共用） */
-  const renderRow = (c: FileChangeOut) => {
+  const renderRow = (c: ChangeCardFile) => {
     const rel = c.path.replace(/\\/g, "/");
     const abs = toAbsPath(root, c.path);
     const { dir, name } = splitFilePath(c.path);
     const deleted = c.action === "deleted";
     return (
       <div className={`tcc-row${deleted ? " is-deleted" : ""}`} key={c.path}
-        onClick={() => openFile(c.path, "content")}>
+        onClick={() => onOpen(c.path, deleted ? "diff" : "content")}>
 
         <FileBadge path={c.path} size={badgeSize} />
         {/* 文件名 / 目录被截断时，悬停显示完整相对路径（plan-20261019-toolcard-v2） */}
         <Tooltip content={rel} side="top">
           <Button variant="ghost" size="xs" className="tcc-path" aria-label={`查看文件：${name}`}
-            onClick={e => { e.stopPropagation(); openFile(c.path, "content"); }}>
+            onClick={e => { e.stopPropagation(); onOpen(c.path, deleted ? "diff" : "content"); }}>
             <span className="tcc-name">{name}</span>
             {dir && <span className="tcc-dir">{dir}</span>}
           </Button>
         </Tooltip>
         {deleted && <span className="tcc-tag">已删除</span>}
-        <span className="tcc-stat">
+        {hasStats(c) && <span className="tcc-stat">
           <span className="tcc-add">+{c.additions}</span>
           {c.deletions > 0 && <span className="tcc-del">-{c.deletions}</span>}
-        </span>
+        </span>}
         <div className="tcc-row-ops" onClick={e => e.stopPropagation()}>
-          <Button variant="outline" size="sm" onClick={() => openFile(c.path, "diff")}>
+          <Button variant="outline" size="sm" onClick={() => onOpen(c.path, "diff")}>
             审查
           </Button>
           {/* 「打开 ⌄」是分体按钮：左侧直接打开，右侧角标选应用。已删除的文件无从打开，整组隐藏 */}
@@ -353,25 +406,14 @@ export function TurnChangesCard({ turnId, turnIds }: { turnId: number; turnIds?:
         >
           <IconChevronDown size={iconMain} />
         </button>
-        <span className="tcc-count">{files.length} 个文件已更改</span>
-        <span className="tcc-stat">
+        {leading && <span className="tcc-leading" aria-hidden>{leading}</span>}
+        <span className="tcc-count">{title ?? `${files.length} 个文件已更改`}</span>
+        {totals && <span className="tcc-stat">
           <span className="tcc-add">+{totals.add}</span>
           <span className="tcc-del">-{totals.del}</span>
-        </span>
+        </span>}
         <span className="tcc-spacer" />
-        <Tooltip content={revertHint}>
-          <span className="tcc-revert" onClick={(e) => e.stopPropagation()}>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<IconRotateCcw size={iconSmall} />}
-              disabled={!canRevert || reverting}
-              onClick={() => setConfirmOpen(true)}
-            >
-              撤销
-            </Button>
-          </span>
-        </Tooltip>
+        {actions}
       </div>
 
       {/* plan-20261019-motion-sweep：整张列表的展开 / 收起走 Collapse（真实高度过渡，收起结束才卸载，
@@ -393,23 +435,10 @@ export function TurnChangesCard({ turnId, turnIds }: { turnId: number; turnIds?:
           </div>
         )}
       </Collapse>
-
-      <Dialog open={confirmOpen} onClose={reverting ? () => {} : closeRevert}
-        width={rejected ? 500 : 560} title={rejected ? "无法撤销" : "撤销文件改动"}
-        footer={rejected ? <Button variant="secondary" onClick={closeRevert}>知道了</Button> : <>
-          <Button variant="secondary" disabled={reverting} onClick={closeRevert}>取消</Button>
-          <Button variant="danger" loading={reverting} onClick={() => void confirmRevert()}>确认撤销</Button>
-        </>}
-      >
-        <p className="rb-impact">{rejected
-          ? `${rejected.conflicts.length} 个文件无法安全撤销，本次未修改任何文件。`
-          : `将撤销本轮 ${files.length} 个文件的改动，保留对话。此操作不可恢复。`}</p>
-        <RollbackFileGroups<RollbackFileRow> key={`${turnId}:${rejected ? "rejected" : "confirm"}`}
-          files={rejected
-            ? rejected.conflicts.map((file) => ({ ...file, conflict: true }))
-            : files.map((file) => ({ path: file.path, conflict: false, action: file.action === "added" ? "delete" : "restore" }))}
-          showAction={!rejected} />
-      </Dialog>
     </div>
   );
+}
+
+function hasStats(file: ChangeCardFile): file is Required<ChangeCardFile> {
+  return typeof file.additions === "number" && typeof file.deletions === "number";
 }

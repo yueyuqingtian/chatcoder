@@ -19,9 +19,9 @@ import { useChatStore } from "../../store/chat";
 import { useNavIntentStore } from "../../store/navIntent";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Modal } from "../Modal";
-import { Badge, Input, Menu, Segmented, Switch, Textarea, Tooltip } from "../ui";
+import { Badge, Button, Input, Menu, Segmented, Switch, Textarea, Tooltip } from "../ui";
 import {
-  IconSearch, IconRefresh, IconPlus, IconDownload, IconTrash, IconFolder, IconMoreHorizontal, IconCheck, IconSpinner, IconArrowUpRight, IconX,
+  IconSearch, IconRefresh, IconPlus, IconDownload, IconTrash, IconFolder, IconMoreHorizontal, IconCheck, IconSpinner, IconArrowUpRight,
 } from "../icons";
 import { MarketDecor, KindMark, KIND_ACCENT, WaveUnderline } from "./MarketDecor";
 import { MicroAppsPanel } from "./MicroAppsPanel";
@@ -35,30 +35,26 @@ import { MicroAppsPanel } from "./MicroAppsPanel";
 type MarketTab = MarketKind | "microapp";
 
 /** 微应用的品类色：沿用引用 chip 的 `--pc-cyan`（P1 已定），不新增色相 */
-const MICROAPP_ACCENT = {
-  strong: "var(--pc-cyan)",
-  soft: "color-mix(in oklab, var(--pc-cyan) 14%, var(--color-card))",
-  pencil: "color-mix(in oklab, var(--pc-cyan) 55%, transparent)",
-};
+const MICROAPP_PENCIL = "color-mix(in oklab, var(--pc-cyan) 42%, transparent)";
 
 /** 标签元数据：市场三类 + 微应用。`key` 用 `MarketTab`，四栏共用一份渲染。 */
 const KINDS: Array<{
-  key: MarketTab; label: string; icon: React.ReactNode; noun: string;
+  key: MarketTab; label: string; icon: React.ReactNode;
   hero: string;
   /** 副标题里的强调词（下方画手写标记线） */
   waveWord: string;
   /** 标记线颜色：取品类的"铅笔档"（比主色浅一档），它是标注而不是高亮 */
   waveColor: string;
 }> = [
-  { key: "plugin", label: "插件", icon: <KindMark kind="plugin" size={32} />, noun: "Plugins",
-    hero: "聚焦 效率、数据分析、设计。", waveWord: "效率", waveColor: KIND_ACCENT.plugin.pencil },
-  { key: "skill", label: "技能", icon: <KindMark kind="skill" size={32} />, noun: "Skills",
-    hero: "聚焦 效率提升、内容创作、官方精选。", waveWord: "效率提升", waveColor: KIND_ACCENT.skill.pencil },
-  { key: "connector", label: "连接器", icon: <KindMark kind="connector" size={32} />, noun: "Connectors",
-    hero: "聚焦 内容创作、知识研究。", waveWord: "内容创作", waveColor: KIND_ACCENT.connector.pencil },
+  { key: "plugin", label: "插件", icon: <KindMark kind="plugin" size={32} />,
+    hero: "安装插件后，可在已安装列表管理它包含的技能与连接器。", waveWord: "已安装", waveColor: KIND_ACCENT.plugin.pencil },
+  { key: "skill", label: "技能", icon: <KindMark kind="skill" size={32} />,
+    hero: "技能会自动匹配任务，也可以在对话中输入 / 手动选择。", waveWord: "自动匹配", waveColor: KIND_ACCENT.skill.pencil },
+  { key: "connector", label: "连接器", icon: <KindMark kind="connector" size={32} />,
+    hero: "选择需要的服务，安装后在已安装列表配置并启用。", waveWord: "配置并启用", waveColor: KIND_ACCENT.connector.pencil },
   // plan-693-2868（D1）：第四栏。数据源与上面三类不同，见 MarketTab 注释
-  { key: "microapp", label: "微应用", icon: <KindMark kind="microapp" size={32} />, noun: "MicroApps",
-    hero: "聚焦 界面注入、社区共享。", waveWord: "界面注入", waveColor: MICROAPP_ACCENT.pencil },
+  { key: "microapp", label: "微应用", icon: <KindMark kind="microapp" size={32} />,
+    hero: "可在侧边面板打开微应用，也可以在对话中输入 / 引用。", waveWord: "侧边面板", waveColor: MICROAPP_PENCIL },
 ];
 
 /** 副标题渲染：把配置的强调词包进波浪容器（参考图里关键词下有一条手绘波浪线）。 */
@@ -206,6 +202,9 @@ export function MarketPanel() {
   /** 分类胶囊行：右侧还有内容时渐隐提示可横向滑动 */
   const catsRef = useRef<HTMLDivElement>(null);
   const [catsOverflow, setCatsOverflow] = useState(false);
+  const [catsBefore, setCatsBefore] = useState(false);
+  const latestPage = useRef(0);
+  const [pageError, setPageError] = useState(false);
   const [query, setQuery] = useState("");
   /** 已选分类 code（"" = 全部；"__featured__" = 精选，本地过滤） */
   const [category, setCategory] = useState("");
@@ -226,19 +225,37 @@ export function MarketPanel() {
   useEffect(() => {
     const el = catsRef.current;
     if (!el) return;
-    const check = () => setCatsOverflow(el.scrollWidth > el.clientWidth + 2 && el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    const check = () => {
+      setCatsBefore(el.scrollLeft > 2);
+      setCatsOverflow(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    };
+    // plan-20261213-pages：分类条只在还能前进时接管纵向滚轮，首尾交回页面，不吞触控板横滑。
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      const before = el.scrollLeft;
+      el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1);
+      if (el.scrollLeft !== before) e.preventDefault();
+    };
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
     el.addEventListener("scroll", check, { passive: true });
-    return () => { ro.disconnect(); el.removeEventListener("scroll", check); };
-  }, [categories]);
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", check);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [categories, kind]);
 
   /** plan-41-225：拉取市场数据（远端分页 + 归一化 + 已装状态；失败自动降级到缓存/本机）。
    *  append=false 用于切类型/搜索/分类/排序（重置到第 1 页）；
    *  append=true 用于滚到底部的加载更多（追加而非替换，保证滚动位置不跳）。 */
   const fetchPage = useCallback(async (k: MarketKind, pageNum: number, append: boolean) => {
+    if (queryRef.current.kind !== k) return;
+    const request = ++latestPage.current;
     const snap = { ...queryRef.current, kind: k };
+    setPageError(false);
     if (append) setLoadingMore(true); else setLoading(true);
     try {
       const res = await api.marketBrowse({
@@ -252,7 +269,7 @@ export function MarketPanel() {
       });
       // 丢弃过期响应（筛选快速切换 / 切类型期间的回包）
       const cur = queryRef.current;
-      if (cur.kind !== snap.kind || cur.query !== snap.query
+      if (request !== latestPage.current || cur.kind !== snap.kind || cur.query !== snap.query
         || cur.category !== snap.category || cur.sort !== snap.sort) return;
       const nextItems = append
         ? [...itemsRef.current, ...(res.items ?? [])]
@@ -271,9 +288,11 @@ export function MarketPanel() {
       setMarketUrl(res.marketUrl || "");
       setDegraded(!!res.degraded);
     } catch (e) {
+      if (request !== latestPage.current) return;
+      setPageError(true);
       notify("加载市场失败：" + String(e));
     } finally {
-      if (append) setLoadingMore(false); else setLoading(false);
+      if (request === latestPage.current) { setLoadingMore(false); setLoading(false); }
     }
   }, []);
 
@@ -282,6 +301,10 @@ export function MarketPanel() {
    *  plan-693-2868（P4）：第四标签「微应用」不走市场接口（D11），由 MicroAppsPanel 自己取数，
    *  这里直接跳过——否则会拿微应用当市场类型打一次必然失败的 /market/browse。 */
   useEffect(() => {
+    latestPage.current++;
+    setLoadingMore(false);
+    setPageError(false);
+    setLoading(kind !== "microapp");
     if (kind === "microapp") return;
     queryRef.current = { kind, query: query.trim(), category, sort };
     const delay = query.trim() ? SEARCH_DEBOUNCE_MS : 0;
@@ -293,6 +316,7 @@ export function MarketPanel() {
   const switchKind = (k: MarketTab) => {
     if (k === kind) return;
     setCategory("");
+    if (catsRef.current) catsRef.current.scrollLeft = 0;
     setDetail(null);
     setItems([]);
     setPage(1);
@@ -363,9 +387,6 @@ export function MarketPanel() {
 
   /** 市场三类的 kind（微应用标签下为 null）：所有 /market/* 调用都只在这里非空时发起。 */
   const marketKind: MarketKind | null = kind === "microapp" ? null : kind;
-  /** 品类主色：微应用沿用 `--pc-cyan`（与引用 chip 同一色），市场三类取 KIND_ACCENT。 */
-  const accent = kind === "microapp" ? MICROAPP_ACCENT : KIND_ACCENT[kind];
-  /** 标题行的规模徽标：市场三类取远端 total；微应用没有远端计数，徽标不出现（0）。 */
   const heroCount = kind === "microapp" ? 0 : total;
 
   /** plan-41-225：安装条目到本机（用户要求「点击就安装，不跳浏览器」）。
@@ -626,18 +647,15 @@ export function MarketPanel() {
               <IconRefresh size={15} />
             </button>
           </Tooltip>
-          <label className="mkt-search">
-            <IconSearch size={14} />
-            <input
-              placeholder="搜索名称、说明或标签"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="搜索市场"
-            />
-            {query && (
-              <button type="button" className="mkt-search-clear" aria-label="清除搜索" onClick={() => setQuery("")}><IconX size={11} /></button>
-            )}
-          </label>
+          <Input
+            clearable
+            prefix={<IconSearch size={14} />}
+            wrapClassName="mkt-search"
+            placeholder="搜索拓展"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="搜索市场"
+          />
           <button
             type="button"
             className="btn btn-ghost btn-md"
@@ -684,24 +702,11 @@ export function MarketPanel() {
         <div className="market-inner">
         <div className="market-hero">
           <div className="market-hero-text">
-            <h2 className="market-hero-title">
-              发现 {current.icon}
-              {/* plan-284-1450：品类名用所属主色 + 字距微调，作为页面身份标识 */}
-              <span className="market-hero-noun" style={{ color: accent.strong }}>
-                {current.noun}
-              </span>
-              {/* plan-59-286：规模徽标挂在标题行末尾（不再混进筛选区）——
-                  它是品类体量的一部分，与"发现什么、有多少"这句语义同处一行；
-                  底色与数字色取品类主色，和品类名同源，不额外引入第三种颜色。 */}
-              {heroCount > 0 && (
-                <span
-                  className="market-hero-total"
-                  style={{ background: accent.soft, color: accent.strong }}
-                >
-                  {heroCount > 999 ? `${Math.round(heroCount / 1000)}k` : heroCount.toLocaleString()} 个
-                </span>
-              )}
-            </h2>
+            <h1 className="market-hero-title">
+              {current.icon}
+              {current.label}市场
+              {heroCount > 0 && <span className="market-hero-total">{heroCount.toLocaleString()} 个</span>}
+            </h1>
             {/* key=kind：切标签时重挂载副标题，使手绘线动画随之重播 */}
             <p className="market-hero-sub" key={kind}>
               {renderHero(current)}
@@ -727,18 +732,26 @@ export function MarketPanel() {
         <>
         {/* 分类：一行胶囊横向滚动（分类很多时不再折成三行挤占首屏）+ 排序分段 */}
         <div className="mkt-filters">
-          <div className={"mkt-cats" + (catsOverflow ? " is-overflow" : "")} ref={catsRef} role="group" aria-label="分类" onWheel={(e) => {
-            const el = e.currentTarget;
-            if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-            el.scrollLeft += e.deltaY;
-          }}>
+          <div className={"mkt-cats" + (catsOverflow ? " is-overflow" : "") + (catsBefore ? " has-before" : "")}
+            ref={catsRef} role="group" aria-label="分类" onKeyDown={(e) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+              const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button.mkt-cat"));
+              const idx = items.indexOf(e.target as HTMLButtonElement);
+              if (idx < 0) return;
+              e.preventDefault();
+              const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+                : Math.min(items.length - 1, Math.max(0, idx + (e.key === "ArrowRight" ? 1 : -1)));
+              items[next].focus();
+              items[next].scrollIntoView({ inline: "nearest", block: "nearest" });
+            }}>
             {/* 分类来自远端 facets（code 透传远端，覆盖全库筛选）；精选为本地开关 */}
-            <button type="button" className={"mkt-cat" + (category === "" ? " is-on" : "")} onClick={() => setCategory("")}>全部</button>
-            <button type="button" className={"mkt-cat" + (category === "__featured__" ? " is-on" : "")} onClick={() => setCategory("__featured__")}>精选</button>
+            <button type="button" aria-pressed={category === ""} className={"mkt-cat" + (category === "" ? " is-on" : "")} onClick={() => setCategory("")}>全部</button>
+            <button type="button" aria-pressed={category === "__featured__"} className={"mkt-cat" + (category === "__featured__" ? " is-on" : "")} onClick={() => setCategory("__featured__")}>精选</button>
             {categories.map((c) => (
               <button
                 key={c.code || c.label}
                 type="button"
+                aria-pressed={category === c.code}
                 className={"mkt-cat" + (category === c.code ? " is-on" : "")}
                 onClick={() => setCategory(c.code)}
               >
@@ -770,7 +783,12 @@ export function MarketPanel() {
             ))}
           </div>
         )}
-        {!loading && visible.length === 0 && (
+        {pageError && (
+          <div className="market-empty" role="alert">
+            未能更新市场内容。<Button variant="secondary" size="sm" onClick={() => void fetchPage(kind, 1, false)}>重试</Button>
+          </div>
+        )}
+        {!loading && !pageError && visible.length === 0 && (
           <div className="market-empty">
             {`没有匹配「${query || "当前筛选"}」的${current.label}`}
           </div>
@@ -782,7 +800,7 @@ export function MarketPanel() {
             {showGroupTitles && sec.label && (
               <div className="market-group-title">{sec.label}</div>
             )}
-            <div className={"mkt-grid" + (loading ? " is-loading" : "")}>{sec.items.map((it, i) => renderCard(it, i))}</div>
+            <div aria-busy={loading} className={"mkt-grid" + (loading ? " is-loading" : "")}>{sec.items.map((it, i) => renderCard(it, i))}</div>
           </section>
         ))}
         {loadingMore && <div className="market-more">正在加载更多…</div>}

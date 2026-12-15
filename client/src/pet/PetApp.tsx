@@ -33,13 +33,13 @@ import { useNow } from "./useNow";
 /** 完成庆祝时长 / 挥手提醒时长 */
 const CELEBRATE_MS = 6000;
 const WAVING_MS = 5000;
-/** 拖拽启动阈值（小于该位移视为点击） */
-const DRAG_THRESHOLD = 6;
 /** 宠物命中外扩容差：覆盖图像边缘的抗锯齿像素与缩放手柄区，避免"点到边上拖不动" */
 const PET_HIT_PAD = 10;
 /** 悬停态兜底校正间隔（ms）：透明穿透窗口被快速移出时会丢 mouseleave 与后续 mousemove，
  *  旧坐标仍停在浮窗矩形内 → 浮窗卡在展开态；定时向主进程查真实光标位置来校正。 */
 const HOVER_RECONCILE_MS = 400;
+/** plan-20261125-01：穿透态转发可能随前台程序中断，缩短移到宠物后等候落点校准的时间。 */
+const HIT_RECONCILE_MS = 80;
 /** 存活心跳间隔（ms）：常驻运行，主进程连续 3s 收不到才判定渲染层冻结（约 3 个周期的余量）。 */
 const HEARTBEAT_MS = 1000;
 
@@ -110,10 +110,7 @@ export function PetApp() {
   const blocksHoverRef = useRef(false);
   const prevTotalRef = useRef(0);
   const frozenBlocksRef = useRef(0);
-  /** 拖拽会话：只记录起点与抓取点偏移（后续交给主进程）。
-   *  方向不在本地跟踪 —— 拖拽期间收不到 pointermove，方向由主进程判定后推送。 */
-  const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, offX: 0, offY: 0 });
-
+  const dragPointerRef = useRef<number | null>(null);
   const pref = boot ? boot.pref : defaultPref();
 
   // 任务数据（浮窗聚焦或面板展开时提高刷新节奏；标题缓存来自主进程首屏）
@@ -146,12 +143,19 @@ export function PetApp() {
       setBoot((b) => (b ? { ...b, pet: payload.pet ?? null } : b))
     );
     const offFocus = api.onMainFocus((focused) => setMainFocused(focused));
-    // 交互由主进程判定结束（按键松开），这里据此复位视觉态
-    const offInteraction = api.onInteractionEnded(() => {
+    // plan-20261125-01：主进程区分轻点和拖动，避免缺少移动事件时误开面板。
+    const offInteraction = api.onInteractionEnded(({ clicked }) => {
       setDragging(false);
       setDragDir(null);
-      dragRef.current.active = false;
-      dragRef.current.moved = false;
+      if (clicked) {
+        setExpanded((open) => !open);
+        setSelected(null);
+      }
+    });
+    const offDragStarted = api.onDragStarted((dir) => {
+      setDragging(true);
+      setDragDir(dir);
+      setExpanded(false);
     });
     // 行走方向：拖拽期间窗口跟随光标移动，鼠标相对窗口不再移动 → 渲染层收不到 pointermove，
     // 方向只能由主进程按光标实时判定后推送（否则方向会冻结在启动值）
@@ -161,6 +165,7 @@ export function PetApp() {
       offAssets();
       offFocus();
       offInteraction();
+      offDragStarted();
       offDragDir();
     };
   }, []);
@@ -277,6 +282,7 @@ export function PetApp() {
   // 拖动/折叠/右键无反应"）。这里不依赖任何鼠标事件，直接问主进程要真实光标
   // 位置，命中态与交互态一并校正 —— 400ms 内自动恢复。
   const reconcileNow = useCallback(() => {
+    if (document.hidden) return;
     const api = petApi();
     if (!api?.cursorClient) return;
     void api
@@ -346,7 +352,7 @@ export function PetApp() {
       return () => window.clearInterval(timer);
     }
     const onMove = (e: MouseEvent) => syncAt(e.clientX, e.clientY);
-    const reconcileTimer = window.setInterval(reconcileNow, HOVER_RECONCILE_MS);
+    const reconcileTimer = window.setInterval(reconcileNow, HIT_RECONCILE_MS);
     window.addEventListener("focus", reconcileNow);
 
     window.addEventListener("mousemove", onMove, true);
@@ -428,109 +434,35 @@ export function PetApp() {
     return undefined;
   }, [cards.length, mainFocused]);
 
-  // ── 拖拽：只发「开始」信号（抓取点偏移），之后由主进程轮询光标定位 ──
+  // plan-20261125-01：按下即交接，浏览器在前台时不等 Chromium 投递移动事件。
   const onPetPointerDown = useCallback((e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    const d = dragRef.current;
-    d.active = true;
-    d.moved = false;
-    d.startX = e.screenX;
-    d.startY = e.screenY;
-    // clientX/clientY = 鼠标相对窗口客户区左上角的位置；
-    // 保持它不变即「抓取点跟手」，不会出现首次移动时宠物瞬移到鼠标的跳变
-    d.offX = e.clientX;
-    d.offY = e.clientY;
+    dragPointerRef.current = e.pointerId;
     try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
+    void petApi()?.dragBegin(e.clientX, e.clientY, e.pointerType === "mouse");
   }, []);
 
+  const onPetPointerUp = useCallback((e: React.PointerEvent) => {
+    if (e.button !== 0 || dragPointerRef.current !== e.pointerId) return;
+    dragPointerRef.current = null;
+    void petApi()?.interactionEnd();
+  }, []);
+
+  // 保留捕获通知，供主进程无法查询系统按键时收尾。Windows 会先核对真实按键。
+  const onPetPointerCancel = useCallback((e: React.PointerEvent) => {
+    if (dragPointerRef.current !== e.pointerId) return;
+    dragPointerRef.current = null;
+    void petApi()?.interactionEnd(true);
+  }, []);
+
+  // plan-20261125-01：查询系统按键受限时，带有松手状态的移动也能清理丢失的 pointerup。
   const onPetPointerMove = useCallback((e: React.PointerEvent) => {
-    const d = dragRef.current;
-    if (!d.active) return;
-    // 按键已释放（事件可能丢失）→ 立即结束，杜绝"无点击也跟随鼠标"。
-    // 拖拽已交给主进程后不在此收尾：失去捕获时 buttons 可能误报 0（见 onPetPointerCancel）
-    if (e.buttons === 0 && !d.moved) {
-      d.active = false;
-      d.moved = false;
-      setDragging(false);
-      setDragDir(null);
-      return;
-    }
-    if (!d.moved) {
-      const dx = e.screenX - d.startX;
-      const dy = e.screenY - d.startY;
-      if (Math.abs(dx) + Math.abs(dy) < DRAG_THRESHOLD) return;
-      d.moved = true;
-      setDragging(true);
-      setExpanded(false);
-      // 启动帧的位移方向作为初值：此刻窗口尚未跟随移动，screenX 仍然可信；
-      // 之后的换向由主进程按光标实时判定并推送 —— 拖拽期间窗口跟着光标走，
-      // 鼠标相对窗口不再移动，本地判定会把方向冻结在启动值。
-      const initialDir: "left" | "right" | null = Math.abs(dx) >= 2 ? (dx > 0 ? "right" : "left") : null;
-      setDragDir(initialDir);
-      void petApi()
-        ?.dragBegin(d.offX, d.offY, initialDir)
-        .then((r) => {
-          if (r && r.ok) return;
-          // 主进程未接管（窗口销毁竞态）：本地复位，避免视觉态卡在拖拽中
-          dragRef.current.active = false;
-          dragRef.current.moved = false;
-          setDragging(false);
-          setDragDir(null);
-        })
-        .catch(() => { /* 忽略：收尾由主进程 interactionEnded 兜底 */ });
-    }
-  }, []);
+    if (e.buttons === 0) onPetPointerCancel(e);
+  }, [onPetPointerCancel]);
 
-  const onPetPointerUp = useCallback(() => {
-    const d = dragRef.current;
-    if (!d.active) return;
-    const moved = d.moved;
-    d.active = false;
-    d.moved = false;
-    if (moved) {
-      // plan-20261016 D1：只请求收尾，视觉复位等主进程 interactionEnded 回推 ——
-      // 主进程会核对左键真实状态，误报的抬起不会把拖拽掐断，本地也就不能先复位
-      void petApi()?.interactionEnd();
-      return;
-    }
-    // 未发生位移 → 视为点击：展开/收起面板
-    setExpanded((v) => {
-      if (v) setSelected(null);
-      return !v;
-    });
-  }, []);
-
-  /** 指针被取消：拖拽已交给主进程时忽略。
-   *  plan-20261016 D1：主窗最小化后宠物窗口拿不到全局鼠标捕获，光标一越出窗口 Chromium 就派发
-   *  pointercancel —— 此前它被当成「松手」收尾，表现为「只能拖一点点就拖不动」。
-   *  拖拽的结束只认主进程的按键轮询（interactionEnded）。 */
-  const onPetPointerCancel = useCallback(() => {
-    const d = dragRef.current;
-    if (!d.active || d.moved) return;
-    d.active = false;
-  }, []);
-
-  // 窗口级兜底复位（指针在窗口外松开、被取消、失焦、页面隐藏）。
-  // 已进入拖拽的会话不在此复位：拖拽由主进程按左键真实状态收尾并回推 interactionEnded（plan-20261016 D1）
-  useEffect(() => {
-    const reset = () => {
-      if (!dragRef.current.active || dragRef.current.moved) return;
-      dragRef.current.active = false;
-      dragRef.current.moved = false;
-      setDragging(false);
-      setDragDir(null);
-    };
-    window.addEventListener("pointerup", reset, true);
-    window.addEventListener("pointercancel", reset, true);
-    window.addEventListener("blur", reset, true);
-    document.addEventListener("visibilitychange", reset);
-    return () => {
-      window.removeEventListener("pointerup", reset, true);
-      window.removeEventListener("pointercancel", reset, true);
-      window.removeEventListener("blur", reset, true);
-      document.removeEventListener("visibilitychange", reset);
-    };
-  }, []);
+  const onPetLostPointerCapture = useCallback((e: React.PointerEvent) => {
+    if (e.target === e.currentTarget) onPetPointerCancel(e);
+  }, [onPetPointerCancel]);
 
   // ── 系统唤醒/解锁：主进程已重放窗口状态（穿透/置顶），这里复位本地交互残留并立即校准 ──
   useEffect(() => {
@@ -538,10 +470,9 @@ export function PetApp() {
     if (!api?.onSystemResume) return;
     const off = api.onSystemResume(() => {
       // 唤醒时不可能还按着鼠标：清掉可能卡住的拖拽会话与视觉态
-      dragRef.current.active = false;
-      dragRef.current.moved = false;
       setDragging(false);
       setDragDir(null);
+      dragPointerRef.current = null;
       reconcileNow();
     });
     return off;
@@ -686,6 +617,7 @@ export function PetApp() {
           onPointerMove={onPetPointerMove}
           onPointerUp={onPetPointerUp}
           onPointerCancel={onPetPointerCancel}
+          onLostPointerCapture={onPetLostPointerCapture}
           onContextMenu={onPetContextMenu}
         >
           {pref.showBadge && <TaskBadge ref={badgeRef} count={aggregate.total} status={aggregate.status} />}

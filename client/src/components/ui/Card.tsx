@@ -6,7 +6,8 @@
  *    行内控件换行时不会再外溢（这是旧负 margin 方案"割裂/异常换行"的根源）；
  *  - ListRow 用于资源列表（增删项），与 Card 区分：Card 是分组容器，ListRow 是列表项。
  */
-import type { KeyboardEventHandler, ReactNode } from "react";
+import { useId, type KeyboardEventHandler, type ReactNode } from "react";
+import { ControlLabel } from "./ControlLabel";
 
 export function Card({ className = "", children }: { className?: string; children: ReactNode }) {
   return <div className={`ui-card ${className}`.trim()}>{children}</div>;
@@ -31,13 +32,14 @@ interface CardRowProps {
 }
 
 export function CardRow({ title, desc, children, disabled = false, className = "" }: CardRowProps) {
+  const titleId = useId();
   return (
     <div className={`ui-card-row${disabled ? " is-disabled" : ""} ${className}`.trim()}>
       <div className="ui-card-row-info">
-        <div className="ui-card-row-title">{title}</div>
+        <div id={titleId} className="ui-card-row-title">{title}</div>
         {desc ? <div className="ui-card-row-desc">{desc}</div> : null}
       </div>
-      {children != null && <div className="ui-card-row-control">{children}</div>}
+      {children != null && <div className="ui-card-row-control"><ControlLabel.Provider value={titleId}>{children}</ControlLabel.Provider></div>}
     </div>
   );
 }
@@ -71,12 +73,16 @@ export function ListRow({
   return (
     <div
       className={`ui-list-row${onClick ? " is-clickable" : ""}${muted ? " is-muted" : ""}${selected ? " is-selected" : ""} ${className}`.trim()}
-      role={role}
-      tabIndex={tabIndex}
+      role={role ?? (onClick ? "button" : undefined)}
+      tabIndex={tabIndex ?? (onClick ? 0 : undefined)}
       aria-selected={role === "option" ? selected : undefined}
       aria-current={role !== "option" && selected ? "true" : undefined}
       onClick={onClick}
-      onKeyDown={onKeyDown}
+      onKeyDown={onKeyDown ?? (onClick ? (event) => {
+        // plan-20261213-pages：行内勾选、更多按钮的键盘事件不重复触发整行。
+        if (event.target !== event.currentTarget || event.defaultPrevented || event.repeat) return;
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onClick(); }
+      } : undefined)}
     >
       {leading != null && <div className="ui-list-row-leading" onClick={(event) => event.stopPropagation()}>{leading}</div>}
       {icon ? <span className="ui-list-row-icon" aria-hidden>{icon}</span> : null}

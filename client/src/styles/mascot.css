@@ -50,23 +50,30 @@
 
 /* ── 外观 → 主题世界卡片：中性底，选中只加深边框，不整卡染色 ── */
 .world-grid {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 192px), 1fr)); gap: var(--sp-3);
   padding: 0 16px 14px;
 }
-.world-card {
-  display: flex; align-items: center; gap: 10px; min-width: 0;
-  padding: 10px 12px; border-radius: var(--r-lg); text-align: left;
-  background: var(--bg-main); border: 1px solid var(--border-light, var(--border));
+.world-grid .world-card {
+  display: flex; height: auto; justify-content: flex-start; white-space: normal; align-items: center; gap: 10px; min-width: 0;
+  padding: 10px var(--btn-px-sm); border-radius: var(--r-lg); text-align: left;
+  background: color-mix(in oklab, var(--preview) 2%, var(--bg-elevated)); border: 1px solid var(--border);
   color: var(--text-1); cursor: pointer;
   transition: border-color var(--dur-2) var(--ease-out-quart), background var(--dur-2) var(--ease-out-quart);
 }
-.world-card:hover { background: var(--sidebar-hover); }
-.world-card.active { border-color: var(--text-1); }
+.world-grid .world-card:is(:hover, :focus-visible) {
+  border-color: var(--control-hover);
+  background: color-mix(in oklab, var(--preview) 5%, var(--bg-elevated));
+}
+.world-card-check { opacity: 0; color: var(--preview); transition: opacity var(--dur-2); }
+.world-card.active .world-card-check { opacity: 1; }
+.world-card.active .world-card-name { color: var(--action-ink); }
+.world-grid .world-card.active { border-color: color-mix(in oklab, var(--accent) 55%, var(--border)); background: var(--action-tint); }
+.world-grid .world-card:focus-visible .world-card-name { text-decoration: underline; text-underline-offset: 3px; }
 .world-card-art { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; }
-.world-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.world-card-text { line-height: var(--lh-label); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .world-card-name { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
-.world-card-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
-.world-card-mood { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.world-card-dot { background: var(--preview); width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+.world-card-mood { font-size: 12px; color: var(--text-2); line-height: var(--lh-description); text-wrap: pretty; }
 
 /* ── 设置 → 嗒嗒乐园（plan-114-449 乐园改版）──
  * 舞台与底栏同属一张卡片：第一眼是一个有天、有地、有嗒嗒的小世界，而不是一块空白画板。
@@ -83,7 +90,8 @@
   position: relative; overflow: hidden;
   background: linear-gradient(to bottom, var(--pg-sky-top), var(--pg-sky-bottom));
   /* 高度随宽度走，夹在 320~460 之间：窄时不成细长条，宽时不留大片空白 */
-  aspect-ratio: 16 / 8.4; min-height: 360px; max-height: 600px;
+  /* plan-20261213-pages：明确可用宽度，避免最小高度按比例反推 686px 宽度、裁掉右侧操作。 */
+  width: 100%; min-width: 0; aspect-ratio: 16 / 8.4; min-height: 360px; max-height: 600px;
   --pg-sky-top: oklch(96.5% 0.006 250); --pg-sky-bottom: var(--color-card);
   --pg-ground: oklch(94% 0.004 85); --pg-ground-line: oklch(82% 0.006 85);
   --pg-prop: oklch(85% 0.01 250); --pg-cloud: oklch(99.5% 0.003 230);

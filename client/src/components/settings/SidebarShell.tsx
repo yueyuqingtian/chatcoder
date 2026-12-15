@@ -1,11 +1,11 @@
 /** v19: 侧栏共用壳——外部会话侧栏与设置页侧栏共用同一容器/头部/列表样式，
  * 宽度统一由 App 的 leftPanelWidth + ResizeHandle 控制，顶部与主布局连续（不再 overlay 割裂）。
  */
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { IconArrowLeft } from "../icons";
 import { NAV_GROUPS, SETTINGS_INDEX, type SettingsTab } from "./index";
 import { useI18n } from "../../store/i18n";
-import { Tooltip } from "../ui";
+import { Button, Tooltip } from "../ui";
 
 export function SidebarShell({ collapsed, children, footer }: {
   collapsed: boolean;
@@ -28,38 +28,60 @@ export function SettingsSidebar({ tab, onTab, onBack, collapsed = false }: {
   collapsed?: boolean;
 }) {
   const { t } = useI18n();
+  const list = useRef<HTMLDivElement>(null);
+  // plan-20261213-pages：搜索跳转到末尾页面、缩小窗口或恢复侧栏后，仍可直接辨认当前项。
+  useLayoutEffect(() => {
+    const nav = list.current;
+    if (!nav || collapsed) return;
+    const reveal = () => nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [tab, collapsed]);
   // plan-31-151 S3：设置侧栏头部拖拽/双击改由系统 -webkit-app-region:drag 处理（见 global.css）。
   return (
     <SidebarShell collapsed={collapsed}>
       {/* plan-128-518：头部只是占位——logo / 折叠 / 前进后退由全局的 WindowNavCluster 悬浮在此；折叠不再卸载内容，由面板收窄裁切 */}
       <div className="sb-head" aria-hidden />
-      {(
-        <div className="sb-list">
-          {/* 返回行与导航项同在滚动列内：几何（左右内距、滚动条槽）与导航项天然一致 */}
-          <Tooltip content={t("titlebar.back")}>
-            <button className="sb-back-item" onClick={onBack} type="button">
-              <span className="sb-back-icon"><IconArrowLeft size={14} /></span>
-              <span>{t("titlebar.back")}</span>
-            </button>
-          </Tooltip>
-          {NAV_GROUPS.map((g) => (
-            <div key={g.id} className="sb-section-group">
-              <div className="sb-section-label">{t(`settingsGroup.${g.id}`)}</div>
-              {SETTINGS_INDEX.filter((it) => it.group === g.id).map((it) => (
-                <div
-                  key={it.key}
-                  className={`sb-nav-item${tab === it.key ? " active" : ""}`}
-                  onClick={() => onTab(it.key)}
-                  title={t(`settings.tab.${it.key}`)}
-                >
-                  <span className="sb-nav-icon">{it.icon}</span>
-                  <span className="sb-nav-label">{t(`settings.tab.${it.key}`)}</span>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
+      {/* plan-20261213-1：浏览列表末尾时仍能直接返回工作区。 */}
+      <div className="settings-return">
+        <Tooltip content={t("titlebar.back")}>
+          <Button size="lg" variant="ghost" className="sb-back-item" onClick={onBack} type="button">
+            <span className="sb-back-icon"><IconArrowLeft size={16} /></span>
+            <span>{t("titlebar.back")}</span>
+          </Button>
+        </Tooltip>
+      </div>
+      <div className="sb-list" ref={list} onKeyDown={(e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing) return;
+        if (!["Home", "End", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+        const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button.sb-nav-item"));
+        const index = items.indexOf(e.target as HTMLButtonElement);
+        if (index < 0) return;
+        e.preventDefault();
+        const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+          : (index + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        items[next].focus();
+      }}>
+        {NAV_GROUPS.map((g) => (
+          <div key={g.id} className="sb-section-group">
+            <div className="sb-section-label">{t(`settingsGroup.${g.id}`)}</div>
+            {SETTINGS_INDEX.filter((it) => it.group === g.id).map((it) => (
+              <Button
+                type="button" variant="ghost" size="lg" block
+                key={it.key}
+                className={`sb-nav-item${tab === it.key ? " active" : ""}`}
+                onClick={() => onTab(it.key)}
+                aria-current={tab === it.key ? "page" : undefined}
+              >
+                <span className="sb-nav-icon">{it.icon}</span>
+                <span className="sb-nav-label">{t(`settings.tab.${it.key}`)}</span>
+              </Button>
+            ))}
+          </div>
+        ))}
+      </div>
     </SidebarShell>
   );
 }

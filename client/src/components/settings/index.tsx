@@ -10,6 +10,7 @@ const ModelsPanel = lazy(() => import("./ModelsPanel").then((module) => ({ defau
 const InstalledPanel = lazy(() => import("./InstalledPanel").then((module) => ({ default: module.InstalledPanel })));
 const SubagentsPanel = lazy(() => import("./SubagentsPanel").then((module) => ({ default: module.SubagentsPanel })));
 const WorkflowSettingsPanel = lazy(() => import("./WorkflowSettingsPanel").then((module) => ({ default: module.WorkflowSettingsPanel })));
+const CollaborationSettingsPanel = lazy(() => import("./CollaborationSettingsPanel").then((module) => ({ default: module.CollaborationSettingsPanel })));
 const RulesPanel = lazy(() => import("./RulesPanel").then((module) => ({ default: module.RulesPanel })));
 const ScheduledPanel = lazy(() => import("./ScheduledPanel").then((module) => ({ default: module.ScheduledPanel })));
 const PolicyPanel = lazy(() => import("./PolicyPanel").then((module) => ({ default: module.PolicyPanel })));
@@ -34,7 +35,7 @@ import { IconChevronDown } from "../icons";
 
 export type SettingsTab =
   | "general" | "appearance"
-  | "models" | "extensions" | "subagents" | "workflows" | "rules"
+  | "models" | "extensions" | "subagents" | "workflows" | "collaboration" | "rules"
   | "policy"
   | "scheduled" | "hooks" | "memory" | "usage" | "diagnostics" | "about"
   | "index"
@@ -55,7 +56,7 @@ export interface SettingsIndexItem {
 /** 供命令中心（Cmd+K）搜索：设置项索引 */
 export const SETTINGS_INDEX: SettingsIndexItem[] = [
   { key: "general", label: "常规", group: "basic", keywords: "语言 代理 终端 Shell 字体 搜索 todos reasoning 上下文 脱敏 零宽 关键词", icon: <SettingsGlyph name="general" /> },
-  { key: "appearance", label: "外观", group: "basic", keywords: "主题 毛玻璃 布局 字号 颜色 面板", icon: <SettingsGlyph name="appearance" /> },
+  { key: "appearance", label: "外观", group: "basic", keywords: "主题 世界 毛玻璃 布局 全局字号 文字大小 字体 颜色 深度 对比度 侧栏 面板", icon: <SettingsGlyph name="appearance" /> },
   { key: "pets", label: "宠物", group: "basic", keywords: "宠物 pet petdex 桌面 浮窗 任务 状态 徽标 胶囊", icon: <SettingsGlyph name="pets" /> },
   // plan-334-1661：电脑操控（内核常驻的内置工具，不注册为 MCP，因此不在连接器页）
   { key: "desktop", label: "电脑操控", group: "agent", keywords: "电脑操控 computer use 桌面 鼠标 键盘 截图 uia 无障碍 操作路线 recipe", icon: <SettingsGlyph name="desktop" /> },
@@ -65,6 +66,7 @@ export const SETTINGS_INDEX: SettingsIndexItem[] = [
   { key: "extensions", label: "拓展", group: "agent", keywords: "插件 市场 skill 技能 技能仓库 git 导入 mcp 连接器 外部工具 slot", icon: <SettingsGlyph name="extensions" /> },
   { key: "subagents", label: "智能体", group: "agent", keywords: "子代理 探索 执行 成员 模型 提示词 并发 操控", icon: <SettingsGlyph name="subagents" /> },
   { key: "workflows", label: "工作流", group: "agent", keywords: "工作流 并发 上限 子代理 返工 预算 步骤 运行时", icon: <SettingsGlyph name="workflows" /> },
+  { key: "collaboration", label: "协作模式", group: "agent", keywords: "协作 多模型 codex antigravity agy 接力 并行 沙盒 权限 上下文", icon: <SettingsGlyph name="collaboration" /> },
   { key: "rules", label: "AI 规则", group: "agent", keywords: "全局规则 项目规则 扫描 命令", icon: <SettingsGlyph name="rules" /> },
   { key: "hooks", label: "钩子", group: "agent", keywords: "hook 事件 回调", icon: <SettingsGlyph name="hooks" /> },
   { key: "policy", label: "执行策略", group: "agent", keywords: "命令 审批 allow deny ask", icon: <SettingsGlyph name="policy" /> },
@@ -419,11 +421,12 @@ const PANELS: Record<SettingsTab, { Comp: React.ComponentType; width?: "standard
   // plan-114-450：模型页也走统一页头 + 填充式（左右两列在卡片内各自滚动），宽档容纳双栏
   models: { Comp: ModelsPanel, fill: true, width: "wide" },
   // plan-114-450：标题区交还 PageShell（统一页头），「市场」经 PageActions 投送到右上角
-  extensions: { Comp: InstalledPanel, fill: true },
+  extensions: { Comp: InstalledPanel, fill: true, width: "wide" },
   // plan-114-450：以下面板使用 Section（组标题 + 卡片）组织内容
   // plan-20261123-agent-panel-ui：双栏成员工作区需要 wide 档（880px）容纳左右列表与提示词工作台
   subagents: { Comp: SubagentsPanel, width: "wide" },
   workflows: { Comp: WorkflowSettingsPanel },
+  collaboration: { Comp: CollaborationSettingsPanel },
   rules: { Comp: RulesPanel },
   // policy / usage 含表格与多栏编辑器，走宽档（唯一允许的宽度差异）
   policy: { Comp: PolicyPanel, width: "wide" },
@@ -459,6 +462,7 @@ function Panel({ tab }: { tab: SettingsTab }) {
   return (
     <PageTransition id={tab} direction="left">
       <PageShell
+        icon={selfHeader ? undefined : <SettingsGlyph name={tab} size={24} />}
         title={selfHeader ? undefined : t(`settings.pt.${tab}`)}
         subtitle={subtitle || undefined}
         width={width}

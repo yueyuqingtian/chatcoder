@@ -159,7 +159,7 @@ export function UsageHeatmap({ daily_all }: { daily_all: HmPoint[] }) {
               <span
                 key={`${m.ci}-${m.label}`}
                 className="usage-hm-month"
-                style={{ left: `${(m.ci / colCount) * 100}%` }}
+                style={{ ["--month-start" as string]: `${(m.ci / colCount) * 100}%` }}
               >
                 {m.label}
               </span>

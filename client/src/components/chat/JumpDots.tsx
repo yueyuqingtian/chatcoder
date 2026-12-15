@@ -31,13 +31,16 @@ function refKindIcon(kind: OutlineRef["kind"]) {
 
 export function JumpDots({
   entries,
+  items: adaptedItems,
   outline = null,
   activeIndex,
   loadingMessageId = null,
   scrollReleaseSignal = 0,
   onJump,
 }: {
-  entries: TimelineEntry[];
+  entries?: TimelineEntry[];
+  /** 其它消息源可复用同一定位条，而不必伪造常规会话消息。 */
+  items?: readonly JumpDotItem[];
   outline?: readonly SessionOutlineItem[] | null;
   /** scrollspy：消息流当前焦点 entry 在 entries 中的下标 */
   activeIndex?: number;
@@ -63,7 +66,7 @@ export function JumpDots({
   const wheelStampRef = useRef(0);
   const pagingTimerRef = useRef(0);
 
-  const items = useMemo(() => buildJumpDotItems(entries, outline), [entries, outline]);
+  const items = useMemo(() => adaptedItems ?? buildJumpDotItems(entries ?? [], outline), [adaptedItems, entries, outline]);
   const activeDot = useMemo(() => findActiveDot(items, activeIndex), [items, activeIndex]);
 
   // 监听定位条外容器高度，矮窗口自动收缩单区刻度数（8~15 条）

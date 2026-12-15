@@ -82,7 +82,7 @@ def is_retryable_error(err: object) -> bool:
 # 与用户确认的语义：
 # - 粘性（默认）：**最近一次成功**的凭据优先（严格按最近成功时间倒序，从未成功者在后），
 #   不是「成功过」的布尔标记——否则额度耗尽的老账号会每轮被先试一遍；
-# - 优先级：严格按 (priority, id)，失败者进入「暂缓」窗口排到队尾；
+# - 优先级：严格按 (priority, id)，允许暂缓且失败达阈值时排到队尾；
 # - 暂缓是软降级：窗口内只是靠后，绝不从列表剔除——其余都失败时下一轮仍会试到它；
 # - 窗口 = min(30min, 30s·2^(连续失败-1))；额度类错误带重置时间则到重置时刻，最长 6 小时；
 # - 状态进程内即时生效，库里以 status=cooldown + cooldown_until 异步合并落盘（无需迁移）。
@@ -106,8 +106,8 @@ class _Health:
 
 _state: dict[int, _Health] = {}
 _state_lock = threading.RLock()
-# 待合并落盘：credential_id → 最新一次是否成功
-_pending_flush: dict[int, bool] = {}
+# 待合并落盘的凭据，写入时读取其最新健康状态。
+_pending_flush: set[int] = set()
 _flusher: asyncio.Task | None = None
 
 
@@ -212,25 +212,25 @@ def report_success(credential_id: int | None) -> None:
         return
     cid = int(credential_id)
     now = _now()
-    due = False
     with _state_lock:
         h = _state.setdefault(cid, _Health())
-        was_parked = h.demoted_until is not None
+        had_failure = h.fail_count > 0 or h.demoted_until is not None
         h.fail_count = 0
         h.demoted_until = None
         h.last_ok_at = now
         h.last_error = None
-        due = (h.last_ok_flushed is None or was_parked
+        due = (h.last_ok_flushed is None or had_failure
                or (now - h.last_ok_flushed).total_seconds() >= OK_FLUSH_INTERVAL_SECONDS)
         if due:
             h.last_ok_flushed = now
     if due:
-        _schedule_persist(cid, success=True)
+        _schedule_persist(cid)
 
 
 def report_failure(credential_id: int | None, error: object, *,
-                   reset_at: datetime | None = None, counted: bool = True) -> None:
-    """记一次失败：连续失败 +1 并按指数退避设置暂缓窗口。
+                   reset_at: datetime | None = None, counted: bool = True,
+                   allow_cooldown: bool = True) -> None:
+    """记一次失败；预算耗尽且连续失败达阈值时才设置暂缓窗口。
 
     counted=False 用于 client 类错误（上下文溢出、function-call 400、参数错误）——
     这类问题出在请求内容上，换 Key 不会好转，因此只留痕、不计入凭据健康。
@@ -245,9 +245,10 @@ def report_failure(credential_id: int | None, error: object, *,
         if not counted:
             return
         h.fail_count += 1
-        h.demoted_until = now + timedelta(seconds=demote_window_seconds(
-            h.fail_count, reset_at=reset_at, now=now))
-    _schedule_persist(cid, success=False)
+        if allow_cooldown and h.fail_count >= fail_threshold():
+            seconds = demote_window_seconds(h.fail_count, reset_at=reset_at, now=now)
+            h.demoted_until = now + timedelta(seconds=seconds) if seconds > 0 else None
+    _schedule_persist(cid)
 
 
 def forget(credential_id: int | None) -> None:
@@ -257,19 +258,17 @@ def forget(credential_id: int | None) -> None:
     cid = int(credential_id)
     with _state_lock:
         _state.pop(cid, None)
-        _pending_flush.pop(cid, None)
+        _pending_flush.discard(cid)
 
 
-def _schedule_persist(credential_id: int, *, success: bool) -> None:
+def _schedule_persist(credential_id: int) -> None:
     """把一次健康变化合并到后台落盘；无事件循环时只改内存（纯逻辑单测）。"""
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
     with _state_lock:
-        prev = _pending_flush.get(credential_id)
-        # 同一批里成功优先：成功会清掉暂缓，不能被更早的失败覆盖
-        _pending_flush[credential_id] = success or (prev is False)
+        _pending_flush.add(credential_id)
     global _flusher
     if _flusher is None or _flusher.done():
         _flusher = loop.create_task(_flush_health_loop())
@@ -282,42 +281,34 @@ async def _flush_health_loop() -> None:
         with _state_lock:
             if not _pending_flush:
                 return
-            items = list(_pending_flush.items())
+            credential_ids = tuple(_pending_flush)
             _pending_flush.clear()
-        for cid, success in items:
+        for cid in credential_ids:
             try:
-                await _persist_health(cid, success=success)
+                await _persist_health(cid)
             except Exception:  # noqa: BLE001 - 落盘失败不影响调用
                 logger.debug("[credential] 健康状态落盘失败 #%s", cid, exc_info=True)
 
 
-async def _persist_health(credential_id: int, *, success: bool) -> None:
+async def _persist_health(credential_id: int) -> None:
     from app.persistence.database import run_write_locked
-
-    with _state_lock:
-        h = _state.get(credential_id)
-        if h is None:
-            return
-        fail = h.fail_count
-        until = h.demoted_until
-        last_ok = h.last_ok_at
-        err = h.last_error
 
     def patch(s):
         cred = s.get(ProviderCredential, credential_id)
-        if cred is None:
+        if cred is None or not cred.is_active:
             return
-        cred.fail_count = fail
-        cred.last_error = err
-        if success:
-            cred.status = "ok"
-            cred.cooldown_until = None
-            if last_ok is not None:
-                cred.last_ok_at = _iso(last_ok)
-        else:
-            # 复用 status=cooldown + cooldown_until 表达「暂缓」，重启后由库恢复
+        # plan-20261126-credential-retry：用同一份最新状态落盘，避免合并多次失败时把暂缓误写为成功。
+        with _state_lock:
+            health = _state.get(credential_id)
+            if health is None:
+                return
+            until = health.demoted_until
+            cred.fail_count = health.fail_count
+            cred.last_error = health.last_error
             cred.status = "cooldown" if until is not None else "ok"
             cred.cooldown_until = _iso(until) if until is not None else None
+            if health.last_ok_at is not None:
+                cred.last_ok_at = _iso(health.last_ok_at)
         s.commit()
 
     await run_write_locked(patch, label=f"credential.health.{credential_id}")
@@ -385,11 +376,10 @@ def available_credentials(creds: list[ProviderCredential], strategy: str = "stic
     修复历史遗留的冷却行（旧版本已把唯一凭据置为 cooldown 的库）。
     """
     now = _now()
-    single = len(creds) <= 1  # 仅此一条：永不因冷却被跳过
+    active = [c for c in creds if c.is_active]
+    single = len(active) <= 1  # 仅剩一条启用凭据时仍需允许尝试
     ok: list[ProviderCredential] = []
-    for c in creds:
-        if not c.is_active:
-            continue
+    for c in active:
         if not single and (c.status or "ok") == "cooldown":
             until = _parse_iso(c.cooldown_until)
             if until is not None and until > now:
@@ -630,15 +620,15 @@ def purge_orphan_credentials(session) -> int:
     return removed
 
 
-async def mark_failed(db: AsyncSession, credential_id: int, error: str) -> bool:
+async def mark_failed(db: AsyncSession, credential_id: int, error: str, *,
+                      allow_cooldown: bool = True) -> bool:
     """上报凭据一次失败。返回是否**因此进入了冷却**。
 
     plan-290 两条规则：
     1. **连续失败达阈值才冷却**：单次抖动（网络闪断、网关偶发 5xx、单次超时）只累计
        fail_count 并记录 last_error，凭据仍留在可用池；连续失败达
-       provider_credential_fail_threshold（默认 3）才置 cooldown。避免一次抖动就让
-       可用 Key/账号被闲置 5 分钟。
-    2. **只有一个凭据时永不冷却**：该供应商仅此一条凭据时，冷却等于"整个供应商不可用"，
+       provider_credential_fail_threshold（默认 3）且本轮重试耗尽才置 cooldown。
+    2. **只有一个启用凭据时永不冷却**：该供应商仅此一条凭据时，冷却等于"整个供应商不可用"，
        没有任何备选可切。此时只记录错误、不置 cooldown——保留"再试一次"的机会，
        否则一次网络抖动就会让用户彻底无法调用模型。
     """
@@ -651,17 +641,20 @@ async def mark_failed(db: AsyncSession, credential_id: int, error: str) -> bool:
 
     def patch(s):
         cred = s.get(ProviderCredential, credential_id)
-        if cred is None:
+        if cred is None or not cred.is_active:
             return False
         cred.last_error = str(error)[:300]
         cred.fail_count = int(cred.fail_count or 0) + 1
-        # 单凭据供应商：冷却即全局不可用，无备选可切 → 永不冷却
-        total = s.execute(
+        if not allow_cooldown or cred.fail_count < threshold:
+            s.commit()
+            return False
+        active_count = s.execute(
             select(_func.count(ProviderCredential.id)).where(
-                ProviderCredential.provider_id == cred.provider_id
+                ProviderCredential.provider_id == cred.provider_id,
+                ProviderCredential.is_active.is_(True),
             )
         ).scalar() or 0
-        if int(total) <= 1:
+        if active_count <= 1:
             logger.warning(
                 "[credential] #%s 失败(第 %d 次)但该供应商仅此一条凭据——不冷却: %s",
                 credential_id, cred.fail_count, str(error)[:120])
@@ -669,16 +662,10 @@ async def mark_failed(db: AsyncSession, credential_id: int, error: str) -> bool:
             cred.cooldown_until = None
             s.commit()
             return False
-        if cred.fail_count >= threshold:
-            cred.status = "cooldown"
-            cred.cooldown_until = until
-            s.commit()
-            return True
-        # 未达阈值：保留可用，仅留痕（下一次调用可继续尝试）
-        cred.status = "ok"
-        cred.cooldown_until = None
+        cred.status = "cooldown"
+        cred.cooldown_until = until
         s.commit()
-        return False
+        return True
 
     return await run_write_locked(patch, label=f"credential.fail.{credential_id}")
 
@@ -765,7 +752,7 @@ async def mark_ok(db: AsyncSession, credential_id: int) -> None:
 
     def patch(s):
         cred = s.get(ProviderCredential, credential_id)
-        if cred is None:
+        if cred is None or not cred.is_active:
             return
         cred.status = "ok"
         cred.last_error = None

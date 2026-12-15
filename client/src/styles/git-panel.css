@@ -119,7 +119,7 @@
   cursor: pointer;
 }
 .gp-repo-item:hover { background: var(--bg-hover); }
-.gp-repo-item.is-current { background: var(--bg-active); }
+.gp-repo-item.is-current { background: var(--action-tint); color: var(--action-ink); }
 .gp-repo-item-main {
   flex: 1;
   min-width: 0;
@@ -275,7 +275,7 @@
   border-radius: var(--r-md);
 }
 .gp-branch-item:hover { background: var(--bg-hover); }
-.gp-branch-item.is-current { color: var(--text-1); }
+.gp-branch-item.is-current { color: var(--action-ink); }
 .gp-branch-pick {
   flex: 1;
   min-width: 0;
@@ -362,7 +362,7 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--gp-muted);
   cursor: pointer;
@@ -570,8 +570,10 @@
   gap: 8px;
   min-height: 28px;
   /* 行内不再重复缩进：复选框与组头复选框同一列（都落在 12px），
-     此前这里再叠 8px，导致父级分组头与子行复选框错位 8px。 */
-  padding-left: 0;
+     此前这里再叠 8px，导致父级分组头与子行复选框错位 8px。
+     左右留出内距并用等量负外边距抵消：悬停底色不贴内容，行位与复选框列保持不变。 */
+  padding: 0 var(--sp-1);
+  margin-inline: calc(-1 * var(--sp-1));
   border-radius: var(--r-md);
 }
 /* 行首复选框：勾选 = 加入本次提交（IDEA 式），是暂存的唯一入口 */
@@ -583,8 +585,7 @@
   justify-content: center;
 }
 .gp-row:hover,
-.gp-row.is-active { background: var(--bg-hover); }
-.gp-row.is-active { color: var(--text-1); }
+.gp-row.is-active { background: var(--action-tint); color: var(--action-ink); }
 .gp-row-main {
   flex: 1;
   min-width: 0;
@@ -940,7 +941,7 @@
 }
 .gp-cv-file { border-radius: var(--r-md); padding-left: 8px; }
 .gp-cv-file:hover { background: var(--bg-hover); }
-.gp-cv-file.is-active { background: var(--bg-active); }
+.gp-cv-file.is-active { background: var(--action-tint); color: var(--action-ink); }
 .gp-cv-count {
   flex-shrink: 0;
   display: inline-flex;

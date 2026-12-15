@@ -26,9 +26,11 @@ import {
   IconCode,
   IconCopy,
   IconEye,
+  IconImage,
   IconInfo,
   IconMaximize,
   IconNoWrap,
+  IconPanelRight,
   IconSparkles,
   IconWrapText,
   IconZap,
@@ -36,12 +38,23 @@ import {
 import { usePanelStore } from "../../store/panel";
 import { useChatStore } from "../../store/chat";
 import { useUiStore } from "../../store/ui";
-import { api, resolveFileUrl } from "../../api/client";
+import { previewApi, resolveFileUrl, type PreviewSource, type PreviewStat } from "../../api/client";
 import { openGallery } from "../../store/gallery";
 import { TableBlock } from "./TableBlock";
+import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { Tooltip } from "./Tooltip";
-import { nodeText } from "./markdownData";
+import { fencedCode, nodeText } from "./markdownData";
+import {
+  buildPreviewSource,
+  formatLineBadge,
+  looksLikeCodePath,
+  markdownUrlTransform,
+  parseMarkdownTarget,
+  preprocessMarkdownLocalPaths,
+  uploadPreviewSourceFromUrl,
+  type MarkdownScope,
+} from "./markdownLinks";
 import { parseCalloutChildren, type CalloutKind } from "./callout";
 import { LongCode } from "./LongCode";
 import { ViewportBlock } from "./ViewportBlock";
@@ -52,24 +65,68 @@ import { isSampling, recordMarkdown } from "../../perf/metrics";
 /** 流式尾块上下文：未闭合围栏期间为 true，防止 Mermaid / HTML 预览在半截输出时反复重绘报错。 */
 export const MarkdownLiveContext = createContext(false);
 
+/** plan-20261213-md-attachments：Markdown 资源宿主上下文（常规模式走全局会话与右面板，协作模式由房间注入）。 */
+export interface MarkdownResourceHost extends MarkdownScope {
+  openFile?: (path: string, line?: number | null) => void;
+  openResource?: (source: PreviewSource, options?: { title?: string; line?: number | null }) => void;
+}
+export const MarkdownResourceContext = createContext<MarkdownResourceHost | null>(null);
+
 const AUTO_PREVIEW_LANGS = new Set(["html-preview", "interactive-html", "chatcoder-ui"]);
 const PREVIEWABLE_LANGS = new Set(["html", "htm", "svg", ...AUTO_PREVIEW_LANGS]);
 
-/** 相对链接存在性校验缓存（path → 存在且为文件）；长会话中路径不断增加，设上限防止无界增长 */
+/** 轻量资源探测缓存（previewQuery → PreviewStat）；设上限防止长会话无界增长。 */
 const STAT_CACHE_LIMIT = 1000;
-const statCache = new Map<string, boolean>();
-function statCacheSet(key: string, value: boolean): void {
+const statCache = new Map<string, PreviewStat>();
+function statCacheSet(key: string, value: PreviewStat): void {
   if (!statCache.has(key) && statCache.size >= STAT_CACHE_LIMIT) {
     statCache.delete(statCache.keys().next().value as string);
   }
   statCache.set(key, value);
 }
 
+function useMarkdownHost(): MarkdownResourceHost {
+  const provided = useContext(MarkdownResourceContext);
+  const regSessionId = useChatStore((s) => (provided ? null : s.currentSessionId));
+  const regProjectId = useChatStore((s) => {
+    if (provided) return null;
+    const sess = s.sessions.find((x) => x.id === s.currentSessionId);
+    return sess?.project_id ?? s.currentProjectId ?? null;
+  });
+  const regRoot = useChatStore((s) => {
+    if (provided) return "";
+    const sess = s.sessions.find((x) => x.id === s.currentSessionId);
+    const pid = sess?.project_id ?? s.currentProjectId;
+    const projPath = s.projects.find((p) => p.id === pid)?.path ?? "";
+    return sess?.worktree_path || projPath;
+  });
+
+  if (provided) return provided;
+  return {
+    mode: "regular",
+    projectId: regProjectId,
+    sessionId: regSessionId,
+    roomId: null,
+    roundId: null,
+    root: regRoot,
+    openFile: (path, line) => {
+      const panel = usePanelStore.getState();
+      panel.setPreviewPath(path, line ?? null);
+      panel.openPanel();
+      panel.openTab("files");
+    },
+    openResource: (source, options) => {
+      usePanelStore.getState().openResource(source, regSessionId, options?.line ?? null);
+    },
+  };
+}
+
 export function CodeBlockWrapper({ children, live = false }: { children: ReactNode; live?: boolean }) {
   const [copied, setCopied] = useState(false);
   const [userView, setUserView] = useState<"preview" | "code" | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const isLive = live || useContext(MarkdownLiveContext);
+  const liveContext = useContext(MarkdownLiveContext);
+  const isLive = live || liveContext;
   const codeWordWrap = useUiStore((s) => s.codeWordWrap);
   const setPrefs = useUiStore((s) => s.setPrefs);
   const preRef = useRef<HTMLPreElement>(null);
@@ -198,44 +255,42 @@ export function CodeBlockWrapper({ children, live = false }: { children: ReactNo
   return (
     <div className="md-code-block" role="region" aria-label="代码块">
       <div className="md-code-head">
-        <span className="md-code-lang">{detectedLang || "code"}</span>
+        <span className="md-code-lang">
+          <IconCode size={15} />
+          <span>{detectedLang || "代码"}</span>
+        </span>
         <div className="md-code-actions">
           {isPreviewable && !isLive && (
             <Tooltip content="在安全沙箱中预览交互效果" side="top">
-              <button
-                className="md-code-action-btn"
+              <Button variant="ghost" size="xs" iconOnly
                 onClick={() => setUserView("preview")}
                 aria-label="预览效果"
                 aria-pressed={false}
                 type="button"
-              >
-                <IconEye size={14} />
-              </button>
+                icon={<IconEye size={15} />}
+              />
             </Tooltip>
           )}
           <Tooltip content={codeWordWrap ? "当前：自动换行（点击关闭）" : "当前：不自动换行（点击开启）"} side="top">
-            <button
-              className="md-code-action-btn"
+            <Button variant="ghost" size="xs" iconOnly
               onClick={() => setPrefs({ codeWordWrap: !codeWordWrap })}
               aria-label={codeWordWrap ? "关闭自动换行" : "开启自动换行"}
               aria-pressed={codeWordWrap}
               type="button"
-            >
-              {codeWordWrap ? <IconWrapText size={14} /> : <IconNoWrap size={14} />}
-            </button>
+              icon={codeWordWrap ? <IconWrapText size={15} /> : <IconNoWrap size={15} />}
+            />
           </Tooltip>
           {/* plan-282-1416：复制按钮图标化（原「复制」文字改为纯图标 + aria-label），
               头部更安静，同时保留已复制反馈（图标换勾 + copied 态着色） */}
           {/* plan-20261016-ux（问题 8）：悬停提示改用统一 Tooltip（不再用原生 title） */}
           <Tooltip content={copied ? "已复制到剪贴板" : "复制代码"} side="top">
-            <button
-              className={`md-code-copy-btn${copied ? " copied" : ""}`}
+            <Button variant="ghost" size="xs" iconOnly
+              data-copied={copied || undefined}
               onClick={handleCopy}
               aria-label={copied ? "已复制" : "复制代码"}
               type="button"
-            >
-              {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
-            </button>
+              icon={copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
+            />
           </Tooltip>
         </div>
       </div>
@@ -245,66 +300,324 @@ export function CodeBlockWrapper({ children, live = false }: { children: ReactNo
   );
 }
 
-/** 文件链接——先校验项目内文件存在性；仅真实存在且为文件时允许点击打开预览，
- * 否则渲染为普通文本（不可点击），避免点击后右侧面板报错/空白。 */
+/** plan-20261213-md-attachments：统一文件/图片/音视频/文档附件链接。
+ *  支持项目内相对路径、Windows/POSIX 绝对路径、file:// URI、#L 行号与 :line 锚点；
+ *  点击后直接在当前模式的右侧面板（常规 RightPanel / 协作 RightWorkbench）预览或定位行号。 */
 function FileLink({ href, children }: { href?: string; children?: ReactNode }) {
-  const [stat, setStat] = useState<boolean | null>(() => {
-    if (!href) return null;
-    const clean = href.replace(/^(\.\/|\/)/, "");
-    return statCache.has(clean) ? statCache.get(clean)! : null;
-  });
-  const currentProjectId = useChatStore((s) => s.currentProjectId);
-  /** 校验通过时实际要打开的项目内相对路径（绝对路径会被换算） */
-  const relRef = useRef<string | null>(null);
+  const host = useMarkdownHost();
+  const isLive = useContext(MarkdownLiveContext);
+  const parsed = parseMarkdownTarget(href, host.root);
+  const labelText = nodeText(children);
+  const isCodeLabel = looksLikeCodePath(labelText);
+
+  const source: PreviewSource | null =
+    parsed.kind === "local"
+      ? buildPreviewSource(parsed, host)
+      : parsed.kind === "api-url"
+        ? uploadPreviewSourceFromUrl(parsed.url)
+        : null;
+  const cacheKey = source ? JSON.stringify(source) : "";
+
+  const [stat, setStat] = useState<PreviewStat | null>(() => (cacheKey && statCache.has(cacheKey) ? statCache.get(cacheKey)! : null));
 
   useEffect(() => {
-    if (!href) return;
-    if (currentProjectId == null) { setStat(false); return; }
-    let clean = href.replace(/^(\.\/|\/)/, "");
-    // plan-91-393：绝对路径若落在当前项目根下则换算为相对路径再校验；
-    // 项目外的绝对路径无法在右侧面板打开，直接按不可交互文本展示（不再显示下划线误导用户）
-    if (/^[A-Za-z]:[\\/]/.test(href) || href.startsWith("/")) {
-      const root = (useChatStore.getState().projects.find((p) => p.id === currentProjectId)?.path || "")
-        .replace(/\\/g, "/").replace(/\/$/, "");
-      const abs = href.replace(/\\/g, "/");
-      if (!root || !abs.toLowerCase().startsWith(root.toLowerCase() + "/")) { setStat(false); return; }
-      clean = abs.slice(root.length + 1);
+    if (!source || !cacheKey) {
+      setStat(null);
+      return;
     }
-    relRef.current = clean;
-    if (statCache.has(clean)) { setStat(statCache.get(clean)!); return; }
-    let dead = false;
-    api.projectStat(currentProjectId, clean)
-      .then((r) => {
-        if (dead) return;
-        const ok = r.exists && !r.is_dir;
-        statCacheSet(clean, ok);
-        setStat(ok);
+    const cached = statCache.get(cacheKey);
+    if (cached && (cached.exists || !isLive)) {
+      setStat(cached);
+      return;
+    }
+    const ac = new AbortController();
+    previewApi
+      .stat(source, ac.signal)
+      .then((res) => {
+        if (ac.signal.aborted) return;
+        if (res.exists || !isLive) statCacheSet(cacheKey, res);
+        setStat(res);
       })
-      .catch(() => { if (!dead) setStat(false); });
-    return () => { dead = true; };
-  }, [href, currentProjectId]);
+      .catch(() => {
+        if (!ac.signal.aborted) setStat({ exists: false, is_dir: false, kind: "missing", name: "", path: "", size: 0 });
+      });
+    return () => ac.abort();
+    // cacheKey 已完整表达 source 依赖，isLive 用于流式落定后补探测一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey, isLive]);
 
-  // 不存在 / 目录 / 项目外 / 校验中：按行内代码文本展示，不可点击；确认可打开后才变为文件芯片
-  if (stat !== true) {
+  if (parsed.kind === "external") {
+    return (
+      <a className="md-a" href={parsed.href} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  }
+  if (parsed.kind === "anchor") {
+    return (
+      <a className="md-a" href={parsed.hash}>
+        {children}
+      </a>
+    );
+  }
+  if (parsed.kind === "api-url" && !source) {
+    return (
+      <a className="md-a" href={resolveFileUrl(parsed.url)} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  }
+  if (parsed.kind !== "local" && parsed.kind !== "api-url") {
     return <code className="md-inline-code md-file-link-disabled">{children}</code>;
   }
+
+  const fileName = stat?.name || parsed.fileName;
+  const isDir = stat?.is_dir ?? (parsed.kind === "local" ? parsed.isDirHint : false);
+  const line = parsed.kind === "local" ? parsed.line : null;
+  const endLine = parsed.kind === "local" ? parsed.endLine : null;
+  const lineBadge = formatLineBadge(line, endLine);
+  const showLineBadge = Boolean(lineBadge && !labelText.includes(`:${line}`) && !labelText.includes(`L${line}`));
+  const displayPath = parsed.kind === "local" ? (parsed.relativePath ?? parsed.filePath) : parsed.fileName;
+  const mediaKind = parsed.mediaKind;
+  const canOpen = Boolean(source && stat?.exists);
+
+  const openInPanel = () => {
+    if (!canOpen || !source) return;
+    if (parsed.kind === "local" && parsed.relativePath && !isDir && host.openFile) {
+      host.openFile(parsed.relativePath, line);
+      return;
+    }
+    if (host.openResource) {
+      host.openResource(source, { title: fileName, line });
+    }
+  };
+
+  if (!canOpen) {
+    const missingHint = stat && !stat.exists ? `文件不存在或无法预览：${displayPath}` : displayPath;
+    return (
+      <Tooltip content={missingHint} side="top">
+        <span className={"md-file-link-disabled" + (isCodeLabel ? " is-code" : " is-label")}>
+          <FileIcon name={fileName} folder={isDir} size={14} />
+          <span>{children}</span>
+          {showLineBadge && <span className="md-file-line">{lineBadge}</span>}
+        </span>
+      </Tooltip>
+    );
+  }
+
+  const actionHint = isDir
+    ? "点击在右侧目录定位"
+    : mediaKind === "image"
+      ? "点击在右侧面板查看图片"
+      : line
+        ? `点击在右侧面板查看第 ${line} 行`
+        : "点击在右侧面板查看";
+
   return (
-    <a
-      className="md-a md-file-link"
-      href={href}
-      onClick={(e) => {
-        e.preventDefault();
-        if (href) {
-          const clean = relRef.current ?? href.replace(/^(\.\/|\/)/, "");
-          usePanelStore.getState().setPreviewPath(clean);
-          usePanelStore.getState().openPanel();
-          usePanelStore.getState().openTab("files");
+    <Tooltip content={`${displayPath} · ${actionHint}`} side="top">
+      <a
+        className={
+          "md-a md-file-link"
+          + (isCodeLabel ? " is-code" : " is-label")
+          + (mediaKind === "image" || mediaKind === "video" || mediaKind === "audio" ? " is-media" : "")
         }
-      }}
-    >
-      <FileIcon name={href || ""} size={13} />
-      {children}
-    </a>
+        href={href}
+        onClick={(e) => {
+          e.preventDefault();
+          openInPanel();
+        }}
+      >
+        <FileIcon name={fileName} folder={isDir} size={14} />
+        <span className="md-file-link-text">{children}</span>
+        {showLineBadge && <span className="md-file-line">{lineBadge}</span>}
+      </a>
+    </Tooltip>
+  );
+}
+
+/** plan-20261213-md-attachments：Markdown 内联图片与嵌入音视频组件。
+ *  自动将本地/项目内/已引用外部图片映射到受控预览地址，提供圆角轻框、点击全屏放大、
+ *  悬停右侧面板查看入口与失效优雅降级卡，避免裂图。 */
+function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+  const host = useMarkdownHost();
+  const isLive = useContext(MarkdownLiveContext);
+  const parsed = parseMarkdownTarget(src, host.root);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const wasLiveRef = useRef(isLive);
+
+  const previewSource: PreviewSource | null =
+    parsed.kind === "local"
+      ? buildPreviewSource(parsed, host)
+      : parsed.kind === "api-url"
+        ? uploadPreviewSourceFromUrl(parsed.url)
+        : null;
+
+  const baseUrl =
+    parsed.kind === "external"
+      ? parsed.href
+      : parsed.kind === "data-image"
+        ? parsed.src
+        : parsed.kind === "api-url"
+          ? resolveFileUrl(parsed.url)
+          : parsed.kind === "local" && previewSource
+            ? previewApi.contentUrl(previewSource, false, retry || undefined)
+            : "";
+
+  const fileName =
+    parsed.kind === "local" || parsed.kind === "api-url"
+      ? parsed.fileName
+      : alt || "image";
+  const mediaKind =
+    parsed.kind === "local" || parsed.kind === "api-url"
+      ? parsed.mediaKind
+      : "image";
+  const displayPath = parsed.kind === "local" ? (parsed.relativePath ?? parsed.filePath) : src || "";
+
+  // 当 src 变化时复位加载状态
+  useEffect(() => {
+    setLoaded(false);
+    setFailed(false);
+    setRetry(0);
+  }, [src, host.roomId, host.sessionId, host.projectId]);
+
+  // 流式阶段若因落盘/快照竞态短暂加载失败，流式结束后自动重试一次
+  useEffect(() => {
+    const settled = wasLiveRef.current && !isLive;
+    wasLiveRef.current = isLive;
+    if (settled && failed && previewSource && retry < 1) {
+      setFailed(false);
+      setRetry((n) => n + 1);
+    }
+  }, [isLive, failed, previewSource, retry]);
+
+  const openRight = () => {
+    if (!previewSource) return;
+    if (parsed.kind === "local" && parsed.relativePath && host.openFile) {
+      host.openFile(parsed.relativePath, parsed.line);
+      return;
+    }
+    host.openResource?.(previewSource, { title: alt || fileName });
+  };
+
+  if (mediaKind === "video" && baseUrl) {
+    return (
+      <span className="md-media-card is-video">
+        <video className="md-video" src={baseUrl} controls preload="metadata" />
+        <span className="md-media-bar">
+          <FileIcon name={fileName} size={14} />
+          <span className="md-media-name">{alt || fileName}</span>
+          {previewSource && (host.openResource || host.openFile) && (
+            <Tooltip content="在右侧面板查看" side="top">
+              <Button type="button" variant="ghost" size="xs" iconOnly aria-label="在右侧面板查看"
+                icon={<IconPanelRight size={14} />} onClick={openRight} />
+            </Tooltip>
+          )}
+        </span>
+      </span>
+    );
+  }
+
+  if (mediaKind === "audio" && baseUrl) {
+    return (
+      <span className="md-media-card is-audio">
+        <span className="md-media-bar">
+          <FileIcon name={fileName} size={15} />
+          <span className="md-media-name">{alt || fileName}</span>
+          {previewSource && (host.openResource || host.openFile) && (
+            <Tooltip content="在右侧面板查看" side="top">
+              <Button type="button" variant="ghost" size="xs" iconOnly aria-label="在右侧面板查看"
+                icon={<IconPanelRight size={14} />} onClick={openRight} />
+            </Tooltip>
+          )}
+        </span>
+        <audio className="md-audio" src={baseUrl} controls preload="metadata" />
+      </span>
+    );
+  }
+
+  if (!baseUrl || failed) {
+    return (
+      <Tooltip content={displayPath ? `路径：${displayPath}` : "图片地址无效"} side="top">
+        <span className="md-img-fallback" role="img" aria-label={alt || fileName}>
+          <IconImage size={15} />
+          <span className="md-img-fallback-name">{alt || fileName || "图片"}</span>
+          <span className="md-img-fallback-hint">无法加载</span>
+          {previewSource && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="md-img-fallback-btn"
+              onClick={() => { setFailed(false); setRetry((n) => n + 1); }}
+            >
+              重试
+            </Button>
+          )}
+        </span>
+      </Tooltip>
+    );
+  }
+
+  const openInGallery = () => {
+    const el = imgRef.current;
+    const body = el?.closest(".md-body");
+    if (el && body) {
+      const imgs = Array.from(body.querySelectorAll<HTMLImageElement>("img.md-img")).filter((n) => n.currentSrc || n.src);
+      const idx = imgs.indexOf(el);
+      if (imgs.length > 0 && idx >= 0) {
+        openGallery(imgs.map((n) => ({ url: n.currentSrc || n.src, name: n.alt || "image" })), idx);
+        return;
+      }
+    }
+    openGallery([{ url: baseUrl, name: alt || fileName || "image" }], 0);
+  };
+
+  return (
+    <span className={"md-media-card is-image" + (loaded ? " is-loaded" : " is-loading")}>
+      <img
+        ref={imgRef}
+        className="md-img"
+        src={baseUrl}
+        alt={alt || fileName || ""}
+        loading="lazy"
+        decoding="async"
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          setLoaded(false);
+          setFailed(true);
+        }}
+        onClick={openInGallery}
+      />
+      <span className="md-media-actions" onClick={(e) => e.stopPropagation()}>
+        {previewSource && (host.openResource || host.openFile) && (
+          <Tooltip content="在右侧面板查看" side="top">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              iconOnly
+              aria-label="在右侧面板查看图片"
+              icon={<IconPanelRight size={14} />}
+              onClick={openRight}
+            />
+          </Tooltip>
+        )}
+        <Tooltip content="全屏放大查看" side="top">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            iconOnly
+            aria-label="全屏放大查看图片"
+            icon={<IconMaximize size={13} />}
+            onClick={openInGallery}
+          />
+        </Tooltip>
+      </span>
+    </span>
   );
 }
 
@@ -318,13 +631,8 @@ function calloutIcon(kind: CalloutKind): ReactNode {
 
 /** 共享 markdown 组件映射——MarkdownContent 与 StreamingMarkdown（流式增量）共用，保证渲染一致 */
 export const markdownComponents: Components = {
-  code({ node, className, children }) {
-    const lang = className?.replace("language-", "") || "";
-    const meta = typeof (node?.data as { meta?: unknown } | undefined)?.meta === "string"
-      ? (node?.data as { meta: string }).meta : undefined;
-    return <code className={`md-inline-code language-${lang}`} data-meta={meta}>{children}</code>;
-  },
-  pre({ children }) { return <CodeBlockWrapper>{children}</CodeBlockWrapper>; },
+  code({ children }) { return <code className="md-inline-code">{children}</code>; },
+  pre({ children }) { return <CodeBlockWrapper>{fencedCode(children)}</CodeBlockWrapper>; },
   h1({ children }) { return <h1 className="md-h1">{children}</h1>; },
   h2({ children }) { return <h2 className="md-h2">{children}</h2>; },
   h3({ children }) { return <h3 className="md-h3">{children}</h3>; },
@@ -338,27 +646,11 @@ export const markdownComponents: Components = {
   li({ children }) { return <li className="md-li">{children}</li>; },
   strong({ children }) { return <strong className="md-strong">{children}</strong>; },
   a({ href, children }) {
-    const isExternal = href?.startsWith("http://") || href?.startsWith("https://") || href?.startsWith("mailto:");
-    if (isExternal) {
-      return <a className="md-a" href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
-    }
     return <FileLink href={href}>{children}</FileLink>;
   },
-  /** markdown 图片点击打开全局查看器（与消息附件/输入框附件共用） */
+  /** markdown 图片与音视频媒体：支持本地/项目内/已引用外部路径预览、点击放大与右侧查看 */
   img({ src, alt }) {
-    const url = src ? resolveFileUrl(src) : "";
-    return (
-      <img
-        className="md-img"
-        src={url}
-        alt={alt || ""}
-        loading="lazy"
-        decoding="async"
-        onClick={() => {
-          if (url) openGallery([{ url, name: alt || "image" }], 0);
-        }}
-      />
-    );
+    return <MarkdownImage src={src} alt={alt} />;
   },
   blockquote({ children }) {
     const callout = parseCalloutChildren(children);
@@ -465,11 +757,13 @@ const REHYPE_PLUGINS = [skipLongHighlight, rehypeHighlight, rehypeKatex];
  *  unified 解析与 rehype-highlight / katex 一次都没省下，缓存形同虚设。
  *  react-markdown v10 的同步 `Markdown` 是无 hook 的纯函数（hook 版本是 MarkdownHooks），可安全直接调用。 */
 function renderMarkdownTree(text: string, overrides?: Components): ReactNode {
+  const prepared = preprocessMarkdownLocalPaths(text);
   return (ReactMarkdown as unknown as (o: Parameters<typeof ReactMarkdown>[0]) => ReactNode)({
-    children: text,
+    children: prepared,
     remarkPlugins: REMARK_PLUGINS,
     rehypePlugins: REHYPE_PLUGINS,
-    components: overrides ? {...markdownComponents,...overrides} : markdownComponents,
+    urlTransform: markdownUrlTransform,
+    components: overrides ? { ...markdownComponents, ...overrides } : markdownComponents,
   });
 }
 

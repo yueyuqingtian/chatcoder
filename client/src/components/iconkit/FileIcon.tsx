@@ -46,6 +46,25 @@ const COMPOUND_SUFFIX_MAP: Array<[string, string]> = [
   [".config.json", "settings"],
 ];
 
+const EXTRA_EXT_MAP: Record<string, string> = {
+  m4a: "audio",
+  aac: "audio",
+  opus: "audio",
+  wma: "audio",
+  m4v: "video",
+  ogv: "video",
+  avi: "video",
+  heic: "image",
+  heif: "image",
+  jfif: "image",
+  tif: "image",
+  tiff: "image",
+  ppsx: "powerpoint",
+  pps: "powerpoint",
+  bz2: "zip",
+  xz: "zip",
+};
+
 export function fileIconKey(nameOrPath: string): string {
   const name = baseName(nameOrPath).toLowerCase();
   const exact = FILE_NAME_MAP[name];
@@ -59,7 +78,7 @@ export function fileIconKey(nameOrPath: string): string {
   const dot = name.lastIndexOf(".");
   if (dot >= 0) {
     const ext = name.slice(dot + 1);
-    const byExt = FILE_EXT_MAP[ext];
+    const byExt = FILE_EXT_MAP[ext] ?? EXTRA_EXT_MAP[ext];
     if (byExt) return byExt;
   }
   return "file";

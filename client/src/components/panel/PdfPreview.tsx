@@ -26,7 +26,13 @@ export default function PdfPreview({ url }: { url: string }) {
     task.promise.then(async doc => {
       const page = await doc.getPage(1);
       if (!disposed) { setPageWidth(page.getViewport({ scale: 1 }).width); setPdf(doc); }
-    }).catch(e => { if (!disposed) setError(`无法预览 PDF：${String(e)}`); });
+    }).catch(e => {
+      if (disposed) return;
+      // 不展示包含本地文件路径与房间参数的底层 HTTP 地址。
+      setError(e?.name === "PasswordException" ? "此 PDF 需要密码，请用外部应用打开。"
+        : e?.name === "InvalidPDFException" ? "文档不是有效的 PDF，或内容不完整。"
+        : "未能加载 PDF。请检查文件是否仍然存在，刷新后重试。");
+    });
     return () => { disposed = true; void task.destroy(); };
   }, [url]);
   useEffect(() => {

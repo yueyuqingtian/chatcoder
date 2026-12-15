@@ -5,7 +5,7 @@
  * ═══════════════════════════════════════════════════════════ */
 
 /* ── ① 头部：标签条 + 操作按钮 ───────────────────────────── */
-.right-panel { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; overflow: hidden; background: var(--bg-panel); color: var(--text-1); }
+.right-panel { container: right-tools / inline-size; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; overflow: hidden; background: var(--bg-panel); color: var(--text-1); }
 /* plan-20261101-performance：宽度变化只影响内容节奏，状态和标题始终可读。 */
 .subagent-panel { container-type: inline-size; width: 100%; }
 .subagent-panel .subagent-panel-head { --collapse-gap: 8px; gap: 8px; padding: 8px 14px; }
@@ -18,7 +18,7 @@
  * 改为单行 + 溢出省略（与 global.css 里 facts 的原始设计一致），头部高度恒定；
  * 用时再给固定槽位，秒数变化不推动同行其它项左右移动。 */
 .subagent-panel .subagent-panel-facts { flex-wrap: nowrap; overflow: hidden; gap: 8px; min-height: 30px; font-size: 12px; line-height: 1.4; }
-.subagent-panel .subagent-panel-status { flex: 0 1 auto; }
+.subagent-panel .subagent-panel-status { flex: 0 0 auto; white-space: nowrap; }
 .subagent-panel .subagent-panel-status svg { width: 12px; height: 12px; }
 .subagent-panel-status-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 12px; width: 12px; height: 12px; }
 .subagent-panel .subagent-panel-meta { flex: 0 0 auto; min-width: 6.5em; text-align: left; font-variant-numeric: tabular-nums; }
@@ -76,7 +76,7 @@
   height: 28px;
   /* 右侧给关闭按钮留固定槽位（18px）：悬停才出现，出现与否都不改变标签宽度 */
   padding: 0 4px 0 9px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-md);
   color: var(--text-2);
   font-size: 12.5px;
   font-weight: 500;
@@ -86,14 +86,16 @@
   outline: none;
   transition: background var(--dur-2) var(--ease-standard), color var(--dur-2) var(--ease-standard);
 }
-.rp-tab:hover { background: var(--bg-hover); color: var(--text-1); }
+/* plan-20261213-3：选中底色由滑块提供，避免叠色。 */
+.rp-tab:not(.is-active) { background: var(--bg-hover); }
+.rp-tab:not(.is-active):is(:hover, :focus-visible) { background: color-mix(in oklab, var(--bg-hover), var(--bg-active)); color: var(--text-1); }
 .rp-tab.is-active { background: var(--bg-active); color: var(--text-1); font-weight: 600; }
 .rp-tab:focus-visible { box-shadow: 0 0 0 2px color-mix(in oklab, var(--info) 55%, transparent); }
 .rp-tab-ic { display: inline-flex; flex-shrink: 0; color: var(--text-3); transition: color var(--dur-2) var(--ease-standard); }
 .rp-tab:hover .rp-tab-ic,
 .rp-tab.is-active .rp-tab-ic { color: var(--text-1); }
 .rp-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.rp-tab-close {
+.rp-tab .rp-tab-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -115,7 +117,7 @@
 .rp-tab-close { position: relative; }
 .rp-tab-close::after { content: ""; position: absolute; inset: -3px; }
 .rp-tab-close:hover { opacity: 1; background: color-mix(in oklab, var(--text-1) 12%, transparent); color: var(--text-1); }
-.rp-tabs-empty { padding: 0 6px; font-size: 12.5px; color: var(--text-3); white-space: nowrap; }
+.rp-tabs-empty { padding: 0 6px; font-size: var(--fs-label); color: var(--text-2); white-space: nowrap; font-weight: 550; overflow: hidden; text-overflow: ellipsis; line-height: var(--lh-label); }
 .rp-head-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 /* plan-128-518：菜单以整条标签头（.rp-head）为定位基准而不是按钮——窄面板里 252px 的菜单
  * 锚在按钮右缘会向左溢出，被面板 overflow:hidden 裁掉；这里改为贴头部右缘、宽度不超过面板 */
@@ -145,58 +147,52 @@
 .rp-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--text-3); font-size: 13px; }
 .rp-body { height: 100%; overflow-y: auto; background: var(--bg-panel); }
 
-/* ── ② 空态：2×2 工具启动卡（角色色磁贴：闲置灰度，聚焦彩色）──────── */
-/* plan-128-518：参考「打开标签页」样式——整体垂直居中，标题 + 一句说明 + 灰底磁贴；
- * 磁贴只有一层（图标 + 名称），悬停仅底色加深，无位移、无边框、无阴影；
- * 窄面板（<420px）单列竖排，宽面板自动 2~3 列，同一份标记不做布局切换。
- * 例外：「微应用」磁贴是强调卡，常驻角色色（--pc-cyan），**不**遵循上面的闲置灰度。 */
-.rp-launch { container-type: inline-size; height: 100%; overflow-y: auto; padding: 24px 20px; display: flex; flex-direction: column; justify-content: center; align-items: center; }
-/* --collapse-gap 与 gap 等值：微应用列表是这一列的折叠子项，折叠态由 .in-gap 抵消它那一份间距（motion.css） */
-.rp-launch-inner { width: 100%; max-width: 440px; display: flex; flex-direction: column; align-items: stretch; gap: 16px; --collapse-gap: 16px; }
-.rp-launch-head { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
-.rp-launch-title { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--text-1); }
-.rp-launch-sub { font-size: 12.5px; line-height: 1.5; color: var(--text-3); }
-/* plan-693-2868：单列轨道用 minmax(0, 1fr)——`1fr` 等于 minmax(auto, 1fr)，磁贴里的名称是 nowrap，
- * 长文案会把它自己的 min-content 撑成轨道下限，240px 最窄面板里整张卡横向溢出（本该收省略号）。
- * 与 420px 档的 repeat(2|3, minmax(0, 1fr)) 口径统一。 */
+/* plan-20261213-1：依可用宽度展示一、二或四列，避免窄面板压缩入口。 */
+/* plan-20261213-2：固定首行位置，展开微应用或窗口高度变化时工具不跟着清单跳动。 */
+.rp-launch {
+  container: launcher / inline-size;
+  height: 100%; overflow-y: auto; overscroll-behavior: contain;
+  padding: clamp(24px, 10vh, 112px) var(--sp-5) var(--sp-7);
+}
+.rp-launch-inner {
+  width: 100%; max-width: 460px; margin-inline: auto;
+  display: flex; flex-direction: column; gap: var(--sp-4); --collapse-gap: var(--sp-4);
+}
+.rp-launch-head { display: grid; gap: 4px; padding: 0 var(--btn-px-xs) 6px; }
+.rp-launch-title { margin: 0; font-size: 17px; line-height: 1.4; font-weight: 600; color: var(--text-strong); }
+.rp-launch-sub { font-size: var(--fs-sm); line-height: var(--lh-description); color: var(--text-2); text-wrap: pretty; }
 .rp-launch-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.rp-launch-tile {
-  display: flex; align-items: center; gap: 10px;
-  height: 40px; padding: 0 14px;
-  border: 0; border-radius: var(--r-md);
-  background: var(--bg-hover); color: var(--text-1);
-  font: inherit; text-align: left; cursor: pointer;
-  transition: background var(--dur-2) var(--ease-standard);
+.rp-launch-tile.btn {
+  justify-content: flex-start; gap: 12px; min-width: 0;
+  height: calc(var(--btn-h-lg) + 6px); padding-inline: var(--btn-px-lg);
+  border: none; border-radius: var(--r-lg); background: var(--bg-hover); color: var(--text-1);
+  line-height: var(--lh-label); text-align: left;
 }
-.rp-launch-tile:hover { background: var(--bg-active); }
-/* 键盘焦点用「背景高亮 + 中性 1px」，不用品牌蓝环：focus.css 已把蓝色焦点框全量清理，
- * 但本选择器特异性高于 button:focus-visible，不在这里改写就会把蓝环带回来。 */
-.rp-launch-tile:focus-visible { background: var(--bg-active); outline: 1px solid var(--text-3); outline-offset: -1px; }
-.rp-launch-ic { flex: none; display: inline-flex; color: var(--text-2); transition: color var(--dur-2) var(--ease-standard); }
-.rp-launch-tile:hover .rp-launch-ic { color: var(--text-1); }
-.rp-launch-name { font-size: 13px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container (min-width: 420px) {
-  .rp-launch-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .rp-launch-tile { flex-direction: column; justify-content: center; gap: 6px; height: 68px; padding: 0 10px; }
-  .rp-launch-name { font-size: 12.5px; }
+.rp-launch-tile.btn:is(:hover, :focus-visible, .is-open):not(:disabled) {
+  background: var(--bg-active); color: var(--text-strong);
 }
-@container (min-width: 620px) { .rp-launch-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } .rp-launch-inner { max-width: 560px; } }
-
-/* ── ②-b 微应用快捷入口（plan-693-2868 方案 C）────────────────────────
- * 微应用不是一个固定标签，所以启动卡上多一张「微应用」卡（青色图标 + 名称 + 「N 个可用」小标），
- * 点它就地展开已装列表，选中才开标签。
- * 窄面板（240px）是单列行式磁贴：图标与「N 个可用」小标 flex: none（不压缩），名称 min-width: 0
- * 收省略号，整行 white-space: nowrap——挤到最窄也不会换行或横向溢出。 */
-.rp-launch-tile.is-app .rp-launch-ic { color: var(--pc-cyan); }
-.rp-launch-tile.is-app:hover .rp-launch-ic,
-.rp-launch-tile.is-app.is-open .rp-launch-ic { color: var(--pc-cyan); }
-.rp-launch-tile.is-app.is-open { background: var(--bg-active); }
-/* 小标用 ui/Badge（胶囊 / 高度走 --badge-h-*），这里只把它染成微应用主色；
-   三档选择器压过 .ui-badge.bd-soft.bd-neutral 的中性配色（同为 3 个类，panel.css 在其后） */
-.ui-badge.bd-soft.rp-launch-tag {
-  flex: none; margin-left: auto;
-  background: color-mix(in oklab, var(--pc-cyan) 12%, transparent);
-  color: var(--pc-cyan);
+.rp-launch-ic {
+  flex: none; display: grid; place-items: center; width: 20px; height: 20px;
+  color: var(--text-2); transition: color var(--dur-2) var(--ease-standard);
+}
+.rp-launch-tile:is(:hover, :focus-visible, .is-open) .rp-launch-ic { color: inherit; }
+.rp-launch-name { font-size: var(--fs-label); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-apps-chevron { margin-left: auto; order: 1; color: var(--text-2); transition: transform var(--dur-3) var(--ease-standard); }
+.rp-launch-tile.is-open .rp-apps-chevron { transform: rotate(180deg); }
+.ui-badge.bd-soft.rp-launch-tag { flex: none; background: var(--surface); color: var(--text-2); }
+@container launcher (min-width: 280px) {
+  .rp-launch-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .rp-launch-tile.btn {
+    position: relative; flex-direction: column; align-items: flex-start;
+    justify-content: center; height: calc(var(--btn-h-lg) * 2); gap: 10px;
+  }
+  .rp-launch-name { max-width: 100%; }
+  .rp-apps-chevron { position: absolute; top: 14px; right: 12px; }
+  .rp-launch-tag { position: absolute; top: 12px; right: 30px; }
+}
+@container launcher (min-width: 660px) {
+  .rp-launch-inner { max-width: 700px; }
+  .rp-launch-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 /* 已装列表（方案 C 就地展开）：整行宽，行结构复用浮层菜单的 .pop-item*
    （图标固定宽 + 文本列 min-width: 0），长名称收省略号。
@@ -221,25 +217,19 @@
    窄面板里按钮允许换行，不在 240px 上横向溢出 */
 .rp-apps-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px; font-size: 12px; line-height: 1.7; color: var(--text-3); }
 .rp-apps-empty-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
-/* 宽面板（≥420px）磁贴转竖排：图标 / 名称 / 小标三行居中——小标不再靠右，卡片高度随内容放宽一点，
-   否则 68px 定高装不下第三行。写在 ② 的 @container 之后，才能盖住上面的基础声明。 */
-@container (min-width: 420px) {
-  .rp-launch-tile.is-app { height: auto; min-height: 68px; }
-  .ui-badge.bd-soft.rp-launch-tag { margin-left: 0; }
-}
 
 /* ── ③ 摘要索引（plan-20261105-summary-index）───────────────
  * 索引始终留在滚动视口外；正文换行、完成项保持可读，固定状态槽避免更新时挤压。 */
 .ts-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; overflow: hidden; background: var(--bg-panel); }
 .ts-index { display: flex; flex: none; align-items: center; gap: 4px; padding: 12px 14px 0; background: var(--bg-panel); }
 .ts-index .btn-summary-tab { flex: 1 1 0; min-width: 0; gap: 8px; border-color: transparent; color: var(--text-2); }
-.ts-index .btn-summary-tab[aria-selected="true"] { background: var(--bg-elevated); color: var(--text-1); box-shadow: 0 1px 4px rgb(0 0 0 / 5%); }
+.ts-index .btn-summary-tab[aria-selected="true"] { background: var(--action-tint); color: var(--action-ink); font-weight: 600; }
 .ts-index-count { min-width: 1ch; font-size: 11px; line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .ts-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 24px 18px 28px; }
 .ts-page { min-width: 0; animation: ts-page-enter var(--dur-3) var(--ease-standard) both; }
 @keyframes ts-page-enter { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 .ts-overview { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-.ts-overview .dada-sketch { color: var(--text-2); }
+.ts-overview .dada-sketch { color: var(--action-ink); }
 .ts-overview-text { flex: 1; min-width: 0; }
 .ts-overview-status { display: flex; align-items: center; gap: 7px; }
 .ts-overview-status strong { font-size: 16px; line-height: 1.65; font-weight: 600; overflow-wrap: anywhere; }
@@ -248,7 +238,7 @@
 .ts-status-dot { display: block; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--info); }
 .ts-status-hint { margin: 0 0 18px; font-size: 12px; line-height: 1.8; color: var(--text-2); overflow-wrap: anywhere; }
 .ts-goal { display: flex; align-items: flex-start; gap: 8px; padding: 12px; margin-bottom: 18px; border-radius: var(--r-lg); background: var(--bg-elevated); font-size: 12px; line-height: 1.8; }
-.ts-goal > svg { flex: none; margin-top: 3px; color: var(--text-2); }
+.ts-goal > svg { flex: none; margin-top: 3px; color: var(--action-ink); }
 .ts-goal > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ts-goal > small { flex: none; color: var(--text-2); font-size: 11px; line-height: 1.8; }
 .ts-progress { margin: 18px 0 24px; }
@@ -260,8 +250,10 @@
 .ts-bar[data-tone="failed"] .ts-bar-fill { background: var(--error); }
 .ts-card { margin-top: 24px; min-width: 0; }
 .ts-card:first-child { margin-top: 0; }
-.ts-card .btn-summary-heading { display: flex; justify-content: flex-start; gap: 8px; border-color: transparent; padding-inline: 0; margin-bottom: 8px; color: var(--text-2); text-align: left; }
-.ts-card .btn-summary-heading:hover { background: transparent; color: var(--text-1); }
+.ts-card .btn-summary-heading { display: flex; justify-content: flex-start; gap: 8px; border-color: transparent; padding: var(--action-inset-y) var(--action-inset-x); margin: 0 calc(-1 * var(--action-inset-x)) var(--sp-1); width: calc(100% + 2 * var(--action-inset-x)); min-height: max(var(--btn-h-sm), 2em); height: auto; color: var(--text-2); text-align: left; }
+.ts-card .btn-summary-heading:is(:hover, :focus-visible):not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+.ts-card-title { white-space: normal; overflow-wrap: anywhere; }
+.ts-panel .btn-summary-row:not(.ts-step) { padding-inline: var(--action-inset-x); }
 .ts-card-ic { display: inline-flex; flex: none; }
 .ts-card-title { flex: 1; min-width: 0; font-size: 12px; line-height: 1.6; font-weight: 500; }
 .ts-card-end { display: inline-flex; flex: none; gap: 8px; align-items: center; }
@@ -280,7 +272,7 @@
 .ts-row-lead { display: inline-grid; place-items: center; flex: 0 0 28px; width: 28px; height: 30px; border-radius: var(--r-md); color: var(--text-2); background: var(--bg-elevated); }
 .ts-panel .btn-summary-row { justify-content: flex-start; align-items: center; gap: 10px; height: auto; min-height: var(--btn-h-lg); padding: 8px 4px; border-color: transparent; text-align: left; white-space: normal; }
 .ts-panel .btn-summary-row > svg:last-child { flex: none; color: var(--text-3); }
-.ts-panel .btn-summary-row.ts-step { align-items: flex-start; gap: 9px; min-height: 0; padding: 0; }
+.ts-panel .btn-summary-row.ts-step { align-items: flex-start; gap: 9px; min-height: var(--btn-h-sm); margin: 0 calc(-1 * var(--action-inset-x)); width: calc(100% + 2 * var(--action-inset-x)); padding: var(--action-inset-y) var(--action-inset-x); }
 .ts-plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 24px; }
 .ts-shortcuts { display: flex; flex-direction: column; gap: 8px; margin-top: 26px; }
 .ts-shortcuts .btn-summary-shortcut { justify-content: flex-start; gap: 12px; min-height: 52px; height: auto; padding: 12px; border-radius: var(--r-lg); border-color: var(--border); background: var(--bg-elevated); text-align: left; white-space: normal; }
@@ -305,8 +297,8 @@
 .ft-panel { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
 .ft-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 /* 没有预览时树占满面板；打开预览后收成侧栏（flex-basis 带弹簧过渡） */
-.ft-tree-col { display: flex; flex-direction: column; flex: 1 1 100%; min-width: 0; overflow: hidden; transition: flex-basis var(--dur-spring) var(--spring-soft); }
-.ft-body.has-preview .ft-tree-col { flex: 0 0 clamp(172px, 34%, 264px); border-right: 1px solid var(--divider); }
+.ft-tree-col { container: file-tree / inline-size; display: flex; flex-direction: column; flex: 1 1 100%; min-width: 0; overflow: hidden; transition: flex-basis var(--dur-spring) var(--spring-soft); }
+.ft-body.has-preview .ft-tree-col { flex: 0 0 clamp(204px, 34%, 300px); border-right: 1px solid var(--divider); }
 /* plan-20261016-ux（问题 10）：预览时收起目录树，预览占满面板。宽度沿用同一条弹簧过渡；
    visibility 在收起方向延迟到过渡结束再隐藏（展开立即可见），收起后树内元素不再参与 Tab 聚焦 */
 .ft-tree-col { transition: flex-basis var(--dur-spring) var(--spring-soft), visibility 0s linear 0s; }
@@ -317,18 +309,24 @@
   transition: flex-basis var(--dur-spring) var(--spring-soft), visibility 0s linear var(--dur-spring);
 }
 .ft-tree-toggle { margin-left: -2px; }
-.ft-tree-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; flex-shrink: 0; }
-.ft-root { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-1); }
-.ft-root-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ft-actions, .ft-search { display: flex; align-items: center; gap: 4px; }
-.ft-search { margin: 0 8px 6px; }
+/* plan-20261213-2：项目只在树根显示一次，工具栏在分栏预览时也为名称和操作分别留位。 */
+.ft-tree-head { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px 0 14px; flex: none; }
+.ft-root { flex: 1; min-width: 0; font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; color: var(--text-1); white-space: nowrap; }
+.ft-actions, .ft-search { display: flex; align-items: center; gap: 4px; flex: none; }
+.ft-search { margin: 0 10px 8px; }
+.ft-search .ft-filter-input { font-size: var(--fs-label); }
+@container file-tree (max-width: 230px) {
+  .ft-tree-head { padding-inline: 10px 6px; }
+  .ft-actions { gap: 2px; }
+  .ft-root { font-size: var(--fs-sm); }
+}
 .ft-search > .ui-input-wrap, .ft-search > .ui-input { min-width: 0; flex: 1; }
 .ft-row .ft-rename { flex: 1; min-width: 0; height: 24px; padding: 0 4px; }
-.ft-git-mark { margin-inline-start: auto; flex: 0 0 14px; text-align: center; line-height: 18px; font-size: 11px; color: var(--warning); }
+.ft-git-mark { font-family: var(--font-mono); font-weight: 550; margin-inline-start: auto; flex: 0 0 14px; text-align: center; line-height: 18px; font-size: 11px; color: var(--warning); }
 .ft-git-mark.mark-a, .ft-git-mark.mark-u { color: var(--success); }
 .ft-git-mark.mark-d { color: var(--error); }
 .ft-git-mark.mark-dir { color: var(--text-3); }
-.ft-tree { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 6px 10px; outline: none; }
+.ft-tree { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 8px 12px; outline: none; overscroll-behavior: contain; }
 .ft-tree-inner { position: relative; width: 100%; }
 .ft-row {
   position: absolute;
@@ -339,14 +337,20 @@
   align-items: center;
   gap: 6px;
   padding-right: 8px;
-  border-radius: var(--r-ctl);
-  color: var(--text-2);
-  font-size: 12.5px;
-  line-height: 28px;
+  border-radius: var(--r-md);
+  color: var(--text-1);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   cursor: pointer;
   user-select: none;
-  transition: background var(--dur-1) var(--ease-standard), color var(--dur-1) var(--ease-standard);
+  transition: var(--transition-feedback);
 }
+.ft-row.ft-project { font-weight: 600; }
+.ft-row .ft-folder { color: var(--text-2); }
+.ft-row .file-ic { filter: saturate(.72); }
+.ft-row .ft-label { display: grid; min-width: 0; gap: 1px; }
+.ft-name, .ft-directory { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-directory { color: var(--text-2); font-size: 11px; line-height: 1.45; font-weight: 400; direction: rtl; text-align: left; unicode-bidi: plaintext; }
 /* plan-20261019-motion-sweep：目录展开 / 收起。行是绝对定位 + 内联 transform（虚拟列表），
    位移过渡只在 .is-toggling 窗口内挂上（由 FileTreePanel 在点开 / 收起目录的瞬间开启、480ms 后关闭），
    所以过滤输入、滚动引起的行位置变化不会拖出滑动。新露出的后代行用独立的 translate 属性做入场，
@@ -354,8 +358,7 @@
 .ft-tree.is-toggling .ft-row {
   transition:
     transform var(--dur-3) var(--ease-emphasized-decel),
-    background var(--dur-1) var(--ease-standard),
-    color var(--dur-1) var(--ease-standard);
+    var(--transition-feedback);
 }
 .ft-row.is-entering {
   animation: ft-row-in var(--dur-3) var(--ease-emphasized-decel) backwards;
@@ -365,21 +368,20 @@
   from { opacity: 0; translate: 0 calc(-6px * var(--motion-dist)); }
 }
 .ft-row:hover { background: var(--bg-hover); color: var(--text-1); }
-.ft-row.active { background: var(--bg-active); color: var(--text-1); font-weight: 500; }
+.ft-row.active { background: var(--sidebar-selected); color: var(--text-strong); }
 .ft-tree:focus-visible .ft-row.is-cursor { box-shadow: inset 0 0 0 1px var(--border-hover, var(--border-strong)); }
 .ft-chev { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 14px; color: var(--text-3); }
-.ft-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* plan-621-2572：清理 3px 硬编码圆角，统一采用 var(--r-xs) 令牌 */
-.ft-mark { padding: 0 1px; border-radius: var(--r-xs); background: color-mix(in oklab, var(--warning) 30%, transparent); color: inherit; }
+.ft-mark { background: var(--warning-soft); color: var(--warning); font-weight: 600; }
 .ft-empty { padding: 28px 16px; text-align: center; color: var(--text-3); font-size: 12.5px; }
 
 .ft-preview { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; animation: ft-preview-in var(--dur-4) var(--ease-emphasized-decel) both; }
 @keyframes ft-preview-in { from { opacity: 0; } to { opacity: 1; } }
 /* 预览头两行：第一行 文件图标 + 文件名 + 分段切换 + 操作；第二行 目录面包屑（点目录 → 在树里定位；自动滚到末尾保留最近的目录） */
 .ft-preview-head { display: flex; flex-direction: column; flex-shrink: 0; border-bottom: 1px solid var(--border); }
-.ft-ph-row { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 6px 0 10px; }
+.ft-ph-row { display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 8px 0 12px; }
 .ft-ph-row .ui-icon-btn { width: 26px; height: 26px; }
-.ft-ph-file { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-1); }
+.ft-ph-file { line-height: var(--lh-label); flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-1); }
 .ft-ph-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ft-back { margin-left: -2px; }
 /* 已删除文件的预览头标记：胶囊角标，不靠色条 */
@@ -678,6 +680,12 @@ body.panel-dragging .ft-tree-col { transition: none; }
 .resource-markdown { flex:1; min-height:0; overflow:auto; }
 .resource-image { flex:1; min-height:0; overflow:auto; padding:16px; text-align:center; }
 .resource-image img { max-width:100%; height:auto; border-radius:var(--r-md); }
+.resource-media { flex:1; min-height:0; overflow:auto; display:flex; align-items:center; justify-content:center; padding:16px; }
+.resource-video { max-width:100%; max-height:100%; border-radius:var(--r-lg); background:#000; border:1px solid var(--border); }
+.resource-audio-card { width:min(100%, 420px); display:flex; flex-direction:column; gap:10px; padding:14px 16px; border-radius:var(--r-lg); background:var(--bg-elevated); border:1px solid var(--border); }
+.resource-audio-name { font-size:13px; font-weight:500; line-height:1.45; color:var(--text-1); overflow-wrap:anywhere; }
+.resource-audio { width:100%; }
+.resource-state-actions { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px; margin-top:8px; }
 .resource-grid { overflow:auto; position:relative; flex:1; min-height:0; width:100%; background:var(--bg-panel); color:var(--text-1); font-size:12px; line-height:1.5; isolation:isolate; }
 .resource-grid-overlay { position:absolute; inset:0; z-index:4; display:flex; background:var(--bg-panel); }
 .resource-cell { position:absolute; box-sizing:border-box; padding:4px 8px; overflow:hidden; border:1px solid var(--border); font-variant-numeric:tabular-nums; white-space:pre; }

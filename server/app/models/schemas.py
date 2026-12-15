@@ -1,6 +1,9 @@
 """LLM 调用的通用数据结构。"""
 from typing import Any, Literal
-from pydantic import BaseModel, Field
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.models.response_text import strip_context_marker, strip_context_markers_from_args
 
 
 class ChatMessage(BaseModel):
@@ -90,3 +93,19 @@ class ChatResponse(BaseModel):
     # 首个输出帧 → 流结束。非流式 / 中断 / 超时的响应为 None（用量页按「无实测」处理）。
     first_token_ms: int | None = None
     gen_ms: int | None = None
+
+    @field_validator("content", "thinking")
+    @classmethod
+    def _strip_text_markers(cls, value: str | None) -> str | None:
+        return strip_context_marker(value) if value is not None else None
+
+    @field_validator("tool_calls")
+    @classmethod
+    def _strip_argument_markers(cls, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        # plan-20261127-1：模型可能将脱敏上下文复制到工具参数，须在审批和执行前清理。
+        # 只处理 arguments，思考块和调用元数据按供应商协议原样回传。
+        return [
+            {**call, "arguments": strip_context_markers_from_args(call["arguments"])}
+            if "arguments" in call else call
+            for call in calls
+        ]

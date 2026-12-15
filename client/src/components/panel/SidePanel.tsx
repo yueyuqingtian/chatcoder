@@ -256,6 +256,17 @@ export function SidePanel({ visible = true }: { visible?: boolean }) {
               type="button"
               role="tab"
               aria-selected={c.id === activeId}
+              tabIndex={c.id === activeId || (activeId == null && i === 0) ? 0 : -1}
+              onKeyDown={(e) => {
+                const count = children.length;
+                const next = e.key === "ArrowRight" ? (i + 1) % count
+                  : e.key === "ArrowLeft" ? (i + count - 1) % count
+                  : e.key === "Home" ? 0 : e.key === "End" ? count - 1 : -1;
+                if (next < 0) return;
+                e.preventDefault();
+                setActiveId(children[next].id);
+                e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+              }}
               className={`sd-tab${c.id === activeId ? " is-active" : ""}`}
               onClick={() => setActiveId(c.id)}
             >

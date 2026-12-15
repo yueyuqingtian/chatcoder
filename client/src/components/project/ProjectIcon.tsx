@@ -1,5 +1,5 @@
-/** 项目图标（plan-20261009-ui U1/U3）：Phosphor duotone 子集，线条与底色层都取项目色；
- *  底色层透明度随宿主状态变化（闲置浅、悬停/选中深，见 styles/icons.css .proj-ic）。 */
+/** plan-20261213-1：项目配色由用户选择，文件夹、终端等轮廓与导航和工具栏一致。 */
+import { IconGlyph } from "../icons";
 import { memo } from "react";
 import { PROJECT_ICON_DEFS } from "./projectIconData";
 import { projectColorVar, projectIconKey } from "./projectMeta";
@@ -13,7 +13,7 @@ export const ProjectIcon = memo(function ProjectIcon({ icon, color, size = 16, t
   /** 块状（项目色淡底的圆角方块），用于名称输入框左侧 / 选择器预览 */
   tile?: boolean;
   tileSize?: number;
-  /** plan-20261025-shell（需求 3）：单色线稿（取宿主文字色、不画底色层），用于图标选择器里未选中的格子 */
+  /** plan-20261025-shell（需求 3）：单色线稿（取宿主文字色），用于图标选择器里未选中的格子 */
   mono?: boolean;
   className?: string;
 }) {
@@ -25,10 +25,7 @@ export const ProjectIcon = memo(function ProjectIcon({ icon, color, size = 16, t
       style={{ ...(mono ? {} : { ["--proj-c" as string]: projectColorVar(color) }), width: box, height: box }}
       aria-hidden
     >
-      <svg width={size} height={size} viewBox="0 0 256 256" fill="currentColor">
-        <g className="ph-duo" dangerouslySetInnerHTML={{ __html: def.duo }} />
-        <g dangerouslySetInnerHTML={{ __html: def.line }} />
-      </svg>
+      <IconGlyph glyph={def.glyph} name={`project-${def.key}`} size={size} />
     </span>
   );
 });

@@ -1,0 +1,48 @@
+/* plan-20261213-agy-events：子代理与主流程共用图标和文字轴，窄屏优先保留身份、状态与展开操作。 */
+.co-delegates {
+  min-width: 0;
+  container-type: inline-size;
+}
+.co-delegate-caption {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--flow-item-gap, 6px);
+  /* plan-20261213-sidebar-ux：工具行图标起点为容器左缘（负外边距抵掉动作内距），组标题不参与悬停底色，
+     横向内距必须为 0，否则「子代理委派」比其它工具行右偏 8px。 */
+  padding: 6px 0; font-size: var(--fs-label);
+  font-weight: 550; line-height: 1.5; color: var(--text-1);
+}
+.co-delegates .co-process-toggle.btn {
+  display: flex; gap: var(--flow-item-gap, 6px); justify-content: flex-start; width: auto;
+  /* 与普通工具行同一几何：图标落回容器左缘，悬停底色向两侧延展动作内距。 */
+  padding: 6px var(--action-inset-x); margin-inline: calc(-1 * var(--action-inset-x));
+  min-height: max(34px, 2.5em); height: auto;
+  line-height: 1.5; outline-offset: -3px; text-align: start;
+}
+.co-delegates .co-process-toggle > :is(.tc-icon,.tc-chevron) { flex: none; display: inline-flex; }
+.co-delegates .co-process-toggle > .tc-chevron { margin-inline-start: auto; }
+.co-delegate-title { min-width: 0; max-width: 42%; color: var(--text-1); font-weight: 550; }
+.co-delegates .co-process-summary { min-width: 0; flex: 1; color: var(--text-2); font-size: var(--fs-sm); }
+.co-delegate-info, .co-delegate-state { flex: none; font-weight: 450; font-size: var(--fs-sm); color: var(--text-2); }
+.co-delegate-state:is([data-state="running"], [data-state="requires_action"]) { color: var(--action-ink); }
+.co-delegate-state[data-state="failed"], .co-delegate-error { color: var(--error); }
+.co-delegate-detail {
+  min-width: 0; max-height: min(36vh, 400px); overflow: auto;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
+  padding: 4px var(--co-line-inset) 12px calc(var(--co-line-inset) + var(--co-indent));
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  font-size: var(--fs-label); line-height: 1.65; color: var(--text-2);
+}
+.co-delegates .co-delegate-detail .co-plan-list, .co-delegate-detail ul {
+  padding: 0; margin: 0; list-style: none; display: grid; gap: 4px;
+}
+.co-delegate-note strong { display: block; color: var(--text-1); font-weight: 550; }
+.co-delegate-detail ul li {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) max-content;
+  min-width: 0; gap: 8px; align-items: start;
+}
+@container (max-width: 380px) {
+  .co-delegates .co-process-summary { display: none; }
+  .co-delegates .co-delegate-title { flex: 1; max-width: none; }
+  .co-delegate-detail { padding-inline-start: var(--co-line-inset); }
+  .co-delegate-detail ul li { grid-template-columns: 1fr auto; }
+  .co-delegate-detail ul li > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+}

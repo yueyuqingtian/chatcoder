@@ -227,12 +227,13 @@ def test_every_table_referencing_deleted_rows_is_covered():
     新增这类表时请同步更新 session_service.purge_session_children 或 archive_service._purge_rows，再把表名加入此处。
     """
     covered = {
+        "collaboration_rooms", "collaboration_rounds",
         "sessions", "messages", "turns", "tasks", "artifacts", "agents", "tool_calls", "rollback_writes",
         "turn_snapshots", "audit_logs", "exec_policy_rules", "scheduled_tasks", "file_reviews",
         "memory_entries", "workflow_runs", "workflow_nodes", "workflow_attempts", "workflow_messages",
         "workflow_events", "workflow_plan_revisions", "workflow_tool_calls", "config_profiles",
     }
-    parents = {"sessions", "projects", "turns", "tasks", "agents"}
+    parents = {"sessions", "projects", "turns", "tasks", "agents", "collaboration_rooms"}
     offenders = []
     for table in Base.metadata.sorted_tables:
         for fk in table.foreign_keys:

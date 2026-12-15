@@ -83,6 +83,10 @@ def test_priority_is_strict_and_does_not_rotate():
 
 def test_failure_demotes_to_tail_but_is_never_excluded():
     a, b = _Cred(1, priority=0), _Cred(2, priority=1)
+    for _ in range(cs.fail_threshold() - 1):
+        cs.report_failure(1, "429 rate limit")
+        assert not cs.is_demoted(a)
+        assert [c.id for c in cs.rank_credentials([a, b], "round_robin")] == [1, 2]
     cs.report_failure(1, "429 rate limit")
     assert cs.is_demoted(a)
     assert [c.id for c in cs.rank_credentials([a, b], "round_robin")] == [2, 1]
@@ -101,7 +105,9 @@ def test_demoted_sorted_by_earliest_expiry():
 
 def test_success_clears_demotion_and_restores_order():
     a, b = _Cred(1, priority=0), _Cred(2, priority=1)
-    cs.report_failure(1, "503 upstream")
+    for _ in range(cs.fail_threshold()):
+        cs.report_failure(1, "503 upstream")
+    assert cs.is_demoted(a)
     cs.report_success(1)
     assert not cs.is_demoted(a)
     assert [c.id for c in cs.rank_credentials([a, b], "round_robin")] == [1, 2]
@@ -149,7 +155,8 @@ def test_legacy_path_still_filters_cooldown_for_ta3():
 
 def test_forget_drops_in_process_state():
     a, b = _Cred(1, priority=0), _Cred(2, priority=1)
-    cs.report_failure(1, "503")
+    for _ in range(cs.fail_threshold()):
+        cs.report_failure(1, "503")
     assert cs.is_demoted(a)
     cs.forget(1)
     # 状态清掉后回到库里的默认值（该替身 status=ok）→ 重新参与正常排序
