@@ -1,0 +1,96 @@
+/* 代码内滚动独立于消息流。按钮保留可见焦点，不让路径和行号挤走折叠动作。 */
+.cv[data-reading="vue"] {
+  min-inline-size: 0;
+  container: file-read / inline-size;
+}
+.cv[data-reading="vue"] .cv-head .cv-meta {
+  max-inline-size: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cv[data-reading="vue"] .cv-head .md-code-actions {
+  flex: none;
+}
+.cv[data-reading="vue"] .cv-head .md-code-action-btn {
+  min-inline-size: 24px;
+  min-block-size: 24px;
+}
+.cv[data-reading="vue"] .tc-clamp-fold {
+  align-items: center;
+  max-inline-size: calc(100% - 24px);
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.cv[data-reading="vue"] .tc-clamp-foot .print-glyph {
+  margin-inline-end: 5px;
+}
+.cv[data-reading="vue"] [data-read-pages] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 3px 6px;
+  gap: 3px;
+  background: var(--bg-panel);
+  border-block-end: 1px solid var(--surface-inset-border);
+  color: var(--text-2);
+  font: 12px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.cv[data-reading="vue"] [data-read-pages] .n-button {
+  min-block-size: 26px;
+  min-inline-size: 26px;
+  padding-inline: 6px;
+}
+.cv[data-reading="vue"] [data-read-pages] .n-button[aria-disabled="true"] {
+  color: var(--text-3);
+  cursor: default;
+}
+.cv[data-reading="vue"] [data-continuous] {
+  margin-inline-start: auto;
+}
+.cv[data-reading="vue"] .cv-continuous {
+  margin: 0;
+  padding-inline: 8px;
+  color: var(--text-1);
+  font: inherit;
+  white-space: pre;
+  user-select: text;
+}
+.cv[data-reading="vue"] .is-wrapped .cv-continuous {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cv[data-reading="vue"] .cv-middle {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.cv[data-reading="vue"] .cv-middle-rows {
+  min-block-size: 0;
+  overflow: clip;
+}
+.cv[data-reading="vue"] :is(.cv-reveal-enter-active,.cv-reveal-leave-active) {
+  transition: grid-template-rows var(--dur-3) var(--ease-emphasized-decel),
+    opacity var(--dur-2) var(--ease-emphasized-decel);
+}
+.cv[data-reading="vue"] :is(.cv-reveal-enter-from,.cv-reveal-leave-to) {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+/* 窄栏长范围读数另占一行，不把短文件名和总行数同时截断。 */
+@container file-read (width < 360px) {
+  .cv[data-reading="vue"] .cv-head[data-range] {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    gap: 0 6px;
+    block-size: auto;
+    padding-block: 4px;
+  }
+  .cv[data-reading="vue"] .cv-head[data-range] .cv-meta {
+    grid-area: 2 / 1 / 3 / -1;
+    max-inline-size: 100%;
+    margin-inline-start: 0;
+  }
+  .cv[data-reading="vue"] .cv-head[data-range] .md-code-actions {
+    grid-area: 1 / 3;
+  }
+}

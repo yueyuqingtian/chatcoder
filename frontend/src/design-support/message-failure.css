@@ -1,0 +1,73 @@
+/* 重试仅使用原卡已有动作。保留错误全文，长路径不撑开消息，操作次序与 Tab 一致。 */
+.wb-shell .turn-item-error[data-card-renderer=vue] {
+  --notice-ink: color-mix(in oklab,var(--error) 58%,var(--text-1));
+  --notice-rule: color-mix(in oklab,var(--notice-ink) 20%,transparent);
+  padding: var(--sp-3);
+  background: color-mix(in oklab,var(--error) 4%,var(--bg-main));
+  border-color: var(--notice-rule);
+}
+.wb-shell .turn-item-error[data-card-renderer=vue] :is(.err-title,.err-icon) { color: var(--notice-ink); }
+.wb-shell .turn-item-error[data-card-renderer=vue] .err-title {
+  font-weight: 620;
+  line-height: 1.4;
+}
+.wb-shell .turn-item-error[data-card-renderer=vue] .err-text {
+  line-height: 1.55;
+  gap: var(--sp-1);
+}
+.wb-shell .turn-item-error[data-card-renderer=vue] .err-hint {
+  font-size: max(12px,var(--fs-sm));
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.wb-shell .turn-item-error[data-card-renderer=vue] .err-actions {
+  gap: var(--sp-1);
+  margin-top: 0;
+}
+.wb-shell .turn-item-error[data-card-renderer=vue] .err-actions .n-button {
+  min-height: 28px;
+  min-width: 28px;
+  font-size: max(12px,var(--fs-sm));
+  border-radius: var(--r-md);
+}
+.wb-shell .turn-item-error[data-card-renderer=vue] .err-actions .err-retry {
+  color: var(--text-1);
+  background: color-mix(in oklab,var(--wb-ink) 9%,transparent);
+  font-weight: 570;
+  padding-inline: var(--sp-2);
+}
+.wb-shell .turn-item-error[data-card-renderer=vue] .err-actions [aria-expanded=true] {
+  color: var(--wb-ink);
+  background: color-mix(in oklab,var(--wb-ink) 7%,transparent);
+}
+.wb-shell .turn-item-error[data-card-renderer=vue] .err-detail {
+  margin-inline-end: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--notice-rule);
+  padding: var(--sp-2) var(--sp-2) 0 0;
+  font: 400 clamp(12px,var(--fs-sm),15px)/1.6 var(--font-mono);
+  color: var(--text-1);
+  background: transparent;
+  max-height: clamp(92px,32dvh,240px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  tab-size: 2;
+}
+.wb-shell .turn-item-error[data-card-renderer=vue] .err-detail:focus-visible {
+  outline-offset: 1px;
+  border-radius: var(--r-sm);
+}
+@container wb-notice (max-width: 420px) {
+  .wb-shell .turn-item-error[data-card-renderer=vue] .err-actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+  .wb-shell .turn-item-error[data-card-renderer=vue] .err-actions .err-retry { margin-inline-start: auto; }
+  .wb-shell .turn-item-error[data-card-renderer=vue] .err-detail { margin-inline-start: 0; }
+}
+:root:is([data-motion=off],[data-motion=reduced]) .wb-shell .turn-item-error[data-card-renderer=vue] .err-detail {
+  animation: none;
+}
+@media (forced-colors:active) {
+  .wb-shell .turn-item-error[data-card-renderer=vue] .err-retry { outline: 1px solid ButtonText; }
+}

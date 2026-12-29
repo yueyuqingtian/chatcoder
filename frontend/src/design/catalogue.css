@@ -1,0 +1,75 @@
+/* plan-20261216-letterpress：按目录读来源、摘要和安装状态。保留虚拟窗口的列数、占位、单元格高度。 */
+.wb-shell .market-panel .wb-market-grid .mkt-card:not(.is-skeleton),
+.wb-shell .market-panel .wb-mini-shelf .mkt-card {
+  border-color: transparent;
+  border-block-end-color: var(--print-rule);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.wb-shell .market-panel :is(.wb-market-grid,.wb-mini-shelf) .mkt-card:not(.is-skeleton):is(:hover,:focus-within) {
+  border-color: transparent;
+  border-radius: var(--r-lg);
+  background-color: var(--print-hover);
+  box-shadow: none;
+  translate: none;
+}
+.wb-shell .wb-market-grid .mkt-card-name { color: var(--text-1); }
+.wb-shell .wb-market-grid .mkt-card-author { color: var(--print-muted); }
+.wb-shell .wb-market-grid .mkt-card-desc { color: var(--text-1); text-wrap: pretty; }
+.wb-shell .market-panel .wb-market-choice .wb-market-count { font-variant-numeric: tabular-nums; }
+.wb-shell .wb-market-choice button[aria-pressed="true"] { font-weight: 600; }
+.wb-shell .market-panel :is(.wb-market-topbar,.wb-market-filters,.mkt-card-ops) button:focus-visible,
+.wb-market-modal.n-card button:focus-visible {
+  outline: 2px solid var(--world-ring);
+  outline-offset: -2px;
+}
+
+/* 弹窗传送到正文层之外，明确继承系统级颜色，区分来源信息、可编辑输入和确认区。 */
+.wb-market-modal.n-card { border-radius: var(--r-pop); }
+.wb-market-modal.n-card .n-card-header__main { font-size: max(16px,var(--ui-font-size,14px)); font-weight: 620; }
+.wb-market-modal.n-card .wb-market-sub { text-wrap: pretty; font-size: var(--fs-label); color: var(--text-2); }
+.wb-market-modal.n-card .market-detail-desc { color: var(--text-1); font-size: var(--ui-font-size,14px); }
+.wb-market-modal.n-card .market-detail-facts {
+  padding: var(--sp-3) 0 0;
+  background: transparent;
+  border-block-start: 1px solid var(--border);
+  border-radius: 0;
+  gap: var(--sp-2);
+}
+.wb-market-modal.n-card .market-fact {
+  display: grid;
+  grid-template-columns: minmax(4.5em, 20%) minmax(0, 1fr);
+  font-size: var(--fs-label);
+  gap: var(--sp-2);
+}
+.wb-market-modal.n-card .market-fact-k { width: auto; color: var(--text-2); }
+.wb-market-modal.n-card .market-fact-v {
+  min-inline-size: 0;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  word-break: normal;
+  user-select: text;
+}
+.wb-market-modal.n-card .market-fact-v.mono { font-size: max(12px,var(--fs-label)); }
+.wb-market-modal.n-card .wb-market-actions { gap: var(--sp-2); }
+.wb-market-modal.n-card .wb-market-actions .n-button--error-type { margin-inline-end: auto; }
+.wb-market-modal.n-card .market-form-row { min-width: 0; }
+.wb-market-modal.n-card .market-form-row .n-input { min-width: 0; }
+.wb-market-modal.n-card .wb-market-modes .n-button[aria-pressed="true"] { font-weight: 600; }
+@media (max-width: 470px) {
+  .wb-market-modal.n-card > :is(.n-card-content,.n-card__content,.n-card-header,.n-card-footer,.n-card__footer) { padding-inline: var(--sp-4); }
+  .wb-market-modal.n-card .wb-market-modes { align-items: stretch; flex-direction: column; }
+  .wb-market-modal.n-card .wb-market-modes .n-button { width: 100%; justify-content: start; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .wb-shell .market-panel :is(.wb-market-grid,.wb-mini-shelf) .mkt-card:not(.is-skeleton) {
+    transition: background-color var(--print-ease),border-color var(--print-ease);
+  }
+}
+@media (forced-colors: active) {
+  .wb-market-modal.n-card button:focus-visible,
+  .wb-shell .market-panel :is(.wb-market-topbar,.wb-market-filters,.mkt-card-ops) button:focus-visible { outline-color: Highlight; }
+  .wb-market-modal.n-card .wb-market-modes .n-button[aria-pressed="true"] { text-decoration: underline; }
+  .wb-shell .market-panel :is(.wb-market-grid,.wb-mini-shelf) .mkt-card:not(.is-skeleton) { border-block-end-color: CanvasText; }
+}

@@ -1,0 +1,91 @@
+/* 复用会话分隔线、工具行和按钮主题。长文只在自己的列内换行，不能挤走右列。 */
+.wb-shell .turn-item-divider[data-transcript-system] {
+  min-width: 0;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.wb-shell [data-transcript-system] .turn-divider-text {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  user-select: text;
+}
+
+.wb-shell .turn-item-divider[data-transcript-system]:not(.is-open) .turn-divider-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.wb-shell .turn-item-divider[data-transcript-system] .turn-divider-line {
+  min-width: var(--sp-2);
+}
+
+.wb-shell .turn-item-divider[data-transcript-system] .wb-line-more {
+  flex: none;
+  align-self: flex-start;
+  min-height: var(--btn-h-sm, 28px);
+  min-width: var(--btn-h-sm, 28px);
+  padding-inline: var(--sp-1);
+}
+
+.wb-shell .wf-notice[data-transcript-system] .wf-notice-row {
+  display: flex;
+  padding-inline: 0;
+  color: inherit;
+  line-height: var(--chat-line-height, 1.6);
+  min-height: var(--btn-h-sm, 28px);
+}
+
+.wb-shell .wf-notice[data-transcript-system] .n-button__content {
+  flex: 1 1 0;
+  min-width: 0;
+  gap: var(--flow-icon-gap, 6px);
+  text-align: start;
+  justify-content: flex-start;
+}
+
+.wb-shell .wf-notice[data-transcript-system] .tc-verb {
+  flex: none;
+  font-weight: 500;
+}
+
+.wb-shell .wf-notice[data-transcript-system] .wf-notice-body {
+  margin-inline-start: calc(var(--flow-icon) + var(--flow-icon-gap));
+  max-height: min(360px, 42dvh);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.wb-shell [data-transcript-system] :is(button, .wf-notice-body):focus-visible {
+  outline: 2px solid var(--action-ink);
+  outline-offset: 1px;
+}
+
+.wb-shell [data-transcript-system] .wb-notice-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-2);
+}
+
+.wb-shell [data-transcript-system] :is(.wb-notice-chevron, .wb-line-more svg) {
+  transition: transform var(--dur-2) var(--ease-standard);
+}
+
+.wb-shell [data-transcript-system] [aria-expanded="true"] .wb-notice-chevron,
+.wb-shell [data-transcript-system] .wb-line-more[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-shell [data-transcript-system] :is(.wb-notice-chevron, .wb-line-more svg) {
+    transition: none;
+  }
+}

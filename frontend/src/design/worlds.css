@@ -1,0 +1,137 @@
+/* plan-20261216-letterpress · 六个世界、两类笔色。
+   solid 为主动作，mark 为滑轨/勾选/活动图标。Naive 读同一组实色，CSS 继承深浅与密度。 */
+/* plan-ui9fix23：石墨主题色与主动作跟随 --theme-depth；毛玻璃与 --sidebar-depth 不再被实色 #fbfbfb 写死覆盖。 */
+:root, :root[data-world="graphite"] {
+  --world-solid:color-mix(in srgb,#111111 var(--theme-depth,65%),#5e5e5e);
+  --world-over:color-mix(in srgb,#222222 var(--theme-depth,65%),#737373);
+  --world-down:color-mix(in srgb,#000000 var(--theme-depth,65%),#484848);
+  --world-mark:color-mix(in srgb,#1a1a1a var(--theme-depth,65%),#6e6e6e);
+  --graphite-action:var(--world-solid);
+}
+:root[data-world="forest"] {
+  --world-solid:#1a6243; --world-over:#206f4d; --world-down:#125236; --world-mark:#226b4c;
+}
+:root[data-world="campfire"] {
+  --world-solid:#983e18; --world-over:#a84923; --world-down:#813112; --world-mark:#a34b22;
+}
+:root[data-world="breeze"] {
+  --world-solid:#1a6475; --world-over:#237486; --world-down:#105463; --world-mark:#166b7c;
+}
+:root[data-world="tide"] {
+  --world-solid:#2b54a7; --world-over:#3764c1; --world-down:#1a438b; --world-mark:#315db5;
+}
+:root[data-world="sakura"] {
+  --world-solid:#942761; --world-over:#ae3571; --world-down:#7c1851; --world-mark:#a02f68;
+}
+:root[data-theme="dark"], :root[data-theme="dark"][data-world="graphite"] {
+  --world-solid:color-mix(in srgb,#ffffff var(--theme-depth,65%),#a0a0a0);
+  --world-over:color-mix(in srgb,#ffffff var(--theme-depth,65%),#bcbcbc);
+  --world-down:color-mix(in srgb,#e0e0e0 var(--theme-depth,65%),#888888);
+  --world-mark:color-mix(in srgb,#f5f5f5 var(--theme-depth,65%),#a6a6a6);
+  --graphite-action:var(--world-solid);
+}
+/* plan-20261223-batch8 / plan-ui9fix23 / plan-errmsg23：
+   石墨浅色默认底色 #FBFBFB，服从 --sidebar-depth 调节（保留原 #e2e5ea 底色混色）；
+   仅开启毛玻璃（data-glass="on"）时与其他 5 个主题走同一套 tokens.css / global.conversation.css
+   系统材质通路，移除误叠加的 --frost-left-tint 混色与 .app-pane-left backdrop-filter。 */
+:root:not([data-theme="dark"]):is([data-world="graphite"],:not([data-world])) {
+  --graphite-sidebar-fill: color-mix(in srgb, #e2e5ea var(--sidebar-depth, 0%), #fbfbfb);
+  --color-background: #fbfbfb;
+  --color-background-win-alt: var(--graphite-sidebar-fill);
+  --color-sidebar: var(--graphite-sidebar-fill);
+  --bg-sidebar: var(--graphite-sidebar-fill);
+}
+:root:not([data-theme="dark"]):not([data-glass="on"]):is([data-world="graphite"],:not([data-world])) .app-shell {
+  background-color: var(--graphite-sidebar-fill);
+  background-image: none;
+}
+/* plan-fix19-24：毛玻璃开启时石墨主题不再写死 background: transparent，
+   直接复用 shell.css 的 --frost-left-tint / --frost-left-alpha 三档玻璃强度。 */
+:root[data-glass="on"]:is([data-world="graphite"],:not([data-world])) .app-shell {
+  background-image: none;
+}
+/* plan-1223-parity-fixes-1：石墨深色统一采用纯中性黑白灰表面（#1e1e1e / #272727 / #343434），去除旧冷蓝灰。 */
+:root[data-theme="dark"]:is([data-world="graphite"],:not([data-world])) {
+  --graphite-center-canvas:var(--night-window,#1e1e1e);
+  --graphite-center-activity:var(--night-card,#272727);
+  --graphite-center-composer:var(--night-field,#343434);
+}
+:root[data-theme="dark"]:is([data-world="graphite"],:not([data-world]))
+.wb-shell:is([data-route="home"],[data-route="chat"],[data-route="collaboration"]) .app-center {
+  background-color:var(--graphite-center-canvas);
+}
+:root[data-theme="dark"]:is([data-world="graphite"],:not([data-world]))
+.wb-shell:is([data-route="home"],[data-route="chat"],[data-route="collaboration"]) .app-center > .app-main {
+  background-color:var(--graphite-center-canvas);
+}
+/* 流和聊天容器会自行绘制背景；限定中区，不能把石墨覆盖扩散到侧聊/设置/文件栏。 */
+:root[data-theme="dark"]:is([data-world="graphite"],:not([data-world]))
+.wb-shell[data-route="chat"] .app-main :is(.native-chat.chat-panel,.message-flow.ntr-flow) {
+  background-color:var(--graphite-center-canvas);
+}
+:root[data-theme="dark"]:is([data-world="graphite"],:not([data-world]))
+.wb-shell[data-route="collaboration"] .app-main .co-shell-composer-inner {
+  background-color:var(--graphite-center-composer);
+}
+/* 暗色的底层只带一点冷暖，不把主题色铺满正文。 */
+:root[data-theme="dark"][data-world="forest"] {
+  --world-solid:#76dbac; --world-over:#93e8bc; --world-down:#60c79b; --world-mark:#89d9ae;
+  --night-window:#1c201e; --night-card:#2c302e; --night-field:#333836; --night-float:#343a37;
+}
+:root[data-theme="dark"][data-world="campfire"] {
+  --world-solid:#efb17a; --world-over:#ffc89a; --world-down:#d79a66; --world-mark:#f0b785;
+  --night-window:#221e1c; --night-card:#312d2a; --night-field:#3a3532; --night-float:#3d3834;
+}
+:root[data-theme="dark"][data-world="breeze"] {
+  --world-solid:#72d7e7; --world-over:#9beaf4; --world-down:#54c2d4; --world-mark:#90d7df;
+  --night-window:#1b2021; --night-card:#2b3031; --night-field:#32383a; --night-float:#343b3d;
+}
+:root[data-theme="dark"][data-world="tide"] {
+  --world-solid:#91bbe8; --world-over:#b0d0f2; --world-down:#76a1d9; --world-mark:#9abfed;
+  --night-window:#1c1f24; --night-card:#2b2f35; --night-field:#333840; --night-float:#363b42;
+}
+:root[data-theme="dark"][data-world="sakura"] {
+  --world-solid:#f49cbe; --world-over:#ffb5d2; --world-down:#d580a7; --world-mark:#efa9c7;
+  --night-window:#211d20; --night-card:#322d30; --night-field:#393437; --night-float:#3c363a;
+}
+:root[data-world] {
+  --world-ink:color-mix(in oklab,var(--world-mark) 76%,var(--text-1));
+  /* plan-20261223-focus-alpha：世界柔和选中底改为微半透明，不遮挡底层底色。 */
+  --world-quiet:color-mix(in oklab,var(--world-mark) 9%,transparent);
+  --world-ring:var(--world-mark);
+}
+:root[data-theme="dark"][data-world]:not([data-world="graphite"]) {
+  --night-record:color-mix(in srgb,var(--night-card) 90%,var(--night-window));
+  --night-selected:color-mix(in srgb,var(--world-mark) 10%,transparent);
+  --night-ring:var(--world-mark);
+}
+:root[data-world]:not([data-pointer-focus]) .wb-shell :is(.n-slider,.n-switch,.n-checkbox):focus-within {
+  outline:2px solid var(--world-ring);
+  outline-offset:3px;
+  border-radius:var(--r-ctl);
+}
+:root[data-world] .wb-shell .n-button.n-button--primary-type:not(:disabled):focus-visible {
+  outline:2px solid var(--world-ring);
+  outline-offset:2px;
+}
+/* 开启的浅色轨道上保留深色实心拨珠；关闭时继续沿用白色拨珠。 */
+:root[data-theme="dark"] .wb-shell .n-switch--active .n-switch__button {
+  background-color:var(--night-window);
+}
+:root[data-world] .cc-send:focus-visible:not(:disabled) {
+  outline:2px solid var(--world-ring);
+  outline-offset:2px;
+}
+:root[data-world]:not([data-pointer-focus]) :is(.composer-main,.co-composer):focus-within {
+  border-color:var(--world-ring);
+}
+@media (forced-colors:active) {
+  :root[data-world] .wb-shell .n-button[aria-pressed=true] {text-decoration:underline;}
+  :root[data-world], :root[data-theme="dark"][data-world]:not([data-world="graphite"]) {
+    --world-ring:Highlight;
+    --night-ring:Highlight;
+  }
+  :root[data-world] .wb-shell .n-switch--active .n-switch__button {
+    outline:1px solid ButtonText;
+  }
+}

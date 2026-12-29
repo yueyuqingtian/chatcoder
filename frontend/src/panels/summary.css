@@ -1,0 +1,149 @@
+.wb-panel-root {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.wb-summary {
+  container: summary / inline-size;
+  font-size: var(--ui-font-size);
+  color: var(--text-1);
+}
+/* plan-r0108-13：任务摘要顶部分类控件统一对齐 Git .ui-seg 分段胶囊风格（高 30px、圆角 --r-md、下方留白 8px）。 */
+.wb-summary .ts-index {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  margin: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--bg-hover);
+}
+.wb-summary .ts-index .btn-summary-tab {
+  height: 26px;
+  min-height: 26px;
+  border-radius: var(--r-md);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  transition: background var(--dur-1) var(--ease-standard), color var(--dur-1) var(--ease-standard);
+}
+.wb-summary .ts-index .btn-summary-tab[aria-selected="true"] {
+  background: var(--bg-panel);
+  color: var(--text-1);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+.wb-summary .n-button:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 1px; }
+.wb-summary .n-button__content { min-width: 0; gap: var(--sp-2); }
+.wb-summary :is(.btn-summary-row,.btn-summary-heading,.btn-summary-shortcut) .n-button__content {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.6;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+.wb-summary .n-button__content>svg { flex: none; color: var(--print-muted); }
+.wb-summary .n-button__content>:last-child:is(svg) { margin-inline-start: auto; }
+.wb-summary .btn-summary-shortcut>.n-button__content { font-size: max(12px,var(--print-label)); }
+.wb-summary .ts-row-title { font-size: max(13px,var(--ui-font-size)); }
+.wb-summary :is(.ts-row-note,.ts-page-heading p,.ts-status-hint,.ts-card-count,.ts-footnote) {
+  font-size: max(12px,var(--print-label));
+  color: var(--print-muted);
+}
+.wb-summary .ts-step-status[data-tone=done] { color: var(--success, var(--wb-ink)); }
+.wb-summary .ts-step-status[data-tone=failed] { color: var(--error); }
+.wb-summary .ts-step-status[data-tone=running] { color: var(--info); }
+.wb-summary .ts-step-status:is([data-tone=paused],[data-tone=interrupted]) { color: var(--warning); }
+/* plan-fix19-24：摘要「执行步骤」向中间面板进程列表靠齐，统一卡片容器、图标对齐与单行省略。 */
+.wb-summary .ts-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: var(--r-lg);
+  background: var(--bg-elevated, var(--bg-panel));
+  min-width: 0;
+}
+.wb-summary .ts-step,
+.wb-summary .btn-summary-row.ts-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  height: auto;
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: var(--r-md);
+  font-size: 12.5px;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+.wb-summary .ts-step:hover { background: var(--bg-hover); }
+.wb-summary .btn-summary-row.ts-step > .n-button__content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.wb-summary .ts-step .ts-step-status {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  display: inline-grid;
+  place-items: center;
+}
+.wb-summary .ts-step .ts-row-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 1px;
+  overflow: hidden;
+}
+.wb-summary .ts-step .ts-row-title {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-summary .ts-step .ts-row-note {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-summary .ts-step.is-done .ts-row-title { color: var(--text-2); }
+.wb-summary .ts-step.is-running .ts-row-title { color: var(--text-1); font-weight: 560; }
+.wb-summary .ts-page .n-pagination { flex-wrap: wrap; justify-content: center; row-gap: var(--sp-1); margin-block: var(--sp-3); }
+.wb-summary .print-imprint { color: var(--wb-ink); flex: none; }
+.wb-summary-note { display: grid; justify-items: center; gap: var(--sp-3); text-align: center; margin-block: var(--sp-5); }
+.wb-summary-note p { margin: 0; color: var(--print-muted); text-wrap: pretty; line-height: 1.65; }
+.wb-summary .ts-file-directory { white-space: normal; overflow-wrap: anywhere; }
+@container summary (max-width: 285px) {
+  .wb-summary .n-button__content { gap: var(--sp-1); }
+  .wb-summary .ts-index .n-button__content { flex-wrap: wrap; }
+  .wb-summary .ts-index .n-button { min-height: 36px; height: auto; padding-block: 6px; }
+  .wb-summary .ts-index-count { line-height: 1; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .wb-summary * { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

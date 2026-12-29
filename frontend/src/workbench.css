@@ -1,0 +1,171 @@
+/* plan-20261216：墨色正文、主题操作、纸白工作区。复用原来的世界主题和焦点设置。 */
+.wb-pass { display: contents; }
+:is(.wb-shell,.wb-flow-editor) { --wb-ink: var(--world-ink,var(--action-ink)); }
+.app-shell {
+  --wb-z-scrim: 110;
+  --wb-z-drawer: 120;
+}
+.wb-shell {
+  --wb-tint: color-mix(in oklab, var(--wb-ink) 6%, transparent);
+  --wb-rule: color-mix(in oklab, var(--wb-ink) 15%, var(--border));
+  --wb-gutter: clamp(12px, 2vw, 28px);
+  --wb-font: var(--font-sans, "Segoe UI Variable", "Microsoft YaHei UI", system-ui, sans-serif);
+  --wb-surface: var(--bg-panel);
+  font-family: var(--wb-font);
+  color: var(--text-1);
+}
+.wb-shell .app-center { container: workbench / inline-size; }
+.wb-shell .app-center, .wb-shell .app-pane-right { border-radius: var(--r-lg); }
+.wb-shell .app-center > .app-main { min-inline-size: 0; }
+.wb-shell .app-pane-left { min-inline-size: 0; }
+.wb-shell .app-pane-right:not(.fullscreen):not(.collapsed) { container: inspector / inline-size; }
+.wb-shell .app-pane-right.collapsed { container: none !important; }
+.wb-shell .app-pane-right.collapsed > .right-panel { container: none !important; }
+.app-shell > .wb-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--bg-overlay);
+  z-index: var(--wb-z-scrim);
+  -webkit-app-region: no-drag;
+}
+:root .app-shell .app-pane-left.wb-drawer {
+  position: fixed;
+  z-index: var(--wb-z-drawer);
+  max-width: calc(100vw - 32px);
+  inset: 0 auto 0 0;
+  background: var(--bg-sidebar);
+  border-inline-end: 1px solid var(--border);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .14);
+}
+/* 菜单、遮罩和窗口操作以本工作台为坐标系。仅收窄宿主时不可把关闭按钮留在视口另一端。 */
+.app-shell.wb-shell > .wb-scrim,
+.app-shell.wb-shell :is(.wb-nav-cluster,.wb-win-cluster),
+:root .app-shell.wb-shell .app-pane-left.wb-drawer { position: absolute; }
+.wb-shell .wb-rightGrip .resize-handle-right { margin-left: -2px; margin-right: calc(-2px - var(--shell-gap)); }
+/* 旧版在聊天右栏暂藏或关闭时不挂右分隔条；禁用柄的负外边距不该改变中央可用宽。
+   不作用于开启态、设置、首页或其它壳；不改变壳的键盘/焦点/保存状态。 */
+.wb-shell[data-native-shell="vue"][data-route="chat"]:not(.rp-shown) > .app-right > .wb-rightGrip > .resize-handle-right.is-disabled {
+  display: none;
+}
+.wb-shell[data-size="xs"] .app-center { min-width: 0; }
+
+/* plan-20261216-split-ink：工具临时覆盖时不再压缩正文；退出仍由原窗口按钮接手。
+   分隔条与抽屉不同时出现，应用自己的宽度偏好保留给恢复并列。 */
+.wb-shell .app-center.wb-tool-covered { min-inline-size: 0; }
+.app-shell.wb-shell .app-right > .app-pane-right.wb-inspector-drawer {
+  position: absolute;
+  inset: calc(var(--shell-gap) + var(--win-inset-top, 0px))
+    calc(var(--shell-gap) + var(--win-inset-right, 0px)) var(--shell-gap) auto;
+  max-width: calc(100vw - 32px);
+  margin-inline-start: 0;
+  z-index: var(--wb-z-drawer);
+  background-color: var(--bg-panel);
+  transition: none;
+}
+.wb-shell .wb-inspector-drawer:focus-visible {
+  outline: 2px solid var(--world-ring);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"],[data-motion="reduced"]) .wb-shell .wb-inspector-drawer {
+    animation: wb-drawer-open var(--dur-3) var(--ease-drawer) both;
+  }
+}
+@keyframes wb-drawer-open {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+/* 与 paneTransition 的降级条件一致，不让 JS 已收尾后还在逐帧重排分栏。 */
+:root[data-motion="reduced"] .wb-shell :is(.app-pane-left,.app-right,.app-pane-right,.wb-header>.titlebar,.wc-slot) {
+  transition: none;
+}
+:root[data-motion="reduced"] .wb-shell .app-pane-right:not(.collapsed) .right-panel {
+  animation: none;
+}
+/* 键盘指示只提示实际可调整区域，不作为列表装饰线。 */
+.wb-shell .resize-handle[tabindex="0"]:focus-visible {
+  outline: none;
+}
+.wb-shell .resize-handle[tabindex="0"]:focus-visible::before {
+  inset: 50% auto auto 50%;
+  height: 40px;
+  width: 4px;
+  transform: translate(-50%, -50%);
+  background: var(--world-ring);
+  border-radius: var(--r-pill);
+  opacity: 1;
+}
+@media (forced-colors: active) {
+  .wb-shell .resize-handle[tabindex="0"]:focus-visible::before {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* 回退入口保留已保存的侧栏宽度。按主区的实际空间让位：
+   例如 1024px 窗口仍可能因 640px 侧栏而只给标题剩下 376px。 */
+.app-shell:not(.wb-shell) .app-center { container: fallback-title / inline-size; }
+@container fallback-title (max-width: 396px) {
+  .app-shell:not(.wb-shell) .app-center > .titlebar:has(.titlebar-workspace:not(:empty), .titlebar-right button) {
+    height: calc(var(--titlebar-h) + var(--btn-h-lg) + 4px);
+    padding: var(--titlebar-h) var(--sp-3) 4px;
+  }
+}
+/* 窗口控件固定在第一行。嵌入窄视图时，标题与新增标签放到下一行；
+   空标题不占第二行，避免首页和设置页出现多余的空白。 */
+@media (max-width: 639px) {
+  .app-shell.wb-shell .app-center .wb-header > .titlebar:has(.titlebar-workspace:not(:empty), .titlebar-right button),
+  .app-shell:not(.wb-shell) .app-center > .titlebar:has(.titlebar-workspace:not(:empty), .titlebar-right button),
+  .app-shell:not(.wb-shell) .app-right > .app-pane-right.fullscreen .rp-head,
+  .app-shell.wb-shell .app-right > .app-pane-right:is(.wb-inspector-drawer,.fullscreen) .rp-head {
+    height: calc(var(--titlebar-h) + var(--btn-h-lg) + 4px);
+    padding: var(--titlebar-h) var(--sp-3) 4px;
+  }
+  /* 窄窗已独立出第一行。抽屉与遮罩都从第二行开始，避免同一个
+     导航按钮左右分别压在深色遮罩和浅色抽屉上。 */
+  .app-shell > .wb-scrim,
+  :root .app-shell .app-pane-left.wb-drawer,
+  .app-shell.wb-shell .app-right > .app-pane-right.wb-inspector-drawer {
+    inset-block-start: calc(var(--shell-gap) + var(--win-inset-top, 0px) + var(--titlebar-h));
+  }
+  /* 已腾出首行时，不重复为侧栏的空标题留高。只对临时覆盖生效。 */
+  .app-shell .wb-drawer .sidebar > .sb-head[aria-hidden="true"] { display: none; }
+  .app-shell.wb-shell .app-right > .app-pane-right.wb-inspector-drawer .rp-head {
+    height: calc(var(--btn-h-lg) + 4px);
+    padding-block-start: 0;
+  }
+  .wb-shell .wb-inspector-drawer .rp-tabs-empty { visibility: visible; }
+}
+/* 18px 英文模式文字会挤压历史按钮。保留每枚按钮完整的 24px 命中区，
+   使用原来导航组末端的留白，而非增宽遮挡后面的会话标题。 */
+.app-shell .nav-cluster { padding-inline-end: 0; }
+.app-shell .nav-cluster > .btn { gap: var(--sp-1); padding-inline: var(--sp-2); }
+.app-shell .nav-cluster .sb-nav-arrow { flex-shrink: 0; }
+@media (max-width: 437px) {
+  .app-shell .nav-cluster { width: auto; gap: 2px; }
+  .app-shell .nav-cluster > .btn { gap: 2px; padding-inline: 4px; }
+  /* 最窄时收起装饰图标，保留常规/协作名称与菜单箭头。 */
+  .app-shell .nav-cluster > .btn > svg:first-child { display: none; }
+}
+@media (max-width: 399px) {
+  .app-shell .nav-cluster > .btn strong { font-size: var(--fs-label); }
+  .app-shell .win-cluster { --wc-unit: 28px; --wc-sep-w: 9px; --wc-pad: 4px; }
+  .app-shell .win-cluster .wc-btn { width: 28px; height: 28px; margin: 0; }
+  .app-shell .win-cluster .wc-sep { margin-inline: 4px; }
+}
+@media (max-width: 343px) {
+  .app-shell .nav-cluster { padding-inline-start: calc(var(--sp-4) + var(--win-inset-left, 0px)); }
+  .app-shell .nav-cluster > .btn { padding-inline: 2px; }
+  .app-shell .nav-cluster .sb-nav-arrow[aria-expanded] { width: 28px; height: 28px; }
+}
+
+/* 内容列的外边界由 contentColumnGeometry 与原 CSS 决定；这里只压缩列内留白。
+   输入区不能用 360px 下限撑开父级。主会话与输入栏共用同一宽度基准，不改变侧聊、
+   首页、附属线程、正文宽度偏好或两侧拖拽柄的位置。 */
+.wb-shell .app-center .chat-panel > .chat-panel-composer,
+.wb-shell .app-center .chat-panel > .chat-panel-composer .composer {
+  min-inline-size: 0;
+}
+.wb-shell .app-center .chat-panel > .chat-panel-flow .mf-list:not(.subagent-panel-body .mf-list),
+.wb-shell .app-center .chat-panel > .chat-panel-composer .composer {
+  padding-inline: clamp(var(--sp-3), calc(6cqi - 18px), 32px);
+}

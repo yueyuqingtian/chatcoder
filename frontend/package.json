@@ -1,0 +1,31 @@
+{
+  "name": "@chatcoder/workbench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config vite.config.ts",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "build": "npm run typecheck && node scripts/build-workbench.mjs",
+    "lint": "npm --prefix ../client run lint:size && npm --prefix ../client run lint:design && npm run typecheck",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "test:all": "npm test && npm --prefix ../client test",
+    "audit:plugins": "node scripts/plugin-inventory.mjs",
+    "audit:build": "node scripts/audit-build.mjs build/dist"
+  },
+  "peerDependencies": {
+    "naive-ui": "^2.45.0",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@types/semver": "7.7.1",
+    "@vitejs/plugin-vue": "5.2.4",
+    "naive-ui": "2.45.3",
+    "typescript": "5.9.3",
+    "vite": "5.4.21",
+    "vue": "3.5.47",
+    "vue-tsc": "3.1.8"
+  },
+  "dependencies": {
+    "semver": "7.8.5"
+  }
+}

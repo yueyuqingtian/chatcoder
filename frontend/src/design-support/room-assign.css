@@ -1,0 +1,65 @@
+/* 先呈现分工结果，再比较人员。保留每个角色完整职责，不裁剪用户输入。 */
+.wb-room-assignment .co-assign-head-meta strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+.wb-assign-total {
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  font-weight: 480;
+}
+.wb-room-assignment .co-assign-head .n-button { min-height: 26px; }
+.wb-room-assignment .co-assign-head-meta small { color: var(--text-2); font-size: var(--fs-sm); }
+.wb-room-assignment .co-assign-rows { gap: 0; }
+.wb-room-assignment .co-assign-row {
+  padding: var(--sp-3) var(--sp-1);
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--print-rule,var(--border));
+  background: transparent;
+  gap: var(--sp-2);
+}
+.wb-room-assignment .co-assign-row:is(:hover,:focus-within) { background: var(--print-hover,var(--bg-hover)); }
+.wb-room-assignment .co-assign-row .co-assign-role-info { gap: var(--sp-1) var(--sp-2); }
+.wb-room-assignment .co-assign-row .co-assign-role-info small {
+  flex-basis: 100%;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: normal;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.wb-room-assignment .co-assign-owners .btn {
+  min-height: 28px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.wb-room-assignment .co-assign-owners .btn[aria-pressed=true] {
+  background: var(--print-soft,var(--bg-active));
+  color: var(--text-1);
+  font-weight: 570;
+}
+.wb-room-assignment .co-assign-owners .btn:focus-visible { outline-offset: -2px; }
+.wb-room-assignment .co-assign-planner { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.wb-room-assignment .co-assign-planner .n-select { min-width: 0; width: min(10em,100%); }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-room-assignment .co-assign-row {
+    transition: background-color var(--print-ease);
+  }
+}
+@media (max-width:540px) {
+  .wb-room-assignment .co-assign-owners {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(98px,100%),1fr));
+    width: 100%;
+    gap: var(--sp-1);
+  }
+  .wb-room-assignment .co-assign-owners .btn { min-width: 0; justify-content: start; padding-inline: var(--sp-1); }
+}
+@media (forced-colors:active) {
+  .wb-room-assignment .co-assign-owners .btn[aria-pressed=true] { text-decoration: underline; }
+}

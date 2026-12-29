@@ -1,0 +1,130 @@
+/* NaiveHost 是填充页的直接 flex 子项，必须允许高度缩小，不能被长列表撑开。 */
+.wb-memory-host { flex:1; min-height:0; min-width:0; padding-bottom:16px; }
+.wb-memory {
+  container-type:inline-size;
+  color:var(--text-1);
+  min-width:0;
+  min-height:0;
+  height:100%;
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  line-height:1.55;
+  overflow-y:auto;
+  overflow-x:hidden;
+  padding-bottom:24px;
+}
+.wb-memory,.wb-memory-modal { overflow-wrap:anywhere; }
+.wb-memory strong { font-size:var(--fs-label,13px); font-weight:500; }
+.wb-memory p,.wb-memory small,.wb-memory-modal p { font-size:var(--fs-sm,12px); margin:2px 0 0; color:var(--text-2); }
+.wb-memory [role=alert],.wb-memory-modal [role=alert] { color:var(--error); }
+.mr-setting,.mr-tools,.mr-selection,.mr-row,.mr-scopes,.mr-actions { display:flex; align-items:center; gap:10px; min-width:0; }
+.mr-setting { justify-content:space-between; }
+.mr-tools,.mr-selection,.mr-scopes,.mr-actions { flex-wrap:wrap; }
+.mr-actions { justify-content:flex-end; }
+.mr-tools { padding:2px 0 0; justify-content:space-between; flex:none; }
+.mr-find { display:flex; align-items:center; gap:8px; flex:1 1 200px; max-width:320px; }
+.mr-tools>.n-input { min-width:min(185px,100%); flex:1; }
+.mr-scopes { gap:3px; }
+.wb-memory .mr-list-card {
+  display:flex;
+  flex-direction:column;
+  flex:none;
+  padding:0 !important;
+  overflow:hidden;
+  border:1px solid var(--border);
+  border-radius:var(--r-lg);
+  background:var(--bg-panel);
+  box-shadow:0 1px 2px rgba(0,0,0,0.03);
+}
+.wb-memory .mr-list-card .mr-selection {
+  padding:10px 16px !important;
+  border:none !important;
+  border-bottom:1px solid var(--border) !important;
+  background:var(--bg-subtle, var(--bg-elevated));
+  gap:10px;
+  min-height:44px;
+}
+.wb-memory .mr-list-card .mr-expand { margin-inline-start:auto; }
+.wb-memory .mr-limit-note {
+  padding:8px 16px;
+  margin:0 !important;
+  border-bottom:1px solid var(--border);
+  background:var(--bg-panel);
+  color:var(--text-3) !important;
+  font-size:12px !important;
+}
+/* 移除嵌套滚动与 overscroll-behavior:contain，避免鼠标悬停列表时拦截滚轮导致整页无法上下滚动 */
+.wb-memory .mr-scroll {
+  overflow:visible;
+  flex:none;
+  min-height:0;
+  padding:0 !important;
+}
+.wb-memory .mr-scope-heading {
+  margin:0;
+  padding:8px 16px;
+  font-size:11.5px;
+  font-weight:600;
+  color:var(--text-3);
+  background:var(--bg-subtle, var(--bg-hover));
+  border-bottom:1px solid var(--border);
+  letter-spacing:.03em;
+}
+.wb-memory .mr-row {
+  padding:12px 16px !important;
+  gap:12px;
+  border-radius:0 !important;
+  border-top:none !important;
+  border-bottom:1px solid var(--border-light, var(--border));
+  transition:background var(--dur-1, 140ms) var(--ease-standard, ease);
+}
+.wb-memory .mr-row:last-child { border-bottom:none; }
+.wb-memory .mr-selected,.wb-memory .mr-row:hover { background:var(--wb-tint, var(--bg-hover)); }
+.wb-memory .mr-text {
+  font:inherit;
+  background:none;
+  text-align:left;
+  padding:0;
+  border:0;
+  color:inherit;
+  flex:1;
+  min-width:0;
+  cursor:pointer;
+}
+.wb-memory .mr-text>span {
+  display:block;
+  font-size:13.5px;
+  font-weight:500;
+  line-height:1.5;
+  color:var(--text-1);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.wb-memory .mr-scroll[data-full="true"] .mr-text>span { white-space:pre-wrap; overflow-wrap:anywhere; }
+.wb-memory .mr-scroll[data-full="true"] .mr-row { align-items:flex-start; }
+.wb-memory .mr-text>small {
+  display:block;
+  margin-top:4px;
+  font-size:11.5px;
+  color:var(--text-3);
+}
+.wb-memory .mr-text .n-tag { margin-right:6px; vertical-align:middle; }
+.wb-memory .mr-pager {
+  display:flex;
+  justify-content:flex-end;
+  padding:10px 16px;
+  border-top:1px solid var(--border);
+  background:var(--bg-subtle, var(--bg-panel));
+}
+.wb-memory-modal.n-card { width:min(92vw,550px); max-height:88vh; }
+.wb-memory-modal.n-card .n-card__content { min-height:0; overflow:auto; }
+.mr-body { display:grid; min-width:0; gap:12px; }
+.mr-body ol { padding-left:24px; max-height:45vh; overflow:auto; margin:0; }
+.mr-body li { padding-block:4px; }
+@container (max-width:600px) {
+  .mr-scopes { width:100%; }
+  .wb-memory .mr-row { padding-inline:12px !important; }
+  .wb-memory .mr-list-card .mr-selection { padding-inline:12px !important; }
+}

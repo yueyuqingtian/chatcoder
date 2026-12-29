@@ -1,0 +1,29 @@
+/* 弹窗焦点锁由外层保留。撑开多余宿主层会让结果列表失去弹性高度。 */
+.wb-command-port, .wb-command-peek { display: contents; }
+.wb-command-port .cmd-center-tab .n-button__content { gap: 6px; }
+.wb-command-port .cmd-center-tab.n-button[aria-pressed="true"] {
+  color: var(--cmd-ink);
+  background: var(--cmd-soft);
+  font-weight: 600;
+}
+.wb-command-port .cmd-center-tab:focus-visible {
+  outline: 2px solid var(--cmd-ink);
+  outline-offset: 1px;
+}
+@media (max-width: 500px) {
+  .wb-command-port .cmd-center-tabs {
+    gap: 3px;
+    justify-content: space-between;
+    padding-inline: 10px;
+  }
+  .wb-command-port .cmd-center-tabs .cmd-center-tab.n-button {
+    flex: 1 0 auto;
+    padding-inline: 5px;
+  }
+  .wb-command-port .cmd-center-tab .print-glyph { display: none; }
+  .wb-command-port .cmd-center-footer { gap: 8px; justify-content: space-between; padding-inline: 10px; }
+}
+@media (max-height: 440px) {
+  .wb-command-port .cmd-center-footer { display: none; }
+  .wb-command-port .cmd-center-input-wrap { padding-block: 10px; }
+}

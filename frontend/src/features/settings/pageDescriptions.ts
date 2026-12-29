@@ -1,0 +1,26 @@
+// 与已安装 0.10.7 设置各页标题栏逐项对照。仅映射此插件，外部视图仍可提供自己的翻译。
+const captions:Record<string,readonly [string,string]>={
+  general: ["语言、代理、终端与显示选项", "Language, proxy, terminal & display options"],
+  appearance: ["主题、毛玻璃、布局与个性化外观", "Theme, glassmorphism, layout & appearance"],
+  voice: ["电脑操控免点击实时对话、语音播报音色与本地/云端转文字模型管理", "Hands-free live voice call, TTS voice & local/cloud STT models"],
+  pets: ["桌面宠物：实时反映任务执行状况；多任务并行时显示数量、步骤与耗时", "Desktop pet: live task status; multi-task count, steps & elapsed time when running in parallel"],
+  models: ["按供应商配置模型：填 URL/Key 后扫描，勾选启用", "Configure models per provider: fill URL/Key, scan and enable"],
+  about: ["版本信息、软件更新与更新历史", "Version, updates & release history"],
+  desktop: ["让 AI 查看屏幕并操作鼠标键盘：开关、安全护栏与操作路线管理", "Let AI see the screen and control mouse/keyboard: switches, guardrails & recipes"],
+  memory: ["AI 记忆库：关键事实、偏好与历史上下文召回", "AI memory: key facts, preferences & context recall"],
+  extensions: ["已安装的插件、技能与连接器", "Installed plugins, skills & connectors"],
+  subagents: ["配置探索与执行分工，以及团队成员的模型、思考深度和提示词", "Configure delegation, member models, reasoning effort and prompts"],
+  workflows: ["多步任务的并发上限、返工与 token 预算", "Concurrency limits, rework and token budget for multi-step workflows"],
+  collaboration: ["管理团队与角色，设置新会话的协作方式、交接内容和执行权限", "Manage teams, roles, collaboration defaults, handoffs and permissions"],
+  rules: ["全局 / 项目规则，以及多 AI 软件规则文档的扫描与启用", "Global/project rules and scanning AI software rule docs"],
+  hooks: ["事件回调：在关键流程节点注入自定义逻辑", "Event hooks: inject custom logic at key workflow points"],
+  policy: ["控制命令执行审批规则", "Command approval rules"],
+  scheduled: ["自动化任务的创建、编辑与自动触发配置", "Automation task creation, editing & auto-trigger"],
+  usage: ["整个软件的模型调用与 token 用量：总量、趋势、模型分布与逐次调用记录", "Model calls and token usage across the app: totals, trends, model mix and per-call records"],
+  index: ["每个工作目录独立开启代码符号索引，AI 可快速定位函数与文件结构", "Per-workspace code symbol index for fast symbol navigation"],
+  worktrees: ["为会话创建隔离的 Git 工作树，完成后合并回主工作区", "Isolated Git worktrees per session, merge back when done"],
+  diagnostics: ["系统健康检查", "System health check"],
+  archive: ["已归档的项目与会话，支持一键恢复", "Archived projects & sessions, one-click restore"],
+  playground: ["每个主题世界都有一种和嗒嗒一起玩的小游戏，切换外观主题就能换场景和玩法", "Each theme world has its own mini-game with Dada — switch the theme to change the scene and the game"],
+};
+export function pageDescription(key:string,language:string){return captions[key]?.[language==="en"?1:0];}

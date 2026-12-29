@@ -1,0 +1,64 @@
+/* 排队暂停仍能核对每条正文。列表、单条文字和操作栏各有确定边界，不挤走编辑区。 */
+.wb-shell .chat-panel .cc-queue {
+  --queue-window: min(27vh,194px);
+  container: message-tray / inline-size;
+}
+.wb-shell .chat-panel .cc-queue .queue-review {
+  background: transparent;
+  margin-bottom: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: 0;
+  border-bottom: 1px solid var(--print-rule);
+  color: var(--text-1);
+  font-size: max(var(--fs-sm),12px);
+  line-height: 1.45;
+}
+.wb-shell .chat-panel .cc-queue .cc-queue-text[aria-expanded=true] {
+  max-height: calc(var(--queue-window) - 6px);
+  min-width: 0;
+  overflow: auto;
+  text-overflow: clip;
+  line-height: 1.5;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.wb-shell .chat-panel .cc-queue .cc-queue-ops button {
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: var(--r-md);
+}
+.wb-shell .chat-panel .cc-queue .cc-queue-ops button:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: -2px;
+}
+@container message-tray (max-width: 470px) {
+  .wb-shell .chat-panel .cc-queue .cc-queue-item {
+    padding-inline: var(--sp-1);
+    gap: var(--sp-1);
+  }
+  .wb-shell .chat-panel .cc-queue .cc-queue-item:has(.cc-queue-text[aria-expanded=true]) {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr) auto auto;
+    grid-template-rows: auto auto;
+    row-gap: var(--sp-1);
+    background: color-mix(in oklab,var(--wb-ink) 5%,transparent);
+  }
+  .wb-shell .chat-panel .cc-queue .cc-queue-text[aria-expanded=true] {
+    box-sizing: border-box;
+    grid-column: 1/-1;
+    grid-row: 1;
+    width: 100%;
+    max-height: max(28px,calc(var(--queue-window) - 44px));
+    align-self: start;
+    text-align: start;
+  }
+  .wb-shell .chat-panel .cc-queue .cc-queue-idx { grid-column: 1; }
+  .wb-shell .chat-panel .cc-queue .queue-mode {
+    grid-column: 2;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wb-shell .chat-panel .cc-queue .cc-queue-attach { grid-column: 3; }
+  .wb-shell .chat-panel .cc-queue .cc-queue-ops { grid-column: 4; }
+}

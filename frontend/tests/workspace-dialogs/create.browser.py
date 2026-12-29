@@ -1,0 +1,38 @@
+"""侧栏新建工作树：仅模拟候选，不实际创建。"""
+from workspace_fixture import workspace,button,expect,check
+with workspace(True) as state:
+    page=state.page
+    rows=[dict(path=f"D:/sample/site/{i}",name=f"模块 {i:03}",branch="main",is_root=i==0,
+               has_commits=i>0,dirty=i==1) for i in range(129)]
+    page.route("http://local.ui/api/projects/1/repo-candidates",lambda r:r.fulfill(json=rows))
+    page.locator(".sb-project-name").first.hover()
+    button(page,"新建工作树").first.click()
+    dialog=page.get_by_role("dialog",name="新建工作树")
+    selection=dialog.locator(".wtc-repo")
+    expect(selection).to_have_count(12)
+    expect(selection.first.get_by_role("checkbox")).to_be_disabled()
+    expect(selection.nth(1)).to_contain_text("有未提交改动")
+    selection.nth(1).click()
+    filter=dialog.get_by_role("textbox",name="筛选仓库")
+    filter.fill("模块 128")
+    expect(selection).to_have_count(1)
+    expect(selection.first.get_by_role("checkbox")).to_be_checked()
+    filter.fill("模块 001")
+    expect(selection.first.get_by_role("checkbox")).not_to_be_checked()
+    expect(dialog).to_contain_text("已选 127")
+    name=dialog.get_by_role("textbox",name="工作树名称")
+    name.fill("产品页调整")
+    branch=dialog.get_by_role("textbox",name="分支名")
+    branch.fill("含空格 bad")
+    confirm=button(dialog,"创建工作树")
+    expect(confirm).to_be_disabled()
+    expect(dialog.get_by_role("alert")).to_be_visible()
+    branch.fill("feature/site")
+    expect(confirm).to_be_enabled()
+    page.set_viewport_size({"width":640,"height":660})
+    page.wait_for_timeout(240)
+    check(dialog)
+    page.screenshot(path=str(state.out/"create-640.png"))
+    button(dialog,"取消").click()
+    expect(dialog).to_be_hidden()
+    print("129 repositories, 12 per page, cross-filter selection, validation and cancel passed")

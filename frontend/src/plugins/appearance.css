@@ -1,0 +1,119 @@
+.wb-appearance {
+  display: grid;
+  container-type: inline-size;
+  min-width: 0;
+  line-height: 1.55;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  gap: 28px;
+}
+.wb-appearance section { min-width:0; }
+.wb-appearance h3 { font-size: var(--fs-body,14px); font-weight: 600; margin:0; }
+.wb-appearance strong { font-size: var(--fs-label,13px); font-weight:500; }
+.wb-appearance p, .wb-appearance small {
+  font-size: var(--fs-sm,12px);
+  color: var(--text-2);
+  margin: 2px 0 0;
+}
+.ap-top, .ap-row {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap: 12px;
+}
+.ap-top { flex-wrap:wrap; }
+.ap-top [role=status] { color:var(--text-2); display:flex; align-items:center; gap:6px; font-size:var(--fs-sm,12px); }
+.ap-row {
+  min-width:0;
+  padding:14px 0;
+  border-bottom:1px solid var(--border);
+}
+.ap-row:last-child { border-bottom:0; padding-bottom:0; }
+.ap-row > div:first-child { flex:1; min-width:0; }
+.ap-control { display:flex; justify-content:flex-end; max-width:55%; min-width:0; }
+.ap-control .n-select { width: 265px; max-width:100%; }
+.ap-choice {
+  display:inline-flex;
+  flex-wrap:wrap;
+  background:var(--bg-panel);
+  border:1px solid var(--border);
+  padding:3px;
+  border-radius:var(--r-lg);
+  gap:2px;
+}
+.ap-range {
+  width: min(320px, 46cqi);
+  display:grid;
+  align-items:center;
+  grid-template-columns: minmax(40px,1fr) 74px 45px;
+  gap:6px;
+}
+.ap-value { font-size:var(--fs-sm,12px); text-align:right; color:var(--text-2); font-variant-numeric:tabular-nums; }
+.ap-worlds {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+  margin:14px 0 6px;
+}
+.ap-world {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  gap:6px 9px;
+  align-items:center;
+  text-align:left;
+  padding:13px;
+  font:inherit;
+  color:var(--text-1);
+  background:linear-gradient(120deg,
+    color-mix(in oklab,var(--palette) 10%,var(--bg-panel)),
+    color-mix(in oklab,var(--palette) 2%,var(--bg-panel)));
+  border-radius:var(--r-lg);
+  border:1px solid var(--border);
+  cursor:pointer;
+  transition:border-color var(--dur-2) var(--ease-standard),box-shadow var(--dur-2) var(--ease-standard);
+}
+.ap-world[aria-checked=true] {
+  border-color:var(--palette);
+  box-shadow:inset 0 0 0 1px var(--palette);
+}
+.ap-world:hover { border-color:var(--palette); }
+.ap-world:focus-visible { outline:2px solid var(--palette); outline-offset:3px; }
+.ap-world strong, .ap-world small { display:block; }
+.ap-world strong { font-weight:600; }
+.ap-mascot { width:44px; height:44px; display:grid; place-items:center; }
+.ap-swatches { grid-column:1/-1; display:flex; gap:3px; margin-top:3px; }
+.ap-swatches i { width:24px; height:4px; border-radius:999px; background:var(--palette); }
+.ap-swatches i:nth-child(2) { opacity:.55; }
+.ap-swatches i:nth-child(3) { opacity:.20; }
+.ap-sample {
+  margin-top:12px;
+  padding:14px 16px;
+  background:var(--wb-tint);
+  border-radius:var(--r-lg);
+}
+.ap-sample strong { display:block; color:var(--wb-ink); font-size:var(--fs-sm,12px); margin-bottom:4px; }
+.wb-appearance .ap-sample p { font-size:var(--ui-font-size); color:var(--text-1); margin:0; }
+@container (max-width: 540px) {
+  .ap-worlds { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ap-row:has(.ap-range,.n-select,.ap-choice) { flex-direction:column; align-items:stretch; }
+  .ap-row:has(.ap-range,.n-select,.ap-choice) .ap-control { max-width:100%; justify-content:flex-start; }
+  .ap-range { width:100%; }
+}
+@container (max-width: 310px) {
+  .ap-worlds { grid-template-columns:minmax(0,1fr); }
+  .ap-world { padding:8px 11px; }
+  .ap-swatches { display:none; }
+}
+/* plan-ui9fix23：抵消 global.navigation.css 对非直属 .ui-card-row 的统一内距与负外距，
+   让「玻璃强度」折叠行与「毛玻璃效果」及相邻行的上下留白和分隔线保持完全一致。 */
+.wb-shell .settings-tex-host .wb-appearance .ui-card > .n-collapse-transition { padding:0; }
+.wb-shell .settings-tex-host .wb-appearance .ui-card > .ui-card-row:has(+ .n-collapse-transition) { border-bottom:0; }
+.wb-shell .settings-tex-host .wb-appearance .ui-card > .n-collapse-transition > .ui-card-row {
+  margin-inline:0;
+  padding:14px var(--sp-5);
+  border-top:1px solid var(--border-light,var(--border));
+  border-bottom:0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ap-world { transition:none; }
+}

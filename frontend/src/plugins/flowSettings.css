@@ -1,0 +1,118 @@
+/* plan-20261216-letterpress：一张排班表。读数、设置和模板各有自己的阅读节奏。 */
+.wb-flow-settings {
+  container: flow-settings / inline-size;
+  color: var(--text-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.wb-flow-settings h3 {
+  font-size: max(14px,calc(var(--ui-font-size) + 1px));
+  letter-spacing: -.01em;
+  font-weight: 610;
+  margin: 0;
+}
+.wb-flow-settings > section { margin-block:0; }
+.wb-flow-settings :is(p,small,dt,.flow-saved) {
+  margin: 3px 0;
+  line-height: 1.6;
+  font-size: var(--print-label);
+  color: var(--print-muted);
+  text-wrap: pretty;
+}
+.wb-flow-settings dl {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 1px;
+  background: var(--print-rule);
+  margin: 0;
+  border: 1px solid var(--print-rule);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.wb-flow-settings dl > div { padding: 12px var(--print-space); background: var(--wb-surface); }
+.wb-flow-settings dl > div:first-child { background: var(--print-soft); color: var(--wb-ink); }
+.wb-flow-settings dd {
+  margin: 4px 0;
+  font: 580 clamp(18px,3.3cqi,25px)/1.35 var(--print-type);
+  letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums;
+}
+.wb-flow-settings .flow-saved {
+  margin: 8px 0 12px;
+  text-align: end;
+  font-size: var(--print-label);
+}
+.wb-flow-settings [role="alert"] {
+  color: var(--error);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 8px;
+}
+.wb-flow-settings section > p[role="status"] {
+  padding: 10px var(--print-space);
+  background: var(--print-wash);
+  border-radius: var(--r-md);
+}
+.wb-flow-settings strong { font-weight: 500; font-size: var(--ui-font-size); }
+.flow-row,.wb-flow-templates li,.wb-flow-templates header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  flex-wrap: wrap;
+}
+.flow-row,.wb-flow-templates li {
+  padding-block: 15px;
+  border-bottom: 1px solid var(--print-rule);
+}
+.flow-row:last-child,.wb-flow-templates li:last-child { border-bottom: none; padding-bottom: 0; }
+.flow-row > div:first-child,.wb-flow-templates li > div:first-child { min-width: 0; flex: 1 1 248px; }
+.flow-row > div:last-child,.wb-flow-templates li > div:last-child { max-width: 100%; min-width: 0; }
+.flow-row .n-select,.flow-row .n-input { width: 180px; max-width: 100%; }
+.flow-tabs,.wb-flow-templates li > div:last-child,.wb-flow-templates small {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.flow-tabs { width: fit-content; max-width: 100%; padding: 3px; gap: 4px; background: var(--print-wash); border-radius: var(--r-lg); }
+.wb-flow-settings .flow-tabs button[aria-pressed="true"] { font-weight: 580; }
+.wb-flow-settings .flow-tabs button[aria-pressed="false"]:is(:hover,:focus-visible) { color: var(--wb-ink); }
+.wb-flow-settings section > strong { display: block; margin-top: 16px; }
+.wb-flow-settings section > .n-input { margin-top: 8px; }
+.wb-flow-templates ul { list-style: none; padding: 0; margin: 0; }
+.wb-flow-templates li {
+  border-radius: 0;
+  border: 0;
+  padding: 14px var(--sp-5, 20px);
+}
+.wb-flow-templates li + li { border-top: 1px solid var(--border-light, var(--border)); }
+.wb-flow-templates li:last-child { padding-bottom: 14px; }
+.wb-flow-templates li:is(:hover,:focus-within) { background-color: var(--print-hover); }
+.wb-flow-templates .n-button--default-type:enabled:is(:hover,:focus-visible) { color: var(--wb-ink); }
+.wb-flow-templates li small { margin-top: 8px; font-variant-numeric: tabular-nums; }
+.wb-flow-templates .n-pagination { max-width: 100%; flex-wrap: wrap; justify-content: end; row-gap: 8px; }
+.wb-flow-settings [role="switch"] { border-radius: 999px; }
+.wb-flow-settings :is(button,[role="switch"]):focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: 1px;
+}
+@container flow-settings (max-width: 550px) {
+  .wb-flow-settings dl { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .wb-flow-templates li { padding-inline: var(--sp-4, 16px); }
+  .flow-row > div:first-child { flex-basis: max(190px,calc(100% - 80px)); }
+  .flow-row > div:last-child { flex: 1 1 auto; display: flex; justify-content: end; }
+  .flow-row .n-input,.flow-row .n-select { width: 100%; }
+  .flow-row .flow-tabs { width: 100%; }
+  .flow-row .flow-tabs button { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wb-flow-templates li { transition: background-color var(--print-ease); }
+}
+@media (forced-colors: active) {
+  .wb-flow-settings .flow-tabs button[aria-pressed="true"] { outline: 1px solid ButtonText; text-decoration: underline; }
+  .wb-flow-settings :is(button,[role="switch"]):focus-visible { outline: 2px solid Highlight; }
+}

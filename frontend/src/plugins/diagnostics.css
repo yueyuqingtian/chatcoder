@@ -1,0 +1,53 @@
+/* plan-20261216-letterpress：设置和右栏分批加载，不能依赖两套样式抵达的先后顺序。 */
+[data-native-settings="diagnostics"] {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  container-type: inline-size;
+  text-align: start;
+  line-height: 1.5;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+[data-native-settings="diagnostics"] header, .dg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+[data-native-settings="diagnostics"] > header { padding: 2px; }
+[data-native-settings="diagnostics"] h3, [data-native-settings="diagnostics"] p { margin: 0; }
+[data-native-settings="diagnostics"] h3 { font-size: var(--fs-body, 14px); font-weight: 600; }
+[data-native-settings="diagnostics"] p { font-size: var(--fs-sm, 12px); color: var(--text-2); }
+.dg-group {
+  min-width: 0;
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-light, var(--border));
+  padding: 0;
+  overflow: hidden;
+}
+.dg-group > header { padding: 14px var(--sp-5, 20px); }
+.dg-group > p { padding: 0 var(--sp-5, 20px) 12px; }
+.dg-group h3 { align-self: center; }
+.dg-group > :not(.dg-row):last-of-type { margin-bottom: 0; }
+.dg-group > :not(.dg-row) + .dg-row { margin-top: 0; }
+.dg-row { border-top: 1px solid var(--border-light, var(--border)); padding: 12px var(--sp-5, 20px); }
+.dg-row > div { min-width: 0; }
+.dg-row strong { font-size: var(--fs-label, 13px); font-weight: 500; }
+.dg-row .dg-path { font-family: var(--font-mono); font-size: var(--fs-sm, 12px); }
+.dg-state {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  font-size: var(--fs-sm, 12px);
+}
+.dg-state::before { content: ""; background: currentColor; width: 6px; height: 6px; border-radius: 999px; }
+[data-native-settings="diagnostics"] .pass { color: var(--wb-ink, var(--success)); }
+[data-native-settings="diagnostics"] .warning { color: var(--error); }
+.dg-wait { display: flex; align-items: center; gap: 8px; font-size: var(--fs-label, 13px); }
+@container (max-width: 420px) {
+  [data-native-settings="diagnostics"] header { flex-wrap: wrap; }
+  .dg-group { padding-inline: 0; }
+}

@@ -1,0 +1,333 @@
+/* 兼容入口不挂载 wb-shell。仅给该壳内的协作房间复用原有系统令牌，不改主题选择。 */
+.co-workspace:not(.wb-shell *) {
+  --wb-ink: var(--action-ink);
+  --wb-surface: var(--bg-panel);
+  --wb-rule: var(--border);
+  --print-rule: var(--border-light);
+  --print-label: var(--fs-xs);
+  --print-type: var(--font-mono, monospace);
+  --print-muted: var(--text-2);
+  --print-soft: var(--action-tint);
+  --print-wash: var(--bg-hover);
+  --print-surface: var(--surface);
+  --print-hover: var(--bg-hover);
+  --print-ease: var(--dur-2) var(--ease-standard);
+  --print-lift: var(--shadow-md);
+}
+
+/* 印笺 · 协作轨迹。概况、定位和正文分开；焦点与状态不依赖颜色或动画。 */
+.co-workspace .co-round-bar {
+  --room-warn: color-mix(in oklab, var(--warning) 56%, var(--text-1));
+  --room-fail: color-mix(in oklab, var(--error) 66%, var(--text-1));
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 0;
+  background: transparent;
+  border: 0;
+  border-block: 1px solid var(--print-rule);
+  border-radius: 0;
+}
+.co-workspace .co-round-mode { color: var(--text-1); }
+.co-workspace .co-round-frac {
+  font: 500 var(--print-label)/1.45 var(--print-type);
+  background: transparent;
+  color: var(--print-muted);
+}
+.co-round-brief {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  min-width: 0;
+  font-size: var(--print-label);
+  font-weight: 550;
+  color: var(--print-muted);
+  overflow-wrap: anywhere;
+}
+.co-round-brief [data-live="true"] { color: var(--wb-ink); }
+.co-round-brief [data-waiting="true"] { color: var(--room-warn); }
+.co-round-brief .co-brief-failure { color: var(--room-fail); }
+.co-workspace .co-round-steps { flex: 1 1 270px; justify-content: start; }
+.co-workspace .co-round-steps .co-pipe-pill.btn {
+  display: inline-flex;
+  gap: 5px;
+  border-radius: var(--r-md);
+  background-color: transparent;
+  padding-inline: 6px;
+  border-color: transparent;
+  color: var(--print-muted);
+  max-width: 100%;
+}
+.co-workspace .co-pipe-pill .co-pipe-pill-name {
+  display: inline;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.co-workspace .co-pipe-step-wrap { max-width: 100%; }
+.co-workspace .co-round-steps .co-pipe-pill[data-state="running"] {
+  color: var(--wb-ink);
+  background: var(--print-soft);
+}
+.co-workspace .co-round-steps .co-pipe-pill[data-state="waiting"] {
+  color: var(--room-warn);
+  background: var(--warning-soft);
+}
+.co-workspace .co-round-steps .co-pipe-pill[data-state="failed"] {
+  color: var(--room-fail);
+  background: var(--error-soft);
+}
+.co-workspace .co-round-steps .co-pipe-pill.btn:is(:hover,:focus-visible) {
+  border-color: currentColor;
+}
+.co-workspace .co-round-bar .co-pipe-pill-files { color: var(--wb-ink); background: var(--print-wash); }
+.co-workspace .co-orch-plan { background: var(--print-surface); border-color: var(--print-rule); }
+.co-workspace .co-orch-plan :is(.co-orch-plan-title,.co-orch-plan-head) { flex-wrap: wrap; }
+.co-workspace .co-orch-plan .co-orch-step.btn { background: var(--wb-surface); border-color: var(--print-rule); }
+.co-workspace .co-orch-plan .co-orch-step:is(:hover,:focus-visible) { background: var(--print-hover); }
+.co-workspace .co-orch-plan .co-orch-step[data-status="running"] { background: var(--print-soft); }
+.co-workspace .co-orch-plan .co-orch-step[data-status="running"] .co-orch-step-idx {
+  color: var(--wb-ink);
+  background: var(--wb-surface);
+}
+.co-workspace .co-orch-step :is(.co-orch-step-title,.co-orch-step-sub) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.co-workspace .co-orch-step :is(.co-orch-step-sub,.co-orch-step-result) {
+  font-size: var(--print-label);
+  color: var(--print-muted);
+}
+.co-workspace .co-orch-step[data-status="failed"] .co-orch-step-result { color: var(--error); }
+
+.co-workspace .co-round .co-job-queued {
+  background: var(--print-surface);
+  border: 0;
+  flex-wrap: wrap;
+}
+.co-workspace .co-job-queued .co-queued-hint { color: var(--print-muted); white-space: normal; }
+.co-workspace .co-round .co-error-card {
+  background: color-mix(in oklab, var(--error) 6%, var(--bg-panel));
+  color: var(--text-1);
+  padding: 10px 12px;
+}
+.co-failure-copy > strong {
+  display: block;
+  margin-bottom: 3px;
+  color: color-mix(in oklab, var(--error) 66%, var(--text-1));
+}
+.co-round .co-error-card :is(.co-acct-toolbar-ops,small) { flex-wrap: wrap; min-width: 0; }
+.co-workspace .co-round .co-detail[data-result="failed"] :is(.co-detail-bar,.co-detail-foot) small {
+  color: color-mix(in oklab, var(--error) 66%, var(--text-1));
+}
+.co-workspace .co-reply-flow .turn-worktime.clickable:is(:hover,:focus-visible) { color: var(--wb-ink); }
+.co-workspace .co-reply-flow .co-worktime-summary { color: var(--print-muted); }
+.co-workspace .co-queue {
+  max-block-size: min(22vh, 198px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--print-surface);
+  border-color: var(--print-rule);
+}
+.co-queue-caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 3px 8px;
+  font-size: var(--print-label);
+  line-height: 1.5;
+  color: var(--print-muted);
+  font-variant-numeric: tabular-nums;
+}
+.co-queue-caption strong { color: var(--wb-ink); font-weight: 600; }
+.co-workspace .co-queue .co-queue-item:is(:hover,:focus-within) { background: var(--print-hover); }
+.co-workspace .co-queue .cc-queue-ops button[data-interrupt="true"] {
+  inline-size: auto;
+  padding-inline: 6px;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: var(--print-label);
+  color: color-mix(in oklab, var(--warning) 52%, var(--text-1));
+}
+.co-workspace .co-queue .cc-queue-ops button[data-interrupt="true"]:is(:hover,:focus-visible) {
+  background: var(--warning-soft);
+}
+@container co-room (max-width: 540px) {
+  .co-workspace .co-round-steps { flex-basis: 100%; }
+  .co-workspace .co-orch-step .co-orch-step-agent span:not(.co-avatar) { display: none; }
+  .co-workspace .co-queue .co-queue-item { gap: 4px; }
+}
+@container co-room (max-width: 420px) {
+  .co-workspace .co-queue .co-queue-item { flex-wrap: wrap; }
+  .co-workspace .co-queue .cc-queue-text { flex-basis: 7em; }
+  .co-workspace .co-queue .cc-queue-ops { margin-inline-start: auto; }
+}
+.co-workspace :is(.co-round-bar,.co-queue,.co-replies,.co-approval,.co-orch-plan)
+  :is(button,[role="button"],.co-usage-pill):focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .co-workspace .co-orch-plan .co-orch-step,
+  .co-workspace .co-round .turn-worktime.clickable {
+    transition: color var(--print-ease), background-color var(--print-ease), border-color var(--print-ease);
+  }
+  .co-workspace .co-round-steps .co-pipe-pill:active { transition-duration: var(--dur-1); background: var(--print-soft); }
+}
+@media (forced-colors: active) {
+  .co-workspace :is(.co-round-bar,.co-queue,.co-replies,.co-approval,.co-orch-plan)
+    :is(button,[role="button"],.co-usage-pill):focus-visible { outline-color: Highlight; }
+  .co-workspace :is(.co-pipe-pill[data-state="running"],.co-orch-step[data-status="running"]) {
+    text-decoration: underline;
+  }
+  .co-queue button[data-interrupt="true"] { border: 1px solid ButtonText; }
+}
+/* 只判定正文滚动区的直接兄弟。按内容列右侧的真实留空避让，不再拿窗口宽度猜正文宽度。
+   放得下时胶囊仍在边白，放不下时独占一行；浮动展开时保持相同位置，不让正文跳动。 */
+.co-workspace .co-flow-wrap:has(> .tcard-shell:is(.is-capsule,.is-floating)) > .co-flow {
+  --room-reserve: calc(var(--tcard-cap-h) + 14px);
+  margin-block-start: var(--room-reserve);
+  padding-block-start: 10px;
+}
+@supports (height: calc(1px * sign(1px))) {
+  .co-workspace .co-flow-wrap:has(> .tcard-shell:is(.is-capsule,.is-floating)) > .co-flow {
+    --room-side-gap: calc(100cqw - var(--content-col-left) - var(--content-col-w));
+    --room-needed: calc(var(--tcard-inset) + var(--tcard-cap-max-w) + 4px);
+    --room-avoid: max(0, sign(var(--room-needed) - var(--room-side-gap)));
+    margin-block-start: calc(var(--room-reserve) * var(--room-avoid));
+    padding-block-start: calc(24px - 14px * var(--room-avoid));
+  }
+}
+.co-workspace .co-queue { scroll-padding-block: 36px 6px; }
+.co-workspace .co-queue-caption {
+  position: sticky;
+  top: -4px;
+  z-index: 1;
+  background: var(--print-surface);
+  border-block-end: 1px solid var(--print-rule);
+}
+.co-queue-caption .co-queue-caution {
+  margin-inline-start: auto;
+  color: color-mix(in oklab, var(--warning) 52%, var(--text-1));
+}
+.co-workspace .co-approval {
+  border-color: var(--wb-rule);
+  box-shadow: var(--print-lift);
+  color: var(--text-1);
+}
+.co-workspace .co-approval :is(.co-approval-head,.co-approval-head > .co-row) { flex-wrap: wrap; }
+.co-workspace .co-approval :is(.co-approval-head b,.co-approval-q p) { overflow-wrap: anywhere; }
+.co-workspace .co-approval .co-approval-actions { padding-block-start: 4px; }
+.co-workspace .co-round .co-pipe-result { font-size: var(--print-label); }
+.co-workspace .co-queue .cc-queue-item.is-flushing {
+  animation: none;
+  background: var(--print-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .co-workspace .co-queue, .co-workspace .co-queue .cc-queue-slot > .co-queue-item {
+    animation: print-ready var(--print-ease) backwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .co-workspace :is(.co-queue,.co-round,.co-approval) .co-spin { animation: none; }
+  .co-workspace .co-round .co-replies > article.is-located { background: var(--print-soft); }
+}
+
+/* 整轮摘要沿用同一状态色；数字列不随履历标签拉长。紧凑态仅保留图标。 */
+.co-workspace .co-flow-wrap .tcard-shell.is-capsule {
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 1px var(--print-rule), var(--print-lift);
+}
+.co-workspace .co-flow-wrap .tcard-capsule { gap: 7px; }
+.co-workspace .co-flow-wrap .co-round-dial { color: var(--wb-ink); flex-shrink: 0; }
+.co-workspace .co-flow-wrap .co-round-caption { font-weight: 550; color: var(--text-1); }
+.co-workspace .co-flow-wrap .co-round-ratio {
+  flex-shrink: 0;
+  color: var(--print-muted);
+  font: 550 var(--print-label)/1.4 var(--print-type);
+  font-variant-numeric: tabular-nums;
+}
+.co-workspace .co-flow-wrap :is(.co-round-dial,.co-round-caption)[data-stage="failed"] {
+  color: color-mix(in oklab, var(--error) 66%, var(--text-1));
+}
+.co-workspace .co-flow-wrap :is(.co-round-dial,.co-round-caption)[data-stage="waiting"] {
+  color: color-mix(in oklab, var(--warning) 54%, var(--text-1));
+}
+.co-workspace .co-flow-wrap :is(.tcard-capsule,.tcard-sec-head,.tcard-row-btn,.flow-scroll-bottom-btn):focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: -2px;
+}
+.co-workspace .co-flow-wrap .flow-scroll-bottom-btn.btn {
+  right: var(--scrollbar-gutter-w, 12px);
+  color: var(--wb-ink);
+  box-shadow: var(--print-lift);
+}
+@container co-room (max-width: 620px) {
+  .co-workspace .co-flow-wrap .flow-scroll-bottom-btn.btn {
+    width: 26px;
+    height: 26px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .co-workspace .co-flow-wrap .tcard-capsule {
+    transition: color var(--print-ease), background-color var(--print-ease);
+  }
+  .co-workspace .co-flow-wrap .tcard-capsule:is(:hover,:focus-visible) { background: var(--print-hover); }
+}
+@media (forced-colors: active) {
+  .co-workspace .co-flow-wrap :is(.tcard-capsule,.tcard-sec-head,.tcard-row-btn,.flow-scroll-bottom-btn):focus-visible {
+    outline-color: Highlight;
+  }
+  .co-workspace .co-flow-wrap .tcard-capsule { border: 1px solid ButtonText; }
+}
+/* 待读消息不再把长文塞进悬停气泡。Enter 或轻点展开，Tab 阅读，Esc 合上。 */
+.co-workspace .co-queue .co-queue-peek.btn {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: start;
+  gap: 4px;
+  border-color: transparent;
+  text-align: start;
+  padding-inline: 3px;
+}
+.co-workspace .co-queue-peek .cc-queue-text { text-align: start; }
+.co-workspace .co-queue-peek svg { flex: none; color: var(--print-muted); }
+.co-workspace .co-queue-peek[aria-expanded="true"] svg { transform: rotate(180deg); color: var(--wb-ink); }
+.co-workspace .co-queue .co-queue-item[data-reading="true"] {
+  flex-wrap: wrap;
+  row-gap: 3px;
+  background-color: var(--print-hover);
+}
+.co-workspace .co-queue-reading {
+  flex: 0 0 100%;
+  order: 1;
+  min-width: 0;
+  max-height: clamp(48px, 10vh, 108px);
+  margin-bottom: 4px;
+  padding: 5px 8px;
+  border-radius: var(--r-md);
+  background: var(--wb-surface);
+  color: var(--text-1);
+  overflow: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.co-workspace .co-queue-reading:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: -2px;
+}
+@container co-room (max-width: 420px) {
+  .co-workspace .co-queue .co-queue-peek.btn { flex-basis: 7em; }
+  .co-workspace .co-queue-peek .cc-queue-text { flex-basis: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .co-workspace .co-queue-peek svg { transition: transform var(--print-ease); }
+}
+@media (forced-colors: active) {
+  .co-workspace .co-queue-reading:focus-visible { outline-color: Highlight; }
+}

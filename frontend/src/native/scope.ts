@@ -1,0 +1,72 @@
+/** 纯 Vue 工作台公开状态。列表仅整批替换；大历史不放入深度响应树。 */
+import type {ModelOut,ProjectOut,SessionOut} from "@chatcoder/shared";
+export type NativeProfileState="pending"|"ready"|"failed";
+export type NativeProfile={isolated:true;release?:boolean;protocols:string[];git:boolean;checkModels:boolean;textUploads:boolean;imageUploads?:boolean;keyStorage?:boolean;codexAccounts?:boolean;antigravityAccounts?:boolean;traeAccounts?:boolean};
+/** 桌面可选模型投影；desktop_send_contract 目前仅在 Rust 核对个人组织 TA3 可用时返回 "ta3_manual_text_v1"。 */
+export type NativeModel=ModelOut&{desktop_agent_tools?:boolean;desktop_project_read?:boolean;desktop_compatible?:boolean;provider_authorized?:boolean;provider_revision?:string;desktop_reason?:string|null;desktop_send_contract?:string|null};
+export type NativeRoute="home"|"chat"|"settings"|"market"|"collaboration"|"scheduled"|"archive";
+export type ThemeChoice="light"|"dark"|"system";
+export type Language="zh"|"en";
+export type NativeSessionReader=(event:string,payload:Readonly<Record<string,unknown>>)=>void;
+export type NativeReference={kind:"session"|"dir"|"file"|"skill"|"mcp"|"plugin"|"microapp"|"ui-selection";value:string;label:string;version?:string;detail?:string};
+export type BrowserRefKind="element"|"screenshot"|"page"|"diagnostic";
+export type BrowserRefItem={
+  id:string;
+  kind:BrowserRefKind;
+  pageTitle:string;
+  url:string;
+  selector?:string;
+  text?:string;
+  note?:string;
+  thumbUrl?:string;
+  file?:File;
+};
+export interface NativeScope {
+  addReference?(item:NativeReference):boolean;
+  addBrowserRef?(sid:number,item:BrowserRefItem):boolean;
+  stageScreenshot?(sid:number,file:File,quote?:string):boolean;
+  addQuote?(text:string,ifEmpty?:boolean):boolean;
+  adjustWorkflow?(sid:number,text:string):Promise<boolean>;
+  projects:ProjectOut[];
+  sessions:SessionOut[];
+  models:NativeModel[];
+  profile?:NativeProfile;
+  profileState?:NativeProfileState;
+  projectId:number|null;
+  sessionId:number|null;
+  modelId:number|null;
+  route:NativeRoute;
+  settingsTab:string;
+  panel:string;
+  full:boolean;
+  commands:boolean;
+  loading:boolean;
+  language:Language;
+  theme:ThemeChoice;
+  t(key:string,params?:Record<string,string|number>):string;
+  setLanguage(language:Language):void;
+  setTheme(theme:ThemeChoice):void;
+  selectSession(id:number):void;
+  afterArchive?(id:number):void;
+  homeGoal?:{project:number|null;text:string};
+  openGoal?(id:number,source:HTMLElement|null):void;
+  selectProject(id:number):void;
+  newChat():void;
+  navigate(route:string):void;
+  openSettings(tab?:string):void;
+  leaveSettings():void;
+  freshTerminal?:{sessionId:number;projectId:number};
+  openPanel(key?:string):void;
+  setFull(flag:boolean):void;
+  openCommands(flag:boolean):void;
+  notify(text:string):void;
+  onSession?(fn:NativeSessionReader):()=>void;
+  onGlobal?(fn:NativeSessionReader):()=>void;
+  onThread?(threadId:number,fn:NativeSessionReader):()=>void;
+  planAction?(sessionId:number,turnId:number,accepted:boolean):Promise<void>;
+  panelRequest?:{
+    attachment?:Extract<import('../../../client/src/api/client').PreviewSource,{source:'attachment'|'local_ref'|'upload'}>;
+    sequence:number;kind:string;sessionId:number|null;projectId:number|null;path?:string;thread?:number;threadName?:string;run?:number;
+  };
+  reload():Promise<void>;
+}

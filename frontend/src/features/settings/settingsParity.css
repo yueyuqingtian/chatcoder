@@ -1,0 +1,298 @@
+/* plan-20261223-batch8：浅色模式下设置中间面板统一纯白背景，去除背景纹理与灰底差异。 */
+@media (forced-colors:none) {
+  :root:not([data-theme="dark"]) .wb-shell[data-route="settings"] .app-center,
+  :root:not([data-theme="dark"]) .wb-shell[data-route="settings"] .app-center > .app-main,
+  :root:not([data-theme="dark"]) .wb-shell[data-route="settings"] .settings-tex-host {
+    --bg-panel:#ffffff;
+    --color-panel:#ffffff;
+    background:#ffffff;
+    background-image:none;
+  }
+  :root:not([data-theme="dark"]) .wb-shell[data-route="settings"] .world-tex::before {
+    opacity:0;
+  }
+  :root:not([data-theme="dark"]) .wb-shell[data-route="settings"] .pref-book {
+    --pref-face:#ffffff;
+  }
+}
+/* 旧安装 0.10.7 各世界的深色基底。只在设置目录和内容插件挂载，尊重主题深度、减少动画及强制颜色。 */
+@media (forced-colors:none) {
+  :root:is([data-world="graphite"],[data-world="forest"],[data-world="campfire"],[data-world="breeze"],[data-world="tide"],[data-world="sakura"])[data-theme="dark"]:is([data-glass="off"],[data-glass="on"]) :is(.settings-tex-host[data-active-setting], .wb-settings[data-plugin="settings-navigation"]) {
+    --bg-panel:var(--night-window,#1e1e1e);
+    --bg-muted:var(--night-card,#272727);
+    --bg-elevated:var(--night-card,#272727);
+    --bg-sidebar:var(--night-sidebar,#1c1c1c);
+    --color-input:var(--night-field,#343434);
+    --color-card:var(--night-card,#272727);
+    --border-light:rgb(255 255 255 / 6%);
+    --border:rgb(255 255 255 / 9%);
+    --text-1:var(--color-foreground,#ececec);
+    --text-2:var(--color-foreground-subtle,#b4b4b4);
+    --text-3:var(--color-foreground-subtlest,#888888);
+    --sidebar-hover:rgb(255 255 255 / 5%);
+    color:var(--text-1);
+  }
+  :root:is([data-world="graphite"],[data-world="forest"],[data-world="campfire"],[data-world="breeze"],[data-world="tide"],[data-world="sakura"])[data-theme="dark"]:is([data-glass="off"],[data-glass="on"]) .wb-shell .settings-tex-host[data-active-setting] {background:var(--bg-panel);}
+  :root:is([data-world="graphite"],[data-world="forest"],[data-world="campfire"],[data-world="breeze"],[data-world="tide"],[data-world="sakura"])[data-theme="dark"]:is([data-glass="off"],[data-glass="on"]) .wb-shell .wb-settings[data-plugin="settings-navigation"] {background:var(--bg-sidebar);}
+  :root:is([data-world="graphite"],[data-world="forest"],[data-world="campfire"],[data-world="breeze"],[data-world="tide"],[data-world="sakura"])[data-theme="dark"]:is([data-glass="off"],[data-glass="on"]) .settings-tex-host[data-active-setting] .ui-card {
+    background:color-mix(in oklab,var(--color-card) 82%,transparent);border-color:var(--border-light);
+  }
+  :root:is([data-world="graphite"],[data-world="forest"],[data-world="campfire"],[data-world="breeze"],[data-world="tide"],[data-world="sakura"])[data-theme="dark"]:is([data-glass="off"],[data-glass="on"]) .settings-tex-host[data-active-setting] :is(.n-input,.n-base-selection):not([class*="--disabled"]) {
+    background-color:var(--color-input);
+  }
+  :root:is([data-world="graphite"],[data-world="forest"],[data-world="campfire"],[data-world="breeze"],[data-world="tide"],[data-world="sakura"])[data-theme="dark"]:is([data-glass="off"],[data-glass="on"]) .settings-tex-host[data-active-setting] :is(.n-input__border,.n-base-selection__border) {border:1px solid var(--border);}
+}
+/* 六个世界只在左侧设置导航轻微取色；内容与字段不随背景染色。 */
+@media (forced-colors:none) {
+  :root[data-theme="dark"]:is([data-glass="off"],[data-glass="on"])[data-world="forest"] .wb-settings[data-plugin="settings-navigation"]{--settings-sidebar-hue:130;}
+  :root[data-theme="dark"]:is([data-glass="off"],[data-glass="on"])[data-world="campfire"] .wb-settings[data-plugin="settings-navigation"]{--settings-sidebar-hue:60;}
+  :root[data-theme="dark"]:is([data-glass="off"],[data-glass="on"])[data-world="breeze"] .wb-settings[data-plugin="settings-navigation"]{--settings-sidebar-hue:210;}
+  :root[data-theme="dark"]:is([data-glass="off"],[data-glass="on"])[data-world="sakura"] .wb-settings[data-plugin="settings-navigation"]{--settings-sidebar-hue:0;}
+}
+/* 透明材质是导航层的混合，不能把内容和文本输入一并染色。 */
+@media (forced-colors:none) {
+ :root[data-world][data-theme="dark"][data-glass="on"] .wb-shell .wb-settings[data-plugin="settings-navigation"] {
+   background:color-mix(in srgb,color-mix(in oklab,var(--bg-sidebar) 98%,white) calc(var(--frost-left-alpha,.78) * 100%),transparent);
+ }
+}
+/* 旧切页只将内容从左侧小幅移入；目录和滚动容器不动。 */
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .wb-shell .settings-tex-host[data-active-setting] > .ui-page-transition.dir-left {
+    animation:ui-page-in-left var(--dur-view) var(--ease-emphasized-decel) backwards;
+  }
+}
+
+/* 归档工具条为卡片首行；空档保留搜索和不可用操作，窄屏自然分行。 */
+.wb-shell .settings-tex-host .wb-archive.ui-card {
+  display:flex;flex-direction:column;gap:0;min-width:0;
+}
+.wb-shell .settings-tex-host .wb-archive .ar-tools {
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 16px;
+  border:0;border-bottom:1px solid var(--border-light);
+}
+.wb-shell .settings-tex-host .wb-archive .ar-tools > .n-input {
+  flex:1 1 145px;min-width:0;width:auto;max-width:none;min-height:32px;
+}
+.wb-shell .settings-tex-host .wb-archive .ar-selection {
+  display:inline-flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;
+  gap:8px;min-height:0;padding:0;border:0;background:none;
+}
+.wb-shell .settings-tex-host .wb-archive .ar-selection > [role=status] {flex:0 0 auto;white-space:nowrap;}
+.wb-shell .settings-tex-host .wb-archive .ar-selection > .n-button {min-height:28px;height:28px;}
+.wb-shell .settings-tex-host .wb-archive .ar-selection > .ar-more {min-width:28px;width:28px;padding:0;}
+.wb-shell .settings-tex-host .wb-archive > :is(.ar-filter,section,.n-pagination,p) {margin:10px 16px;}
+.wb-shell .settings-tex-host[data-active-setting] .wb-archive > .ui-empty {
+  min-height:160px;padding:16px;border:0;border-radius:0;background:transparent;box-sizing:border-box;
+}
+/* 规则页自身已有卡片，工作流各组亦有内层卡片，去掉二次嵌套的面与留白。 */
+.wb-shell .settings-tex-host[data-active-setting="policy"] .wb-policy {row-gap:0;}
+.wb-shell .settings-tex-host[data-active-setting="policy"] .wb-policy-rules .wb-rule-empty {padding:0;}
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-settings > section.ui-section {
+  margin:0;padding:0;border:0;border-radius:0;background:none;
+}
+/* plan-r0108-15：工作流「模板」卡片与 .ui-card 统一外框、100% 满宽浅色分割线和满宽悬停底色。 */
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-settings > section.wb-flow-templates {
+  margin:0;padding:0;overflow:hidden;
+  border:1px solid var(--border-light, var(--border));
+  border-radius:var(--r-lg);
+  background:var(--bg-elevated);
+  box-shadow:0 1px 2px rgba(0, 0, 0, 0.03);
+}
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-templates > header {
+  padding:16px var(--sp-5, 20px) 4px;
+}
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-templates > p,
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-templates > [role="alert"] {
+  margin:0;padding:0 var(--sp-5, 20px) 14px;
+}
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-templates > .n-input {
+  width:calc(100% - 2 * var(--sp-5, 20px));
+  margin:0 var(--sp-5, 20px) 12px;
+}
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-templates > ul {
+  margin:0;padding:0;
+  border-top:1px solid var(--border-light, var(--border));
+}
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-templates > ul > li {
+  margin:0;padding:14px var(--sp-5, 20px);
+  border:0;border-radius:0;
+}
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-templates > ul > li + li {
+  border-top:1px solid var(--border-light, var(--border));
+}
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-templates > .n-pagination {
+  margin:0;padding:12px var(--sp-5, 20px);
+  border-top:1px solid var(--border-light, var(--border));
+}
+.wb-shell .settings-tex-host[data-active-setting="workflows"] .wb-flow-settings .ui-card-body {
+  padding:14px var(--sp-5, 20px) var(--sp-4, 16px);
+}
+.wb-shell .settings-tex-host .wb-worktrees > .wt-empty-card {padding:0;}
+.wb-shell .settings-tex-host .wb-worktrees > .wt-empty-card .ui-empty {
+  min-height:0;padding:16px;background:transparent;border:0;
+}
+@container preferences (max-width:510px) {
+  .wb-shell .settings-tex-host .wb-archive .ar-tools > .n-input {flex-basis:100%;}
+  .wb-shell .settings-tex-host .wb-archive .ar-selection {width:100%;justify-content:flex-start;}
+}
+
+/* 旧版关于页的 64px 品牌图不占额外行内基线；卡片间距不是常规列表的 20px。 */
+.wb-shell .settings-tex-host[data-active-setting="about"] .about-stack {gap:12px;}
+.wb-shell .settings-tex-host[data-active-setting="about"] .about-logo {display:block;width:64px;height:64px;line-height:0;}
+.wb-shell .settings-tex-host[data-active-setting="about"] .about-logo > svg {display:block;}
+
+/* 旧版是一个有边框的空数据卡：无结果时不让空的列表占两次间距。 */
+.wb-shell .settings-tex-host[data-active-setting="hooks"] .hook-empty-card {margin-top:16px;}
+.wb-shell .settings-tex-host[data-active-setting="hooks"] .hook-empty-card > .ui-empty,
+.wb-shell .settings-tex-host[data-active-setting="diagnostics"] .dg-empty-card > .ui-empty {
+  min-height:0;background:transparent;border-radius:0;
+}
+.wb-shell .settings-tex-host[data-active-setting="diagnostics"] .dg-empty-card > .ui-empty {padding:16px;}
+/* 指标与日期筛选使用旧版间距；窄窗继续使用可折行的原生布局。 */
+.wb-shell .settings-tex-host[data-active-setting="usage"] .wb-usage {gap:16px;font-size:var(--ui-font-size);line-height:1.6;}
+.wb-shell .settings-tex-host[data-active-setting="usage"] .up-main {gap:16px;}
+.wb-shell .settings-tex-host[data-active-setting="usage"] .up-kpis {gap:12px;}
+.wb-shell .settings-tex-host[data-active-setting="usage"] .up-kpi {
+  display:flex;flex-direction:column;gap:8px;padding:14px 16px 12px;background:var(--bg-elevated);border-color:var(--border);
+}
+.wb-shell .settings-tex-host[data-active-setting="usage"] .up-kpi-ic {width:28px;height:28px;}
+.wb-shell .settings-tex-host[data-active-setting="usage"] .up-kpi-label {font-size:12px;}
+.wb-shell .settings-tex-host[data-active-setting="usage"] .up-kpi-value {display:inline-block;font-size:26px;font-weight:650;line-height:1.15;}
+.wb-shell .settings-tex-host[data-active-setting="usage"] .up-kpi-value small {display:inline;margin-left:2px;}
+.wb-shell .settings-tex-host[data-active-setting="usage"] .up-kpi-foot {font-size:11.5px;line-height:1.6;}
+@container preferences (min-width:740px) {
+  .wb-shell .settings-tex-host[data-active-setting="usage"] .ua-actions {align-items:center;min-height:30px;gap:8px;padding:0;border:0;}
+  .wb-shell .settings-tex-host[data-active-setting="usage"] .ua-actions .ui-seg {height:30px;}
+  .wb-shell .settings-tex-host[data-active-setting="usage"] .ua-actions .ui-seg-item {min-height:24px;height:24px;}
+  .wb-shell .settings-tex-host[data-active-setting="usage"] .ua-actions .ua-selector:first-of-type {margin-left:auto;}
+}
+
+/* 各段与卡片拥有自己的内距；窄窗仍单列显示目标选择器。 */
+.wb-shell .settings-tex-host[data-active-setting="index"] .wb-index.sc-page {gap:16px;}
+.wb-shell .settings-tex-host[data-active-setting="index"] .wb-index .wi-lookup {padding:0;border:0;}
+.wb-shell .settings-tex-host[data-active-setting="index"] .idx-search .wi-search {margin:0;gap:6px;min-width:0;}
+.wb-shell .settings-tex-host[data-active-setting="index"] .idx-search .idx-hint {font-size:11px;}
+@container preferences (min-width:600px) {
+  .wb-shell .settings-tex-host[data-active-setting="index"] .idx-search .wi-search {display:grid;grid-template-columns:200px minmax(0,1fr) auto;}
+}
+.wb-shell .settings-tex-host[data-active-setting="usage"] .up-empty-card > .ui-empty {padding:24px 16px;}
+
+/* plan-fix19-24 / plan-fix24-7 / plan-r0108-15：统一所有设置页卡片外框、100% 满宽浅分割线、折叠行无侧内缩与统一悬停底色。 */
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card, .pref-list, .dg-group):not(.wb-archive):not(.ap-sample) {
+  padding-inline: 0;
+  border-color: var(--border-light, var(--border));
+  overflow: hidden;
+}
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card, .pref-list) > :is(.ui-card-row, .settings-row, .gen-row, .ap-row, .ar-row, .wi-row, .wi-hit, .wr-source, .wa-task, .wt-item, .flow-row, .wb-setting-row, .co-set-agent, .co-pref-disclosure, .inst-row, .inst-repo-row, .inst-repo-skill) {
+  width: 100%;
+  margin-inline: 0;
+  padding-inline: var(--sp-5, 20px);
+  border-bottom-color: var(--border-light, var(--border));
+  box-sizing: border-box;
+}
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) .co-set-agents > .co-set-agent {
+  width: 100%;
+  margin-inline: 0;
+  padding-inline: var(--sp-5, 20px);
+  box-sizing: border-box;
+}
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) .co-pref-disclosure {
+  width: 100%;
+  margin-inline: 0;
+  padding-inline: var(--sp-3, 12px);
+  box-sizing: border-box;
+}
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) :is(.inst-list > .inst-row, .settings-resource-list > .inst-repo-row, .settings-resource-list > .inst-repo-skill, .models-model-list > .models-model-item, .models-cred-list > .models-cred-item, .wt-list > .wt-item, .agent-team-policy-body > .ui-card-row) {
+  width: 100%;
+  margin-inline: 0;
+  box-sizing: border-box;
+}
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card):not(.is-flush) > .n-collapse-transition,
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) > .n-collapse-transition,
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) > .ui-collapse {
+  width: 100%;
+  padding: 0;
+  margin: 0;
+}
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) > .n-collapse-transition :is(.ui-card-row, .settings-row, .gen-row, .ap-row),
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) > .ui-collapse > .ui-collapse-inner > :is(.ui-card-row, .settings-row, .gen-row, .ap-row) {
+  width: 100%;
+  margin-inline: 0;
+  padding-inline: var(--sp-5, 20px);
+  border-bottom: 1px solid var(--border-light, var(--border));
+  box-sizing: border-box;
+}
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) > .n-collapse-transition:last-child > :is(.ui-card-row, .settings-row):last-child,
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) > .n-collapse-transition:last-child > div > :is(.ui-card-row, .settings-row):last-child {
+  border-bottom: none;
+}
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) > :not(.ui-card-row):not(.settings-row):not(.n-collapse-transition):not(.ui-collapse):not(.ui-card-title):not(.ui-card-body):has(> :is(.ui-card-row, .settings-row, .co-set-agent, .inst-row, .inst-repo-row, .inst-repo-skill)) {
+  padding-inline: 0;
+}
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) > :not(.ui-card-row):not(.settings-row):not(.n-collapse-transition):not(.ui-collapse):not(.ui-card-title):not(.ui-card-body) > :is(.ui-card-row, .settings-row) {
+  width: 100%;
+  margin-inline: 0;
+  padding-inline: var(--sp-5, 20px);
+  box-sizing: border-box;
+}
+.wb-shell .settings-tex-host :is(.ui-card, .settings-card) > .n-collapse-transition > div:has(> :is(.ui-card-row, .settings-row)) {
+  padding-inline: 0;
+  margin-inline: 0;
+  width: 100%;
+}
+/* plan-r0108-15：统一全部设置页卡片内行悬停底色与满宽效果（含折叠行、宠物行、模板行、钩子/规则/工作树行）。 */
+.wb-shell .settings-tex-host :is(
+  .ui-card-row:has(.ui-card-row-control),
+  .wb-pet-row:has(.wb-pet-actions > *),
+  .wb-flow-templates > ul > li,
+  .wb-hooks li,
+  .wb-policy-rules li,
+  .wb-worktrees .wt-item,
+  .wb-rules .wr-source,
+  .ui-list-row.is-clickable
+):hover:not(.is-disabled) {
+  background-color: var(--print-hover);
+}
+/* 统一设置页全部卡片内横线颜色为 --border-light，避免部分页混用更深的 --print-rule。 */
+.wb-shell .settings-tex-host :is(
+  .wb-hooks li + li,
+  .wb-worktrees .wt-item + .wt-item,
+  .wb-memory .mr-row + .mr-row,
+  .wb-about article + article,
+  .wb-setting-row + .wb-setting-row,
+  .wb-team-row + .wb-team-row,
+  .wb-pets.pref-book .wb-pet-row + .wb-pet-row,
+  .wb-pets.pref-book > section > .n-collapse-transition .wb-pet-row,
+  .wb-pets.pref-book > section > .n-collapse-transition + .wb-pet-row
+) {
+  border-top-color: var(--border-light, var(--border));
+}
+.wb-shell .settings-tex-host :is(.wb-hooks li, .wb-policy-rules li, .wb-worktrees .wt-item, .wb-flow-templates > ul > li) {
+  border-radius: 0;
+}
+/* plan-r0108-1：关于页更新历史与索引库卡片内横线统一 100% 满宽。 */
+.wb-shell .settings-tex-host[data-active-setting="about"] .about-history {
+  padding-inline: 0;
+}
+.wb-shell .settings-tex-host[data-active-setting="about"] .about-history > .about-rel {
+  padding-inline: 16px;
+}
+.wb-shell .settings-tex-host[data-active-setting="index"] .idx-search .wi-hit {
+  margin-inline: calc(-1 * var(--sp-5, 20px));
+  padding-inline: var(--sp-5, 20px);
+}
+
+
+/* Prototype: paint only the content-bearing title area. Preserve bottom divider
+ * and reserve an unchanged full stripe under the independent system controls. */
+@media (forced-colors:none){
+:root[data-theme="dark"][data-world="forest"][data-glass="on"][data-glass-strength="1"]
+.wb-shell[data-route="settings"]:not(.sidebar-collapsed) .app-center > .titlebar{
+  --s37-title-content-width: max(0px,calc(100% - var(--wc-w) - var(--shell-gap)));
+  --s37-settings-title: var(--night-window,#1e1e1e);
+  background-image:linear-gradient(90deg,var(--s37-settings-title) calc(100% - var(--shell-gap) * 3),transparent);
+  background-size:var(--s37-title-content-width) 100%;
+  background-repeat:no-repeat;
+  background-clip:padding-box;
+}
+}

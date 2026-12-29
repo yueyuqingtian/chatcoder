@@ -1,0 +1,32 @@
+/* plan-co25-1 项目和会话共用常规侧栏的行与折叠容器。归档协作额外保留更多菜单。 */
+.co-shell-sidebar.desk-sidebar {width:100%;container:co-left / inline-size}
+/* plan-co25-1 折叠动效只需布局可见分组。常规行和更多操作均高 32px，行间与首尾各留 2px。 */
+.co-shell-sidebar .sb-collapse>.sb-project-children {padding-block:0}
+.co-shell-sidebar .sb-collapse>.sb-project-children:not(:empty) {
+  content-visibility:auto;
+  contain-intrinsic-block-size:calc(var(--co-lines) * 34px + 2px);
+}
+.co-shell-sidebar .sb-collapse>.sb-project-children>:first-child {margin-top:2px}
+.co-shell-sidebar .sb-collapse>.sb-project-children>:last-child {margin-bottom:2px}
+.co-shell-sidebar .sb-viewbar .sb-view-actions {gap:4px}
+.co-shell-sidebar .sb-view-actions .btn,.co-shell-sidebar .sb-more-row .btn {background:transparent;border-color:transparent;box-shadow:none}
+.co-shell-sidebar .sb-project:not(:has(.sb-project-tools)) .sb-project-main {padding-inline-end:0}
+.co-shell-sidebar .sb-project:not(:has(.sb-project-tools)) .sb-project-count {opacity:1}
+.co-shell-sidebar.desk-sidebar .sb-archived-row .sb-session-archive {inset-inline-end:22px}
+.co-shell-sidebar.desk-sidebar .sb-session.sb-archived-row>.sb-session-trail {min-width:42px}
+.co-shell-sidebar .co-sb-hint {font-size:var(--fs-xs);line-height:1.6;color:var(--text-3);padding:6px 8px}
+.co-shell-sidebar .co-sb-hint.ui-empty {padding:24px 12px}
+.co-sb-footer {display:grid;gap:4px;flex:none;margin-inline:var(--nav-inset);padding-block:8px;border-top:1px solid var(--border)}
+.co-sb-foot-row {display:flex;align-items:center;gap:4px}
+.co-sb-foot-row .sb-nav-item {flex:1;min-width:0}
+.co-sb-footer .btn.btn-ghost {border-color:transparent;background:transparent;box-shadow:none}
+.co-sb-footer .btn.btn-ghost:hover {background:var(--sidebar-hover)}
+.co-sb-footer .sb-nav-item {justify-content:flex-start;gap:var(--sb-row-gap,8px);padding-inline:var(--sb-row-pad,8px)}
+.co-sb-footer .sb-kbd {margin-inline-start:auto}
+@container co-left (max-width:266px){
+  .co-sidebar .sb-viewbar .ui-seg-item svg{display:none}
+}
+@container co-left (max-width:225px){
+  .co-sidebar .sb-viewbar .ui-seg-item{padding-inline:5px}
+  .co-sidebar .sb-viewbar .sb-view-actions{gap:2px}
+}

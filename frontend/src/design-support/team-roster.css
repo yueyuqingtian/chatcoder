@@ -1,0 +1,62 @@
+/* 团队开关作为总控，分工和额度在一组内对照。成员选择仍走原草稿/保存逻辑。 */
+.wb-team .wb-team-routing,
+.wb-team .wb-team-grid { background-color: var(--color-card); }
+.wb-team .wb-team-routing > .wb-team-row {
+  border-radius: inherit;
+  padding-block: var(--sp-3);
+}
+.wb-team .wb-team-routing[data-enabled=true] > .wb-team-row {
+  background: color-mix(in oklab,var(--wb-ink) 5%,transparent);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.wb-team .wb-team-routing > .wb-team-row strong { font-weight: 640; }
+.wb-team-assign { border-block-start: 1px solid var(--print-rule); }
+.wb-team .wb-team-assign .wb-team-row { padding-block: var(--sp-3); }
+.wb-team .wb-team-assign .wb-team-actions[role=group] {
+  border-radius: var(--r-md);
+  padding: 3px;
+  background: var(--print-surface);
+  gap: var(--sp-1);
+}
+.wb-team .wb-team-assign .wb-team-actions[role=group] .n-button { flex: 1 0 auto; }
+.wb-team .wb-team-assign .wb-team-limit input { text-align: center; font-variant-numeric: tabular-nums; }
+.wb-team > .wb-team-row { padding-block: var(--sp-5) var(--sp-3); }
+.wb-team .wb-team-person { gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); }
+.wb-team .wb-team-person[data-enabled=false] strong { color: var(--print-muted); }
+.wb-team .wb-team-person small { line-height: 1.5; }
+.wb-team .wb-team-grid aside p { font-size: max(12px,var(--print-label)); }
+.wb-team .wb-team-grid article { gap: var(--sp-3); }
+.wb-team .wb-team-grid article > .wb-team-row { padding-block: var(--sp-2); }
+.wb-team .wb-team-grid .wb-team-back + .wb-team-row {
+  border-block-end: 1px solid var(--print-rule);
+  padding-block: 0 var(--sp-3);
+}
+.wb-team .wb-team-back + .wb-team-row strong { font-size: calc(var(--ui-font-size) + 2px); font-weight: 630; }
+.wb-team .wb-team-grid article .wb-team-field { gap: var(--sp-1); }
+.wb-team .wb-team-grid summary { min-height: 30px; padding-block: var(--sp-1); }
+@container team (min-width: 650px) {
+  .wb-team .wb-team-grid aside {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+    border-inline-end: 1px solid var(--print-rule);
+  }
+}
+@container team (max-width: 490px) {
+  .wb-team .wb-team-assign .wb-team-row { gap: var(--sp-2); }
+  .wb-team .wb-team-assign .wb-team-row > div:first-child { flex: 1 1 100%; }
+  .wb-team .wb-team-assign .wb-team-row > .wb-team-actions { width: 100%; }
+  .wb-team .wb-team-assign .wb-team-actions[role=group] { width: 100%; }
+  .wb-team .wb-team-limit { flex: 1 1 50px; }
+  .wb-team .wb-team-grid .wb-team-back + .wb-team-row { padding-block-start: var(--sp-1); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=reduced],[data-motion=off]) .wb-team-assign,
+  :root:not([data-motion=reduced],[data-motion=off]) .wb-team-grid article[data-detail] {
+    animation: wb-team-panel var(--dur-2) var(--ease-standard);
+  }
+  :root:not([data-motion=reduced],[data-motion=off]) .wb-team-routing > .wb-team-row {
+    transition: background-color var(--print-ease);
+  }
+}
+@keyframes wb-team-panel { from { opacity: .76; translate: 0 3px; } }

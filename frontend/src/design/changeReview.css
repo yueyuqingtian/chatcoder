@@ -1,0 +1,90 @@
+/* plan-20261216-letterpress：阅读变更时，状态和文件名是同一个目标。操作出现不能把状态推走。 */
+.wb-shell .wb-git .gp-row-main {
+  gap: var(--sp-2);
+  border-radius: var(--r-md);
+}
+.wb-shell .wb-git .gp-state {
+  order: -1;
+  margin-inline: 0;
+}
+.wb-shell :is(.wb-git .gp-state, .wb-file-rows .ft-git-mark:not(.mark-dir)) {
+  --change-ink: var(--warning);
+  flex: 0 0 20px;
+  line-height: 20px;
+  font: 650 clamp(12px, var(--fs-label), 14px)/20px var(--print-type);
+  color: color-mix(in oklab, var(--change-ink) 56%, var(--text-1));
+  background-color: color-mix(in oklab, var(--change-ink) 12%, transparent);
+  border-radius: var(--r-md);
+}
+.wb-shell .wb-git .gp-state:is(.is-a,.is-untracked),
+.wb-shell .wb-file-rows .ft-git-mark:is(.mark-a,.mark-u) { --change-ink: var(--success); }
+.wb-shell .wb-git .gp-state:is(.is-d,.is-u),
+.wb-shell .wb-file-rows .ft-git-mark.mark-d { --change-ink: var(--error); }
+.wb-shell .wb-git .gp-state:is(.is-r,.is-c),
+.wb-shell .wb-file-rows .ft-git-mark:is(.mark-r,.mark-c) { --change-ink: var(--info); }
+
+/* 展开态留在原处。操作组仍按 DOM 的阅读顺序，按 Tab 先到文件，再到进退暂存。 */
+.wb-shell .wb-git .gp-row { gap: var(--sp-2); }
+.wb-shell .wb-git .gp-row:is(:hover,:focus-within) { background-color: var(--print-hover); }
+.wb-shell .wb-git .gp-row.is-active { background-color: var(--print-soft); }
+.wb-shell .wb-git .gp-row.is-active .gp-name { color: var(--wb-ink); }
+.wb-shell .wb-git .gp-dir { color: var(--print-muted); }
+.wb-shell .wb-git .gp-count,
+.wb-shell .wb-git .gp-sync-chip { font-variant-numeric: tabular-nums; }
+.wb-shell .wb-git .gp-commit { background: var(--bg-panel); }
+.wb-shell .wb-git .gp-commit-guidance { font-variant-numeric: tabular-nums; color: var(--print-muted); }
+.wb-shell .wb-git :is(.gp-head-ops,.gp-commit-actions,.gp-diff-actions) { gap: var(--sp-1); }
+.wb-shell .wb-git .gp-diff-actions { background: var(--print-surface); padding: var(--sp-2); }
+.wb-shell .wb-git .gp-diff-actions [aria-pressed] { margin-inline-start: auto; }
+.wb-shell .wb-git .gp-diff-actions [aria-pressed="true"] {
+  color: var(--wb-ink);
+  background-color: var(--print-soft);
+}
+.wb-shell .wb-git .gp-views { justify-content: flex-start; gap: var(--sp-2); }
+.wb-shell .wb-git .wb-git-tabs { max-inline-size: 32em; }
+.wb-shell .wb-git .wb-git-tabs button[aria-selected="true"] {
+  background-color: var(--bg-panel);
+  font-weight: 600;
+}
+.wb-shell .wb-git .gp-section-head {
+  border-color: var(--print-rule);
+  background-color: var(--bg-panel);
+}
+.wb-shell .wb-git .gp-diff-number { color: var(--print-muted); }
+.wb-shell .wb-git .gp-diff { font-variant-ligatures: none; }
+.wb-shell .wb-git .gp-diff-line.is-hunk { background-color: var(--print-soft); }
+
+/* 名字、父目录、正文按阅读顺序分级；不改树的定位、命中高度和 Monaco 画布。 */
+.wb-shell .wb-file-preview .ft-crumbs { font-size: var(--print-label); }
+.wb-shell .wb-file-preview .ft-crumb { color: var(--print-muted); }
+.wb-shell .wb-file-preview .ft-crumb-wrap:last-child .ft-crumb { color: var(--text-1); }
+.wb-shell .wb-file-preview .ft-crumb:is(:hover,:focus-visible) { color: var(--wb-ink); background: var(--print-soft); }
+.wb-shell .wb-file-rows .ft-row[aria-selected="true"] .ft-name { color: var(--wb-ink); }
+.wb-shell .wb-file-search .ft-actions { gap: var(--sp-1); }
+.wb-shell :is(.wb-file-preview,.wb-file-search) .n-button[aria-pressed="true"] { background: var(--print-soft); }
+.wb-shell :is(.wb-file-preview,.wb-file-search,.wb-git) button:focus-visible {
+  outline: 2px solid var(--world-ring);
+  outline-offset: -2px;
+}
+
+@container git-workbench (max-width: 380px) {
+  .wb-shell .wb-git .gp-row-main { gap: var(--sp-1); }
+  .wb-shell .wb-git .gp-row-main .gp-state { flex-basis: 16px; }
+  .wb-shell .wb-git .gp-diff-actions { padding: var(--sp-1); }
+}
+@container file-tree (max-width: 240px) {
+  .wb-shell .wb-file-rows .ft-git-mark:not(.mark-dir) { flex-basis: 16px; }
+  .wb-shell .wb-file-search .ft-actions { gap: 2px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .wb-shell .wb-git .gp-row {
+    transition: background-color var(--print-ease);
+  }
+}
+@media (forced-colors: active) {
+  .wb-shell :is(.wb-file-preview,.wb-file-search,.wb-git) button:focus-visible { outline-color: Highlight; }
+  .wb-shell :is(.wb-git .gp-state, .wb-file-rows .ft-git-mark:not(.mark-dir)) { color: CanvasText; }
+  .wb-shell .wb-git .gp-row.is-active .gp-name,
+  .wb-shell .wb-git .wb-git-tabs button[aria-selected="true"],
+  .wb-shell .wb-git .gp-diff-actions [aria-pressed="true"] { text-decoration: underline; }
+}

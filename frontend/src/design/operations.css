@@ -1,0 +1,101 @@
+/* plan-20261216-letterpress：没有内容时给出最短的下一步；输入搜索、失败和加载中不伪造结果。 */
+.wb-shell :is(.print-guide, [data-native-settings="diagnostics"] > .print-diagnostic) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--print-space);
+  margin-block-start: 12px;
+  padding: 18px var(--print-space);
+  background: var(--print-surface);
+  border: 1px solid var(--print-rule);
+  border-radius: var(--r-lg);
+  text-align: start;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wb-shell .print-guide[data-plate="search"] { background: transparent; border-style: dashed; }
+.wb-shell :is(.print-guide,.print-diagnostic) > div { min-width: 0; flex: 1; }
+.wb-shell .print-guide p:not([role]):not(.wa-error), .wb-shell .print-diagnostic strong {
+  margin: 0;
+  padding: 0;
+  color: var(--text-1);
+  font-size: var(--ui-font-size);
+  font-weight: 550;
+  line-height: 1.5;
+}
+.wb-shell .print-guide small:not([role]):not(.wa-error) {
+  display: block;
+  margin-top: 4px;
+  color: var(--print-muted);
+  font-size: var(--print-label);
+  line-height: 1.55;
+}
+.wb-shell .print-engraving { flex: none; color: var(--wb-ink); }
+.wb-shell [data-native-settings="diagnostics"] > .print-diagnostic { margin-block-start: 0; }
+.wb-shell .dg-group { border-color: var(--settings-rule); }
+.wb-shell .dg-row { border-color: var(--settings-rule); gap: 10px 16px; }
+.wb-shell .dg-row .dg-state { font-size: var(--print-label); font-weight: 550; }
+.wb-shell .dg-state.warning::before {
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+.wb-shell :is(.dg-path,.wi-hit code,.wi-row code,.wt-item small,.wt-head small) {
+  overflow-wrap: anywhere;
+  font-family: var(--print-type);
+}
+.wb-shell :is(.wi-row,.wi-hit,.wt-item,.wt-toolbar,.ar-row,.mr-row,.mr-tools) {
+  border-color: var(--settings-rule);
+}
+.wb-shell .wb-index { gap: 30px; }
+.wb-shell .wi-row { padding-block: 15px; }
+.wb-shell .wi-hit strong { font-family: var(--print-type); }
+.wb-shell .wi-hit span { color: var(--wb-ink); font-size: var(--print-label); }
+.wb-shell .wi-hit code { margin-top: 6px; }
+.wb-shell .wt-item { align-items: flex-start; gap: 12px 16px; margin-top: 4px; }
+.wb-shell .wt-acts { gap: 6px; }
+.wb-shell .wb-worktrees section { padding-top: 16px; border-top: 1px solid var(--settings-rule); }
+.wb-shell .wb-worktrees section .wt-head { gap: 12px; }
+.wb-shell .wt-toolbar { gap: 8px; }
+.wb-shell .ar-label > :is(strong,.print-line) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.wb-shell .ar-label strong { font-size: var(--ui-font-size); }
+.wb-shell .ar-label > .print-line { color: var(--print-muted); }
+.wb-shell .ar-label > .n-button { margin-top: 5px; min-height: 26px; }
+.wb-shell .ar-label .print-full-label { padding: 10px; margin-top: 6px; border-radius: var(--r-md); background: var(--print-surface); user-select: text; }
+.wb-shell .ar-label .print-full-label p { word-break: break-all; }
+.wb-shell .ar-label .print-full-label p + p { margin-top: 8px; color: var(--print-muted); }
+.wb-shell .ar-actions { gap: 8px; }
+.wb-shell .ar-actions [role="status"] { font-variant-numeric: tabular-nums; }
+.wb-shell .mr-tools { align-items: center; gap: 8px; }
+.wb-shell .mr-setting strong { font-size: var(--ui-font-size); }
+.wb-shell .mr-row { border-radius: var(--r-md); border-bottom-color: transparent; }
+.wb-shell .mr-row:not(.mr-selected):hover { background: var(--print-wash); }
+.wb-shell .mr-selected { background: var(--print-soft); }
+.wb-shell .mr-row .mr-text:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 2px; }
+.wb-shell .mr-row .mr-text .n-tag { font-weight: 550; }
+.wb-shell :is(.wb-archive,.wb-memory,.wb-worktrees) .n-pagination {
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 540px) {
+  .wb-shell :is(.print-guide,[data-native-settings="diagnostics"] > .print-diagnostic) { gap: 12px; padding: 14px 12px; }
+  .wb-shell .print-engraving { width: 62px; height: auto; }
+  .wb-shell .print-diagnostic > div { flex-basis: 190px; }
+}
+@container (max-width: 320px) {
+  .wb-shell .print-guide { flex-direction: column; align-items: flex-start; gap: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wb-shell .print-engraved {
+    stroke-dasharray: 1;
+    animation: print-sign var(--dur-5) var(--ease-out) backwards;
+  }
+  .wb-shell .mr-row { transition: background-color var(--print-ease); }
+}
+@media (forced-colors: active) {
+  .wb-shell .print-engraving path { fill: none; stroke: CanvasText; }
+  .wb-shell .mr-selected { outline: 1px solid Highlight; outline-offset: -1px; }
+}

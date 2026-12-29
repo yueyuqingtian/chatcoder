@@ -1,0 +1,87 @@
+/* 目录保留供应商、连接与模型三层。折叠只控制现有连接节点显示，不另建一份表单。 */
+.wb-models {
+  --md-tint: color-mix(in oklab,var(--wb-ink) 8%,transparent);
+  --md-line: color-mix(in oklab,var(--wb-ink) 21%,transparent);
+  --md-keyline: color-mix(in oklab,var(--wb-ink) 65%,var(--text-1));
+}
+.wb-models .wb-supplier-group { padding-block: var(--sp-2) var(--sp-3); color: var(--text-1); }
+.wb-models .wb-supplier-group span { color: var(--print-muted); font-weight: 440; }
+.wb-models .wb-suppliers [data-provider] { border: 1px solid transparent; }
+.wb-models .wb-suppliers [data-provider][data-selected=true] {
+  border-color: var(--md-line);
+  background: var(--md-tint);
+}
+.wb-shell .wb-models button { min-block-size: 24px; }
+.wb-models .wb-suppliers [data-provider][data-dragging=true] { background: var(--color-card); }
+.wb-models .wb-supplier-label { line-height: 1.4; row-gap: 2px; }
+.wb-models .wb-source-protocol { font-size: max(11px,calc(var(--ui-font-size) - 2px)); }
+.wb-models .wb-model-head { padding-block-end: var(--sp-4); }
+.wb-models .wb-model-title strong { letter-spacing: .01em; }
+.wb-models .wb-model-tools { gap: var(--sp-3); }
+.wb-models .wb-model-power { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
+.wb-models .wb-model-mode { background: var(--md-tint); color: var(--md-keyline); }
+.wb-models .wb-model-mode[aria-expanded=false] { background: transparent; }
+.wb-models .wb-model-body:focus-visible { outline-offset: -2px; border-radius: var(--r-sm); }
+.wb-models .wb-model-connection[hidden] { display: none; }
+.wb-models .wb-model-connection button {
+  min-height: 24px;
+  min-width: 24px;
+}
+.wb-models .wb-model-connection .models-section {
+  gap: var(--sp-2);
+  padding-block: var(--sp-3);
+}
+.wb-models .wb-model-connection .models-section-title, .wb-models .wb-model-list h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-1);
+  font-weight: 620;
+}
+.wb-models .wb-model-list { gap: var(--sp-2); padding-block-start: var(--sp-3); }
+.wb-models .wb-model-list h3 { flex-wrap: wrap; }
+.wb-models .wb-model-list h3 small { margin-inline-start: 0; }
+.wb-models .wb-model-slice > .wb-model-item {
+  border-radius: 0;
+  padding-block: var(--sp-2);
+}
+.wb-models .wb-model-name strong { font-weight: 590; }
+.wb-models .wb-model-token { border: 1px solid transparent; color: var(--print-muted); }
+.wb-models .wb-model-token:first-child { font-variant-numeric: tabular-nums; }
+.wb-models .wb-model-item:focus-within { background: var(--print-hover); }
+.wb-models .wb-model-item[data-selected=true] { background: var(--md-tint); }
+.wb-models .wb-model-item .n-button.n-button--error-type:not(:disabled):not(:hover,:focus-visible) {
+  color: var(--print-muted);
+}
+/* 宽栏代理选择与说明沿用连接字段的起始线。自定义地址、按钮及反馈仍保留原顺序。 */
+@container model-detail (min-width: 552px) {
+  .wb-model-connection > .models-section:last-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .wb-model-connection > .models-section:last-child > .models-inline-row { min-width: 0; flex-wrap: wrap; }
+}
+@container model-detail (max-width: 535px) {
+  .wb-models .wb-model-tools { gap: var(--sp-2); }
+  .wb-models .wb-model-head { gap: var(--sp-2); padding-block-end: var(--sp-3); }
+  .wb-models .wb-model-power small { display: none; }
+}
+@container model-host (max-width: 635px) {
+  .wb-suppliers .wb-source-protocol { display: none; }
+  .wb-models .wb-suppliers [data-provider]>button:first-child { padding-block: var(--sp-1); min-height: 40px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-models [data-provider]:not([data-dragging=true]) {
+    transition: background-color var(--print-ease),border-color var(--print-ease);
+  }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-models [data-selected=true][data-provider] .prov-avatar {
+    animation: wb-model-select var(--dur-2) var(--ease-emphasized-decel);
+  }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-model-connection:not([hidden]),
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-model-body[data-mode=manage] {
+    animation: wb-model-settle var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes wb-model-select { from { transform: scale(.91); opacity: .78; } }
+@keyframes wb-model-settle { from { opacity: .72; translate: 0 3px; } }

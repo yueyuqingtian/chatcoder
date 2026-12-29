@@ -1,0 +1,15 @@
+/* plan-20261216-letterpress：首次发送未成功，保留一个可见的回到草稿入口；不修改常规消息行尺寸。 */
+.turn-item-error.print-resume-draft { container: draft-error / inline-size; }
+.turn-item-error.print-resume-draft .err-text { overflow-wrap: anywhere; }
+.turn-item-error.print-resume-draft :is(.err-title,.err-actions .btn) {
+  color: color-mix(in oklab,var(--error) 60%,var(--text-1));
+}
+.turn-item-error.print-resume-draft .err-actions { gap: 6px; flex-wrap: wrap; }
+.turn-item-error.print-resume-draft .err-actions .btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+@container draft-error (max-width: 510px) {
+  .turn-item-error.print-resume-draft .err-head { display: grid; grid-template-columns: 16px minmax(0,1fr); }
+  .turn-item-error.print-resume-draft .err-actions { grid-column: 2; margin-top: 0; }
+}

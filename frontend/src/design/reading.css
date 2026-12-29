@@ -1,0 +1,35 @@
+/* plan-20261216-letterpress：查找与返回原文不打断阅读。虚拟条目不做入场动画，保留全部字形与布局度量。 */
+.wb-shell .reader-body .reader-actions { border-color: var(--print-rule); }
+.wb-shell .reader-body .reader-actions strong { color: var(--text-1); }
+.wb-shell .reader-body .reader-return { color: var(--wb-ink); background: var(--print-soft); }
+.wb-shell .reader-body :is(.reader-count, .reader-tool, .reader-excerpt) { color: var(--print-muted); }
+.wb-shell .reader-body button.reader-round { border-color: var(--print-rule); }
+.wb-shell .reader-body button.reader-round:is(:hover,:focus-visible) {
+  border-color: var(--wb-rule);
+  background-color: var(--print-surface);
+}
+.wb-shell .reader-body .reader-stream { background-color: var(--print-surface); border-color: var(--wb-rule); }
+.wb-shell .reader-body .reader-round:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: -2px;
+}
+.wb-shell .reader-body button.reader-round:is(:hover,:focus-visible) .reader-head strong { color: var(--wb-ink); }
+.wb-shell .reader-body .reader-round[data-state="error"] .reader-state { color: var(--error); }
+.wb-shell .reader-body .reader-actions .reader-latest:is(:hover,:focus-visible) {
+  background-color: var(--print-soft);
+}
+.wb-shell .wb-find { border-color: var(--print-rule); background: var(--bg-elevated); }
+.wb-shell .wb-find:focus-within { border-color: var(--wb-rule); }
+.wb-shell .wb-find .n-input__prefix, .wb-shell .wb-find .tf-label { color: var(--wb-ink); }
+.wb-shell .wb-find .tf-count { color: var(--print-muted); }
+.wb-shell .wb-find button:not(:disabled):is(:hover,:focus-visible) { background: var(--print-soft); }
+.wb-shell .wb-find button:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .wb-shell .wb-find { transition: border-color var(--print-ease); }
+  .wb-shell .reader-body .reader-return { transition: color var(--print-ease),background-color var(--print-ease); }
+}
+@media (forced-colors: active) {
+  .wb-shell .reader-body button.reader-round:focus-visible, .wb-shell .wb-find button:focus-visible {
+    outline-color: Highlight;
+  }
+}

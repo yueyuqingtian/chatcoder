@@ -1,0 +1,64 @@
+.flow-search-toggle:has(.wb-find) {
+  max-inline-size: calc(100% - 36px);
+  container: transcript-find / inline-size;
+  flex-direction: column;
+  gap: 4px;
+  inline-size: min(430px, calc(100% - 36px));
+}
+.wb-find-host { width: 100%; min-width: 0; }
+.wb-find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: var(--r-pop);
+  box-shadow: var(--shadow-pop);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-1);
+  -webkit-app-region: no-drag;
+}
+.wb-find:focus-within { border-color: var(--wb-rule, var(--border-strong)); }
+.wb-find .n-input { flex: 1 1 140px; min-width: 72px; }
+.wb-find .n-input__prefix { color: var(--text-3); }
+.wb-find .tf-count {
+  white-space: nowrap;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.wb-find .n-button { color: var(--text-1); border-radius: var(--r-md); }
+.wb-find .tf-icon { padding-inline: 5px; min-height: 26px; min-width: 25px; }
+.wb-find .tf-label { color: var(--wb-ink, var(--accent)); }
+@container transcript-find (max-width: 390px) {
+  .wb-find { flex-wrap: wrap; justify-content: flex-end; }
+  .wb-find .n-input { flex-basis: 100%; }
+  .wb-find .tf-count { margin-inline-end: auto; }
+}
+
+.tf-control-host { display: contents; }
+.tf-action.n-button.flow-history-btn {
+  min-block-size: 26px;
+  font-size: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-2);
+}
+.tf-action.n-button:is(.flow-search-btn, .flow-scroll-bottom-btn) {
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+.tf-action.n-button.flow-search-btn { width: 28px; height: 28px; }
+.tf-action.n-button.flow-scroll-bottom-btn { position: absolute; width: 30px; height: 30px; }
+.tf-action.n-button:hover { color: var(--text-1); box-shadow: var(--shadow-pop); }
+@container transcript-find (max-width: 300px) {
+  .wb-find .tf-label { padding-inline: 3px; font-size: 12px; }
+  .wb-find .tf-icon { padding-inline: 3px; }
+}

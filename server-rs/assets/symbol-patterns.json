@@ -1,0 +1,70 @@
+[
+  [
+    "function",
+    "^[ \\t]*(?:export[ \\t]+)?(?:async[ \\t]+)?function[ \\t]+([A-Za-z_$][\\w$]*)[ \\t]*\\("
+  ],
+  [
+    "function",
+    "^[ \\t]*(?:export[ \\t]+)?(?:const|let|var)[ \\t]+([A-Za-z_$][\\w$]*)[ \\t]*(?::[^=\\n]{0,200})?=[ \\t]*(?:async[ \\t]*)?(?:\\([^)\\n]{0,400}\\)|[A-Za-z_$][\\w$]*)[ \\t]*=>"
+  ],
+  [
+    "class",
+    "^[ \\t]*(?:export[ \\t]+)?(?:abstract[ \\t]+)?class[ \\t]+([A-Za-z_$][\\w$]*)"
+  ],
+  [
+    "interface",
+    "^[ \\t]*(?:export[ \\t]+)?interface[ \\t]+([A-Za-z_$][\\w$]*)"
+  ],
+  [
+    "type",
+    "^[ \\t]*(?:export[ \\t]+)?type[ \\t]+([A-Za-z_$][\\w$]*)[ \\t]*="
+  ],
+  [
+    "enum",
+    "^[ \\t]*(?:export[ \\t]+)?enum[ \\t]+([A-Za-z_$][\\w$]*)"
+  ],
+  [
+    "function",
+    "^[ \\t]*(?:export[ \\t]+)?func[ \\t]+(?:\\([^)\\n]{0,200}\\)[ \\t]*)?([A-Za-z_]\\w*)"
+  ],
+  [
+    "function",
+    "^[ \\t]*(?:pub[ \\t]+)?(?:async[ \\t]+)?fn[ \\t]+([A-Za-z_]\\w*)"
+  ],
+  [
+    "struct",
+    "^[ \\t]*(?:pub[ \\t]+)?struct[ \\t]+([A-Za-z_]\\w*)"
+  ],
+  [
+    "enum",
+    "^[ \\t]*(?:pub[ \\t]+)?enum[ \\t]+([A-Za-z_]\\w*)"
+  ],
+  [
+    "class",
+    "^[ \\t]*(?:(?:public|private|protected|internal|open|final|abstract|static)[ \\t]+)*class[ \\t]+([A-Za-z_]\\w*)"
+  ],
+  [
+    "interface",
+    "^[ \\t]*(?:(?:public|private|protected|internal)[ \\t]+)*interface[ \\t]+([A-Za-z_]\\w*)"
+  ],
+  [
+    "function",
+    "^[ \\t]*(?:(?:public|private|protected|internal|static|final|override|virtual)[ \\t]+)*[\\w<>\\[\\],]+(?:[ \\t]+[\\w<>\\[\\],]+)*[ \\t]+([A-Za-z_]\\w*)[ \\t]*\\([^;()\\n]{0,300}\\)[ \\t]*\\{"
+  ],
+  [
+    "function",
+    "^[ \\t]*func[ \\t]+([A-Za-z_]\\w*)"
+  ],
+  [
+    "function",
+    "^[ \\t]*def[ \\t]+([A-Za-z_]\\w*[!?]?)"
+  ],
+  [
+    "function",
+    "^[ \\t]*(?:(?:public|private|protected|static)[ \\t]+)*function[ \\t]+([A-Za-z_]\\w*)"
+  ],
+  [
+    "function",
+    "^[ \\t]*(?:pub[ \\t]+)?(?:async[ \\t]+)?(?:unsafe[ \\t]+)?fn[ \\t]+([A-Za-z_]\\w*)"
+  ]
+]

@@ -1,0 +1,101 @@
+/* plan-20261216-letterpress：题名决定“正在处理什么”，悬停、面板打开、键盘焦点分开。 */
+.wb-shell .wb-header .titlebar-workspace-title {
+  font-size: clamp(14px,var(--ui-font-size,14px),18px);
+  font-weight: 620;
+  color: var(--text-1);
+}
+.wb-shell .wb-header .titlebar-workspace-project { color: var(--print-muted); }
+.wb-shell .wb-header .titlebar-workspace-project > span { font-size: var(--print-label); }
+/* 首页尚无会话，优先显示实际项目名，而不是把标签限制在视口的 14%。
+   会话区的重命名、工作树与操作菜单仍按 heading.css 独立分配。 */
+@container bar-title (max-width: 580px) {
+  .wb-shell .wb-header > .titlebar .titlebar-workspace:not([data-session]) {
+    flex: 1 1 0;
+    max-inline-size: none;
+    gap: var(--sp-2);
+  }
+  .wb-shell .wb-header .titlebar-workspace:not([data-session]) .titlebar-workspace-title {
+    flex: none;
+    max-inline-size: 42%;
+  }
+  .wb-shell .wb-header .titlebar-workspace:not([data-session]) .titlebar-workspace-project {
+    max-inline-size: min(20em,68%);
+  }
+}
+.wb-shell .wb-header .titlebar-rename { font-size: clamp(14px,var(--ui-font-size,14px),18px); }
+.wb-shell .wb-header :is(.titlebar-more-btn,.titlebar-folder-combo,.tb-wt-btn) {
+  border-radius: var(--r-md);
+}
+.wb-shell .wb-header :is(.titlebar-more-btn,.titlebar-folder-combo,.tb-wt-btn):is(:hover,[aria-expanded="true"]):not(:disabled) {
+  background-color: var(--print-soft);
+  color: var(--wb-ink);
+}
+.wb-shell .wb-header :is(.titlebar-btn,.tb-wt-btn):focus-visible {
+  outline: 2px solid var(--world-ring);
+  outline-offset: -2px;
+}
+.wb-shell .wb-header .titlebar-folder-combo[aria-expanded="true"] .titlebar-folder-caret { transform: rotate(180deg); }
+.wb-shell .wb-header .titlebar-folder-combo:not([aria-expanded="true"]) .titlebar-folder-caret { transform: none; }
+
+/* 输入框由工具区自行测量可用空间，不能通过改变按钮宽度来区分状态。 */
+.wb-shell .app-center .chat-panel-composer .composer-main:not(.is-drag-over) {
+  border-color: var(--print-rule);
+  box-shadow: 0 1px 2px var(--print-shadow);
+}
+:where(:root:not([data-pointer-focus])) .wb-shell .app-center .chat-panel-composer .composer-main:not(.is-drag-over):focus-within {
+  border-color: color-mix(in oklab, var(--world-ring) 48%, var(--print-rule));
+}
+.wb-shell .app-center .chat-panel-composer .composer-input {
+  caret-color: var(--wb-ink);
+  font-variant-ligatures: none;
+}
+.wb-shell .app-center .chat-panel-composer .composer-input::placeholder {
+  color: var(--print-muted);
+  opacity: 1;
+}
+.wb-shell .app-center .chat-panel-composer .cc-toolbar { position: relative; }
+.wb-shell .app-center .chat-panel-composer .cc-toolbar::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0 4px auto;
+  height: 1px;
+  background: var(--print-rule);
+}
+.wb-shell .app-center .chat-panel-composer .cc-toolbar :is(.cc-model-chip,.cc-mode-chip):not(.is-open) {
+  color: var(--wb-ink);
+  background-color: var(--print-wash);
+}
+.wb-shell .app-center .chat-panel-composer .cc-toolbar :is(.cc-chip,.cc-icon-btn,.cc-plus):not(.is-danger,:disabled):is(:hover,[aria-expanded="true"],.is-open) {
+  background-color: var(--print-soft);
+  color: var(--wb-ink);
+}
+.wb-shell .app-center .chat-panel-composer .cc-toolbar .cc-chip.is-danger { background-color: var(--error-soft); }
+.wb-shell .app-center .chat-panel-composer .composer-attach-chip {
+  color: var(--wb-ink);
+  background-color: var(--print-soft);
+  border-radius: var(--r-md);
+}
+.wb-shell .app-center .chat-panel-composer :is(.cc-toolbar,.composer-attach-chip) button:focus-visible {
+  outline: 2px solid var(--world-ring);
+  outline-offset: -2px;
+}
+.wb-shell .app-center .chat-panel-composer .cc-toolbar .cc-send:focus-visible {
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .wb-shell .wb-header :is(.titlebar-more-btn,.titlebar-folder-combo,.tb-wt-btn) {
+    transition: color var(--print-ease), background-color var(--print-ease);
+  }
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .wb-shell .wb-header .titlebar-folder-caret {
+    transition: transform var(--print-reveal);
+  }
+}
+@media (forced-colors: active) {
+  .wb-shell .wb-header :is(.titlebar-btn,.tb-wt-btn):focus-visible,
+  .wb-shell .app-center .chat-panel-composer :is(.cc-toolbar,.composer-attach-chip) button:focus-visible {
+    outline-color: Highlight;
+  }
+  :where(:root:not([data-pointer-focus])) .wb-shell .app-center .chat-panel-composer .composer-main:not(.is-drag-over):focus-within { border-color: Highlight; }
+  .wb-shell .app-center .chat-panel-composer .cc-toolbar::before { background: CanvasText; }
+}

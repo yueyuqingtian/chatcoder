@@ -1,0 +1,99 @@
+.wb-schedule .wa-directory {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding-block: var(--sp-3);
+}
+.wb-schedule .wa-directory > .n-input { flex: 0 1 220px; max-width: 100%; }
+.wb-schedule .wa-status-select {
+  display: flex;
+  gap: var(--sp-1);
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 3px;
+  max-width: 100%;
+  background: var(--print-surface);
+  border-radius: var(--r-md);
+}
+.wb-schedule .wa-status-select .n-button { min-height: var(--ctl-h-sm); padding-inline: var(--sp-2); }
+.wb-schedule .wa-status-select .n-button__content { gap: var(--sp-2); }
+.wb-schedule .wa-status-select .n-button small { font-size: var(--print-label); font-variant-numeric: tabular-nums; }
+.wb-schedule .wa-status-select .n-button[aria-pressed=true] {
+  background: var(--color-card);
+  font-weight: 620;
+  color: var(--wb-ink);
+  box-shadow: 0 0 0 1px var(--print-rule);
+}
+.wb-schedule .wa-no-match {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  width: 100%;
+  padding-block: var(--sp-4);
+  color: var(--print-muted);
+}
+.wb-schedule .wa-book:not(:empty) {
+  background: var(--color-card);
+  border: 1px solid var(--print-rule);
+  border-radius: var(--r-lg);
+}
+.wb-schedule .wa-book .wa-task {
+  position: relative;
+  padding: var(--sp-3) var(--print-space);
+  min-width: 0;
+  gap: var(--sp-3);
+}
+.wb-schedule .wa-book .wa-task:first-child { border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.wb-schedule .wa-book .wa-task:last-child { border-bottom: 0; border-end-start-radius: var(--r-lg); border-end-end-radius: var(--r-lg); }
+.wb-schedule .wa-book .wa-task:is(:hover,:focus-within) { background-color: var(--print-hover); }
+.wb-schedule .wa-book .wa-task:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: -2px; }
+.wb-schedule .wa-task[data-attention=true] .wa-status {
+  color: color-mix(in oklab,var(--error) 65%,var(--text-1));
+  font-weight: 600;
+}
+.wb-schedule .wa-book .wa-task p { margin: var(--sp-1) 0 0; line-height: 1.5; font-size: max(12px,var(--print-label)); }
+.wb-schedule .wa-book .wa-task .wa-times { color: var(--print-muted); gap: var(--sp-1) var(--sp-3); }
+.wb-schedule .wa-book .wa-task[data-on=false] strong { color: var(--print-muted); }
+.wb-schedule .wa-status { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.wb-schedule .wa-status::before {
+  content: "";
+  inline-size: 5px;
+  block-size: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.wb-schedule .wa-book .wa-commands { min-width: 0; max-width: 100%; }
+.wb-schedule .wa-book .wa-commands :is(.n-button,[role=switch]) { flex: 0 0 auto; }
+.wb-schedule .wa-book .wa-commands .n-button:last-child:not(:hover,:focus-visible) { color: var(--print-muted); }
+.wb-schedule .wa-book .wa-commands .n-button:last-child:is(:hover,:focus-visible) { color: var(--error); }
+.wb-schedule .wa-book + .n-pagination { flex-wrap: wrap; row-gap: var(--sp-2); margin-block-start: var(--sp-3); justify-content: center; }
+@container (max-width: 635px) {
+  .wb-schedule .wa-directory .n-input { flex: 1 1 100%; }
+  .wb-schedule .wa-status-select { width: 100%; }
+  .wb-schedule .wa-status-select .n-button { flex: 1 1 auto; }
+  .wb-schedule .wa-book .wa-commands { width: 100%; }
+  .wb-schedule .wa-book .wa-commands [role=switch] { margin-inline-end: auto; }
+  .wb-schedule .wa-book .wa-commands .n-button { padding-inline: var(--sp-2); }
+}
+@container (max-width: 385px) {
+  .wb-schedule .wa-status-select { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .wb-schedule .wa-book .wa-commands { display: grid; grid-template-columns: minmax(44px,auto) repeat(4,minmax(0,1fr)); }
+  .wb-schedule .wa-book .wa-commands .n-button { min-inline-size: 0; padding-inline: var(--sp-1); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-schedule .wa-status-select .n-button,
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-schedule .wa-book .wa-task {
+    transition: background-color var(--print-ease),color var(--print-ease);
+  }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-schedule .wa-status-button[aria-pressed=true] small {
+    animation: wa-filter-change var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes wa-filter-change { from { opacity: .65; translate: 0 2px; } }
+@media (forced-colors:active) {
+  .wb-schedule .wa-status-select .n-button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

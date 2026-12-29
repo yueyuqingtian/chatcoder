@@ -1,0 +1,386 @@
+/* plan-20261216-letterpress：翻开第一张工作笺。无开屏遮罩，内容与点击区在第一帧可用。 */
+.wb-home .es-hero-inner {
+  gap: clamp(22px, 4.6vh, 52px);
+  padding-block: clamp(14px, 3vh, 28px);
+}
+.wb-shell .wb-home .es-hero { overflow: auto; overscroll-behavior: contain; }
+.wb-shell .wb-home .es-hero:has(.es-ws-anchor .ui-pop) { overflow: visible; }
+.wb-home .es-headline { gap: var(--sp-3); }
+.wb-home .es-title {
+  font-family: var(--wb-font);
+  font-weight: 630;
+  font-size: clamp(22px, 3.15cqi, 32px);
+  line-height: 1.32;
+  text-wrap: balance;
+  letter-spacing: -.022em;
+}
+.wb-home .wb-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--wb-ink);
+  font: 680 15px/1.4 var(--wb-font);
+  letter-spacing: -.035em;
+}
+.wb-home .es-sub-ws { gap: 8px; color: var(--print-muted); }
+.wb-home .es-ws-trigger.btn {
+  border-color: transparent;
+  background: var(--print-wash);
+  color: var(--wb-ink);
+}
+.wb-home .es-ws-trigger.btn:is(:hover,:focus-visible,.is-open) {
+  border-color: var(--wb-rule);
+  background: var(--print-soft);
+}
+.wb-home .wb-start, .wb-home .wb-actions { position: relative; z-index: 1; }
+.wb-home .wb-caption, .wb-home .wb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wb-home .wb-caption {
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: var(--ui-font-size);
+  color: var(--text-1);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.wb-caption small {
+  margin-inline-start: 12px;
+  color: var(--print-muted);
+  font-size: var(--print-label);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.wb-home .wb-caption .n-button {
+  color: var(--print-muted);
+  font-size: var(--print-label);
+  font-weight: 400;
+  min-height: 24px;
+}
+.wb-home .wb-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.wb-home .wb-steps .n-button {
+  min-width: 0;
+  height: auto;
+  min-height: 70px;
+  /* 就绪状态改变时前景和背景成对切换。反色同时渐变会在中间数帧内互相抵消。 */
+  transition-property: box-shadow, border-color, transform;
+  padding: 12px clamp(8px, 1.35cqi, 16px);
+  justify-content: flex-start;
+  border-radius: var(--r-lg);
+}
+.wb-home .wb-steps .n-button:not([aria-current]) {
+  background: var(--wb-surface);
+  box-shadow: inset 0 0 0 1px var(--print-rule);
+  color: var(--text-1);
+}
+.wb-home .wb-steps .n-button:not([aria-current]) .print-glyph { color: var(--wb-ink); }
+.wb-home .wb-steps .n-button[aria-current] { box-shadow: var(--print-lift); }
+.wb-home .wb-steps .n-button__content {
+  display: flex;
+  gap: clamp(7px, 1cqi, 12px);
+  align-items: center;
+  justify-content: start;
+  text-align: start;
+  white-space: normal;
+  width: 100%;
+  min-width: 0;
+}
+.wb-steps .print-step-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  font-size: var(--print-label);
+  line-height: 1.45;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.print-step-copy strong { font-size: var(--ui-font-size); font-weight: 600; }
+.wb-steps .n-button:not([aria-current]) .print-step-copy span { color: var(--print-muted); }
+.wb-steps .n-button[aria-current] svg:last-child { margin-inline-start: auto; }
+.wb-home .wb-actions .n-button { min-height: 32px; color: var(--print-muted); }
+.wb-home .wb-resume { display: flex; margin-inline-start: auto; }
+.wb-home .wb-caption .n-button:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: 2px;
+}
+@container home (max-width: 740px) {
+  .wb-home .wb-resume { margin-inline-start: 0; }
+}
+.wb-actions .n-button__content { gap: 8px; }
+.wb-home .wb-actions .print-glyph { color: var(--wb-ink); }
+.wb-home .wb-actions kbd {
+  padding: 3px 6px;
+  font: 500 11px/1.3 var(--print-type);
+  color: var(--print-muted);
+  background: var(--wb-surface);
+  border: 1px solid var(--print-rule);
+  border-radius: var(--r-md);
+}
+/* 统计从主操作中退后；保留 53 周、浮层、日期、加载和失败入口，不用示例数据冒充活动。 */
+.wb-home .es-usage {
+  border: 0;
+  border-radius: 0;
+  border-block-start: 1px solid var(--print-rule);
+  padding: var(--print-space) 0 0;
+  background: transparent;
+  box-shadow: none;
+  --heat-empty: color-mix(in oklab, var(--text-1) 8%, var(--bg-panel));
+}
+.wb-home .es-usage-head { margin-bottom: 0; }
+/* 两个等宽数据维度沿用分段滑块，不需要额外观察字体与容器宽度。 */
+.wb-home .wb-activity-tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(max-content, 1fr));
+  max-width: 100%;
+}
+.wb-activity-tabs .ui-seg-thumb {
+  left: 3px;
+  width: calc(50% - 4px);
+}
+.wb-activity-tabs[data-metric="sessions"] .ui-seg-thumb {
+  transform: translateX(calc(100% + 2px));
+}
+.wb-activity-tabs .ui-seg-item { justify-content: center; }
+.wb-home .wb-activity-tabs .ui-seg-item:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  .wb-home .wb-starters .n-button { border: 1px solid ButtonText; }
+  .wb-activity-tabs [aria-selected="true"] { text-decoration: underline; }
+}
+.wb-home .es-usage-summary { gap: 8px; color: var(--print-muted); }
+.wb-home .es-usage-summary svg { color: var(--wb-ink); }
+.wb-home .es-usage-summary strong { font-size: var(--ui-font-size); }
+.wb-home .es-heat-months, .wb-home .es-legend { color: var(--print-muted); }
+/* 月标按日历本身的宽度决定密度，不能用全窗口或主栏宽度代理。 */
+.es-usage .es-heat-months[data-axis] {
+  container:month-axis / inline-size;
+  font-size:clamp(11px,var(--print-label,11px),12px);
+  font-variant-numeric:tabular-nums;
+}
+.es-heat-months[data-axis=start] {--axis-align:start;}
+.es-heat-months[data-axis=center] {--axis-align:center;}
+.es-heat-months[data-axis=end] {--axis-align:end;}
+.es-usage .es-heat-months[data-axis] > span:nth-child(n) {
+  display:block;
+  justify-self:var(--axis-align);
+}
+@container month-axis (max-width:510px) {
+  .es-usage .es-heat-months[data-axis] > span:nth-last-child(even) {display:none;}
+  .es-usage .es-heat-months[data-axis] > span:last-child {justify-self:end;}
+}
+@container month-axis (max-width:310px) {
+  .es-usage .es-heat-months[data-axis] > span:nth-last-child(4n + 3) {display:none;}
+}
+.wb-home .es-usage-foot { font-size: var(--print-label); }
+.wb-home .es-usage[data-activity="empty"] {
+  --heat-empty: color-mix(in oklab, var(--wb-ink) 7%, var(--bg-panel));
+}
+.wb-home .es-composer { min-width: 0; }
+.wb-home .composer { box-shadow: none; }
+.wb-home .wb-starters {
+  align-items: center;
+  min-width: 0;
+  row-gap: 6px;
+}
+.wb-home .wb-starter-hint {
+  font-size: var(--print-label);
+  line-height: 1.5;
+  color: var(--print-muted);
+  margin-inline-end: 2px;
+}
+.wb-home .wb-starters .n-button {
+  min-height: 28px;
+  border-radius: var(--r-md);
+  padding-inline: 10px;
+  font-size: var(--print-label);
+}
+.wb-starters .n-button__content { gap: 6px; }
+.wb-home .wb-starters .n-button:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: 2px;
+}
+/* 首次加载时应用层的 min-width:360px 会把发送键推到卡片外。
+   使用首页容器而非整窗宽度；上方日历和下方输入框共享可缩边距。 */
+.es-home .es-composer .composer { min-inline-size: 0; }
+@container home (max-width: 510px) {
+  .es-home .es-hero-inner, .es-home .es-composer .composer {
+    /* 各自的父容器均已扣除滚动槽。cqi 会被新建的 guide-panel 二次解析。 */
+    padding-inline: clamp(var(--sp-3), calc(12% - 28px), 32px);
+  }
+  .wb-home .wb-starter-hint { display: none; }
+  .wb-home .wb-starters {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    align-items:stretch;
+    gap:4px;
+  }
+  .wb-home .wb-starters .n-button {
+    height:auto;
+    min-width:0;
+    padding:5px 3px;
+  }
+  .wb-home .wb-starters .n-button__content {
+    min-width:0;
+    line-height:1.3;
+    white-space:normal;
+    gap:3px;
+    text-wrap:balance;
+  }
+  :root[data-lang="en"] .wb-home .wb-starters .n-button__content { flex-direction:column; }
+}
+@container home (max-width: 740px) {
+  :root[data-lang="en"] .wb-home .wb-starter-hint { display: none; }
+}
+.wb-home .es-starters :is(.btn,.n-button) {
+  border-color: transparent;
+  background: var(--print-wash);
+  color: var(--text-1);
+}
+.wb-home .es-starters :is(.btn,.n-button) svg { color: var(--wb-ink); }
+.wb-home .es-starters :is(.btn,.n-button):is(:hover,:focus-visible):not(:disabled) {
+  border-color: var(--wb-rule);
+  background: var(--print-soft);
+}
+.wb-shell[data-size="xs"] .wb-home .es-title { font-size: clamp(18px, 6cqi, 24px); }
+@container home (max-width: 680px) {
+  .wb-steps .n-button[aria-current] svg:last-child { display: none; }
+  .wb-home .wb-steps .n-button { padding-inline: 10px; }
+  .wb-home .es-welcome { gap: 16px; }
+  .wb-home .wb-actions { gap: 4px; }
+}
+@container home (max-width: 740px) {
+  :root[data-lang="en"] .wb-home .wb-steps { grid-template-columns: 1fr; gap: 6px; }
+  :root[data-lang="en"] .wb-home .wb-steps .n-button { min-height: 42px; padding: 8px 12px; }
+  :root[data-lang="en"] .wb-home .print-step-copy { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+}
+@container home (max-width: 557px) {
+  .wb-home .wb-steps { grid-template-columns: 1fr; gap: 4px; }
+  .wb-home .wb-steps .n-button { min-height: 42px; padding: 8px 12px; }
+  .wb-steps .print-step-copy { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .wb-home .wb-actions { justify-content: center; }
+  .wb-home .es-sub-ws { flex-wrap: wrap; justify-content: center; }
+  .wb-home .es-hero-inner { gap: 16px; }
+}
+/* 编辑器固定在底部，矮窗先压缩日历格而非让最后一行卡在编辑器背后。 */
+@media (max-height: 840px) {
+  .wb-home .es-hero-inner { gap: clamp(12px, 2.1vh, 18px); padding-block: 8px; }
+  .wb-home .es-heat .n-heatmap :is(.n-heatmap__day-cell,.n-heatmap__empty-cell,.n-heatmap-rect) {
+    aspect-ratio: auto;
+    height: clamp(5px, calc(2vh - 8px), 9px);
+  }
+  .wb-home .es-usage { --cell-gap: 2px; }
+}
+@media (max-height: 720px) {
+  .wb-home .es-hero { padding-block: 8px; }
+  .wb-home .es-hero-inner { gap: 12px; padding-block: 4px; }
+  .wb-home .es-welcome .es-badge-wrap { font-size: 8px; }
+  .wb-home .es-hero { justify-content: flex-start; }
+  .wb-home .wb-steps .n-button { min-height: 0; padding-block: 8px; }
+  .wb-home .es-usage { gap: 4px; padding-top: 10px; }
+}
+/* 引导随欢迎区实际剩余高度折叠；保留编辑器和当前步骤，不按整窗猜测。 */
+@container home (max-width: 575px) {
+  .wb-shell .wb-home .es-hero { container: guide-panel / size; }
+}
+@container guide-panel (max-height: 450px) {
+  .wb-home .es-hero-inner:has(.wb-start) .es-badge-wrap { display: none; }
+  .wb-home .es-hero-inner:has(.wb-start) { gap: 12px; padding-block: 4px; }
+  .wb-home .wb-steps .n-button { min-height: 38px; padding-block: 6px; }
+  .wb-home .wb-steps .print-step-copy { row-gap: 2px; }
+  .wb-home .wb-caption { margin-bottom: 6px; }
+  .wb-home .wb-caption small { margin-inline-start: 6px; }
+  /* 短窗先放完整的统计切换键，左侧摘要可以自然折行。不要把按钮挤到滚动区的半截。 */
+  .wb-home .es-usage-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: start;
+    gap: 8px;
+  }
+  .wb-home .es-usage-summary { gap: 0 4px; align-self: center; }
+  .wb-home .wb-activity-tabs .ui-seg-item { padding-inline: 6px; }
+}
+@container guide-panel (max-height: 450px) and (max-width: 420px) {
+  .wb-home .es-usage-summary > svg { display: none; }
+}
+@container guide-panel (max-height: 355px) {
+  .wb-home .es-hero-inner:has(.wb-start) .es-title,
+  .wb-home .wb-steps .n-button:not([aria-current]) .print-step-copy span {
+    position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  .wb-home .wb-caption :is(small,.n-button) { font-size: 14px; }
+  .wb-home .wb-caption { font-size: 16px; margin-bottom: 4px; }
+  .wb-home .es-hero-inner:has(.wb-start) { gap: 8px; }
+  .wb-home .es-usage { padding-top: 4px; }
+}
+@container guide-panel (max-height: 282px) {
+  .wb-home .es-hero-inner:has(.wb-start) .wb-eyebrow { display: none; }
+  .wb-home .wb-steps .n-button { min-height: 34px; padding-block: 4px; }
+  .wb-home .wb-steps .print-step-copy span {
+    position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+}
+/* 只把无文字的色阶切换为系统色，正文和焦点仍完全交给强制配色模式。 */
+@media (forced-colors: active) {
+  .wb-home .es-usage :is(.es-heat,.es-legend i) {
+    forced-color-adjust: none;
+    --heat-empty: color-mix(in srgb, CanvasText 17%, Canvas);
+    --heat-1: color-mix(in srgb, CanvasText 38%, Canvas);
+    --heat-2: color-mix(in srgb, CanvasText 60%, Canvas);
+    --heat-3: color-mix(in srgb, CanvasText 82%, Canvas);
+    --heat-4: CanvasText;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wb-home .print-imprint path {
+    stroke-dasharray: 1;
+    animation: print-sign var(--dur-5) var(--ease-out) backwards;
+  }
+  .wb-home .print-imprint path:nth-child(2) { animation-delay: var(--dur-1); }
+  .wb-home .print-imprint path:last-child { animation-delay: var(--dur-3); }
+  .wb-home :is(.wb-start, .wb-actions) { animation: print-ready var(--print-reveal) backwards; }
+  .wb-home .wb-steps .print-glyph, .wb-home .es-starters svg { transition: transform var(--print-ease); }
+  .wb-steps button:is(:hover,:focus-visible)[aria-current] svg:last-child { transform: translateX(2px); }
+  .wb-steps button:is(:hover,:focus-visible):not([aria-current]) svg,
+  .wb-home .es-starters :is(.btn,.n-button):is(:hover,:focus-visible) svg { transform: translateY(-1px); }
+}
+@keyframes print-sign { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes print-ready { from { opacity: .82; } to { opacity: 1; } }
+
+/* 徽章是插画，不应让 8 枚圆点在键盘上拦住 8 次 Tab。保持大小、命中区和清晰焦点。 */
+.es-badge-wrap .es-dots .es-dot.n-button {
+  display: block;
+  width: 20px;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-ctl);
+}
+.es-badge-wrap .es-dot:focus-visible {
+  outline: 2px solid var(--wb-ink, var(--text-1));
+  outline-offset: -2px;
+}
+/* 共享 Dada 中最后一组是 Eyes。用单独的 translate 保留眨眼的 scale。 */
+.es-badge-wrap .bd-dada .dada > g:last-of-type {
+  translate: calc(var(--nx) * 4px) calc(var(--ny) * 3.2px);
+}
+.es-badge-wrap[data-minimal="true"] :is(.es-badge,.es-badge-seal,.es-badge-tilt,.es-badge-flip) {
+  transform: none;
+}
+.es-badge-wrap[data-minimal="true"] .bd-dada { transform: translate(-50%, -50%); }
+.es-badge-wrap[data-minimal="true"] * { animation: none !important; }
+@media (forced-colors: active) {
+  .es-badge-wrap .es-dot[aria-current="true"] { outline: 1px solid Highlight; }
+  .es-badge-wrap .es-dot:focus-visible { outline: 2px solid ButtonText; }
+}

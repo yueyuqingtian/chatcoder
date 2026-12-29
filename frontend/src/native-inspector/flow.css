@@ -1,0 +1,30 @@
+.ni-workflow { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; contain:layout style; container:ni-workflow / inline-size; }
+/* plan-fix24-10：消息流内嵌工作流卡不自带滚动容器与滚轮锁，避免鼠标移入卡内时无法滚动外部消息流。 */
+.ni-workflow.is-inline { flex:none; overflow:visible; overscroll-behavior:auto; }
+.ni-workflow.is-inline .wf-conflict-body { overscroll-behavior:auto; }
+.ni-workflow .ni-top strong { margin-right:auto; }
+.ni-workflow .ni-top small { color:var(--text-2); font-variant-numeric:tabular-nums; }
+.ni-workflow .ni-top { display:flex; align-items:center; gap:var(--sp-2); padding:var(--sp-2) var(--sp-3); flex-wrap:wrap; }
+.ni-workflow :is(.wf-actions,.ni-starters,.ni-flow-meta) { display:flex; align-items:center; flex-wrap:wrap; gap:var(--sp-1); }
+.ni-workflow .ni-starters { padding-inline:var(--sp-3); padding-bottom:var(--sp-2); }
+.ni-workflow .ni-flow-content { min-width:0; padding:12px; overflow-wrap:anywhere; }
+.ni-flow-content .wf-detail-top { display:flex; align-items:center; justify-content:space-between; gap:var(--sp-2); flex-wrap:wrap; }
+.ni-flow-content .wf-summary { padding-inline:0; }
+.ni-flow-content .wf-detail-note:empty { display:none; }
+.ni-flow-content :is(.wf-actions,.wf-gate,.wf-flow) { margin-block:var(--sp-2); }
+.ni-flow-content :is(.wf-flow-title,h4) { font-size:var(--fs-body); font-weight:550; margin:0; }
+.ni-flow-content .ni-flow-meta { padding-top:var(--sp-3); border-top:1px solid var(--border-light); justify-content:space-between; }
+.ni-flow-error { overflow-wrap:anywhere; padding:var(--sp-2) var(--sp-3); }
+div.ni-flow-error { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
+.ni-flow-modal { max-height:90vh; overflow:auto; overflow-wrap:anywhere; }
+.ni-flow-modal .n-card__footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--sp-2); }
+.ni-flow-plan { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:var(--sp-1); margin-block:var(--sp-2); font-size:var(--fs-body); }
+.ni-flow-plan > span:not(:first-child) { color:var(--text-2); }
+.ni-flow-plan .n-select { margin-block:var(--sp-1); }
+.ni-flow-modal p { margin:0 0 var(--sp-2); white-space:pre-wrap; }
+.ni-flow-modal .ni-changes { max-height:48vh; overflow:auto; }
+.ni-flow-modal .ni-flow-body { max-height:26vh; overflow:auto; padding:var(--sp-2); background:var(--bg-hover); }
+.ni-workflow :is(button,[tabindex]):focus-visible { outline:2px solid var(--wb-ink); outline-offset:-2px; }
+@media (prefers-reduced-motion:reduce) {
+  .ni-workflow :is(.wf-run,.wf-attempt,.wf-step) { transition:none;animation:none; }
+}

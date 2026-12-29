@@ -1,0 +1,166 @@
+/* 选择本机目录，不暗示上传。对话框挂在 body，不能依赖 .wb-shell 上的局部令牌。 */
+.wb-workspace-part, .wb-merge {
+  --wb-ink: var(--world-ink, var(--text-1));
+  --print-soft: var(--world-quiet, var(--bg-hover));
+}
+.wb-workspace-part .pd-drop {
+  display: grid;
+  grid-template-columns: 38px minmax(0,1fr);
+  gap: 3px 12px;
+  width: 100%;
+  min-block-size: 82px;
+  align-content: center;
+  padding: 14px 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--r-lg);
+  background: color-mix(in oklab, var(--text-1) 1.5%, var(--bg-panel));
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease-standard), border-color var(--dur-2) var(--ease-standard);
+}
+.wb-workspace-part .pd-drop-main { display: contents; }
+.wb-workspace-part .pd-drop-ic {
+  grid-row: 1 / span 2;
+  inline-size: 34px;
+  block-size: 34px;
+  align-items: center;
+  justify-content: center;
+  background: var(--print-soft);
+  color: var(--wb-ink);
+  border-radius: var(--r-md);
+}
+.wb-workspace-part .pd-drop-ic > svg { inline-size: 20px; block-size: 20px; }
+.wb-workspace-part .pd-drop-title { font-size: var(--fs-label); font-weight: 500; }
+.wb-workspace-part .pd-drop-sub { font-size: var(--fs-sm); line-height: 1.45; color: var(--text-2); }
+.wb-workspace-part .pd-drop:hover:not(:disabled,.is-invalid) {
+  background-color: var(--print-soft);
+  border-color: var(--wb-ink);
+}
+.wb-workspace-part .pd-drop:is(:hover,:focus-visible,.is-over):not(:disabled) .pd-drop-ic {
+  background-color: var(--world-solid);
+  color: var(--bg-panel);
+}
+.wb-project-fields .pd-icons {
+  grid-template-columns: repeat(auto-fit,minmax(30px,1fr));
+  margin-inline: 0;
+}
+.wb-project-fields .pd-icon-cell {
+  inline-size: 100%;
+  block-size: 32px;
+  min-inline-size: 0;
+  aspect-ratio: auto;
+}
+.wb-project-fields .pd-icons .pd-icon-cell[aria-checked=true] { color: var(--text-1); }
+.wb-project-fields .pd-colors { padding: 5px 4px; gap: 10px; }
+.wb-project-fields .pd-color { inline-size: 24px; block-size: 24px; }
+.wb-project-fields .pd-colors .pd-color:focus-visible { outline-offset: 3px; outline-color: var(--world-ring); }
+.wb-project-fields .pd-icons .pd-icon-cell:focus-visible { outline-color: var(--world-ring); }
+.wb-project-fields .pd-index { align-items: start; }
+.wb-project-fields .pd-index-desc { color: var(--text-2); }
+.wb-project-fields .pd-icon-cell:is(:hover,:focus-visible),
+.wb-source-folders .pd-fb-row:is(:hover,:focus-visible) { color: var(--wb-ink); background: var(--print-soft); }
+.wb-source-folders .pd-fb-crumb.is-current { font-weight: 500; color: var(--wb-ink); }
+.wb-source-folders .pd-fb-cur { color: var(--text-2); }
+.wb-source-folders .pd-fb-list { block-size: clamp(120px,22dvh,190px); }
+.wb-source-folders .pd-fb-row { min-block-size: 33px; block-size: auto; }
+.wb-source-folders .pd-fb-row .pd-fb-name { line-height: 1.45; }
+.wb-source-folders .pd-fb-foot .n-button--primary-type { flex: none; }
+.pd-dialog .ui-dialog-footer, .wb-merge .ui-dialog-footer {
+  border-block-start: 1px solid var(--border-light);
+  padding-block-start: 12px;
+}
+
+/* 表单只有一圈；由完整输入框承载，不给原生 input 再描第二圈。 */
+:is(.wb-workspace-part,.wb-merge) .wb-source-search .n-input input:focus-visible,
+.wb-tree-body .wb-tree-field .n-input input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+:is(.wb-workspace-part,.wb-merge) .wb-source-search .n-input:focus-within,
+.wb-tree-body .wb-tree-field .n-input:not(.n-input--error-status):focus-within {
+  outline: 2px solid var(--world-ring);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+:is(.wb-workspace-part,.wb-merge) .wb-source-search [role=status] {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+}
+:is(.wb-workspace-part,.wb-merge) .wb-source-pages {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  padding: 5px 2px;
+}
+.wb-tree-body .wb-tree-caption.ui-inset {
+  display: grid;
+  grid-template-columns: 24px minmax(0,1fr);
+  gap: 8px;
+  padding: 10px 12px;
+}
+.wb-tree-body .wb-tree-caption svg {
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 2px 0 0;
+  color: var(--wb-ink);
+}
+.wb-tree-body .wb-tree-caption strong { font-weight: 500; }
+.wb-tree-body .wb-tree-caption p { font-size: var(--fs-sm); line-height: 1.55; }
+.wb-tree-body .wtc-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,14em),1fr));
+  gap: var(--sp-3);
+}
+.wb-tree-body .wtc-base { grid-column: 1 / -1; min-inline-size: 0; }
+.wb-tree-body .wtc-hint { color: var(--text-2); line-height: 1.5; }
+.wb-tree-body .wtc-repo { padding: 8px 10px; background: var(--bg-panel); }
+.wb-tree-body .wtc-repo.is-picked { background: var(--print-soft); }
+.wb-tree-body .wtc-repo:not(.is-disabled):hover { border-color: var(--wb-ink); }
+.wb-tree-body .wtc-repo-main { min-inline-size: 0; }
+.wb-tree-body .wtc-repo-name {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.wb-tree-body .wtc-repo-tag { display: inline-block; margin-inline-start: 4px; }
+.wb-tree-body .wtc-repo-side { min-inline-size: 0; }
+.wb-tree-body .wtc-repo-dirty { white-space: normal; overflow-wrap: anywhere; }
+.wb-tree-body .wtc-repo input:focus-visible { outline: none; }
+.wb-tree-body .wtc-repo:focus-within { outline-color: var(--world-ring); }
+.wb-merge .merge-filelist-hint {
+  background: transparent;
+  padding-inline: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+.wb-merge .merge-scope {
+  gap: 8px;
+  background-color: var(--surface-inset);
+  border-color: var(--surface-inset-border);
+}
+.wb-merge .merge-scope-hint { color: var(--text-2); line-height: 1.55; }
+.wb-merge .merge-file-path:focus-visible {
+  outline: 2px solid var(--world-ring);
+  outline-offset: 1px;
+  border-radius: var(--r-xs);
+}
+.wb-merge .merge-file-row { min-block-size: 36px; padding-inline: 10px; }
+.wb-merge .merge-file-row:focus-within { background: var(--print-soft); }
+.wb-merge button.n-button:focus-visible { outline: 2px solid var(--world-ring); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  .wb-workspace-part .pd-drop .pd-drop-ic, .wb-project-fields .pd-icon-cell .proj-ic svg,
+  .wb-project-fields .pd-color:hover {
+    transition: none;
+    transform: none;
+  }
+}
+@media (forced-colors: active) {
+  .wb-project-fields .pd-icon-cell.is-active, .wb-project-fields .pd-color.is-active { outline: 1px dashed Highlight; }
+  .wb-workspace-part .pd-drop .pd-drop-ic { color: ButtonText; }
+  .wb-workspace-part .wtc-repo.is-picked { border-color: Highlight; }
+  :is(.wb-workspace-part,.wb-merge) .wb-source-search .n-input:focus-within,
+  .wb-tree-body .wb-tree-field .n-input:focus-within, .wb-tree-body .wtc-repo:focus-within,
+  .wb-project-fields .pd-colors .pd-color:focus-visible { outline-color: Highlight; }
+}

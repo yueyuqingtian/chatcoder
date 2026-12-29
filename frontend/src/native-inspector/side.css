@@ -1,0 +1,32 @@
+/* plan-ui06-1 引用选择器以对话区为定位基准，保留旧版顶部标签和底部输入卡的留白。 */
+.ni-side { position:relative; flex:1; overflow:hidden; contain:layout style; }
+.ni-side .wb-side-head { flex:none; }
+.ni-side .sd-head-ops { display:flex; gap:2px; align-items:center; }
+.ni-side .sd-head-ops .n-button { width:24px; height:24px; padding:0; }
+.ni-side .sd-tabs .sd-tab { padding-inline:8px; height:26px; font:inherit; font-size:12px; }
+.ni-side .sd-tab.is-active { color:var(--action-ink); background:var(--action-tint); font-weight:600; }
+.ni-side .ntr-page { width:100%; max-width:var(--content-max-w, 720px); margin-inline:auto; padding-inline:12px; box-sizing:border-box; }
+.ni-side .sd-composer.writing-surface { width:100%; max-width:var(--content-max-w, 720px); margin-inline:auto; min-height:0; max-height:48%; overflow:auto; box-sizing:border-box; }
+/* plan-20261229-at-mentions：滚动限制仅作用在草稿区，避免侧栏滚动容器截去整块菜单。 */
+.ni-side .sd-composer.writing-surface:has(.native-inline-mention) {overflow:visible;position:relative;z-index:3}
+.ni-side .sd-composer .native-composer.composer-main {padding:var(--sp-3);max-height:100%}
+.ni-side .sd-composer .ni-side-files .n-button {max-width:100%;min-width:0;flex:none}
+.ni-side .sd-composer .ni-side-files .n-button__content {display:block;overflow:hidden;text-overflow:ellipsis;line-height:1.4}
+.ni-side .sd-composer .cc-toolbar {min-width:0;flex-wrap:wrap;gap:4px}
+.ni-side .sd-composer .cc-toolbar .cc-model-chip {max-width:min(40cqi,165px);min-width:0}
+.ni-side .sd-composer .cc-toolbar :is(.cc-mode-chip,.cc-approval-chip) {padding-inline:4px}
+.ni-side .sd-composer .input-stack {min-width:0}
+.ni-side .ntr-decision {right:auto;width:calc(100% - 24px);margin:8px auto 12px}
+.ni-side-files { display:flex; overflow:auto; gap:4px; }
+.ni-side-mask { position:absolute; inset:0; z-index:20; }
+.ni-side-mask .wb-side-picker { background:var(--bg-panel); border:1px solid var(--border); border-radius:var(--r-pop); max-height:calc(100% - 16px); overflow:hidden; box-shadow:0 2px 10px rgb(0 0 0 / 7%); }
+.ni-side-mask .sd-pick-main { display:grid; min-width:0; gap:4px; line-height:1.5; }
+.ni-side-mask .ni-side-more { align-self:center; margin-block:4px; flex:none; }
+.ni-side-mask :is(.sd-picker-head,.sd-picker-foot) { flex:none; flex-wrap:wrap; gap:8px; }
+.sd-float-enter-active,.sd-float-leave-active { transition:opacity var(--dur-2),transform var(--dur-2); }
+.sd-float-enter-from,.sd-float-leave-to { opacity:0; transform:translateY(-4px); }
+@container side (max-width:310px) {
+  .ni-side .sd-head { flex-wrap:wrap; padding-block:4px; gap:4px; }
+  .ni-side .sd-head-ops { margin-inline-start:auto; }
+  .ni-side .sd-context-sub { display:none; }
+}

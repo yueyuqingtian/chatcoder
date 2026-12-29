@@ -1,0 +1,100 @@
+/* 常规和外观的分组密度随正文列改变，不依赖桌面宽度或固定侧栏。 */
+/* 按已选页分配内容宽度，避免每次读数变动都回溯整页。宠物页的网页说明和桌面控件共用标题轴线。 */
+.wb-shell .pref-book {
+  --pref-pad: clamp(12px, 2.4cqi, 22px);
+  --pref-face: var(--bg-elevated, var(--wb-surface));
+  --pref-body: max(12px, calc(var(--ui-font-size) - 1px));
+}
+.wb-shell .pref-book .gen-groups,
+.wb-shell .wb-appearance.pref-book { display:grid; gap:clamp(18px,2.5cqi,24px); }
+.wb-shell .pref-book .pref-guide {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px;
+  min-width:0; padding-bottom:12px; border-bottom:1px solid var(--print-rule);
+}
+.pref-guide nav { min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.pref-guide nav .n-button {
+  color:var(--wb-ink); font-size:var(--pref-body);
+  padding-inline:10px; min-height:32px; border-radius:var(--r-md);
+}
+.pref-guide .n-button__content { gap:7px; }
+.wb-shell .pref-book .pref-head {
+  display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap;
+  margin:0 0 8px; min-width:0;
+}
+.wb-shell .pref-book .pref-head h3 {
+  margin:0; margin-inline-end:auto; min-width:0; scroll-margin-block-start:16px;
+  color:var(--text-strong); font-size:max(16px, calc(var(--ui-font-size) + 2px)); font-weight:630;
+  letter-spacing:-.015em; line-height:1.45;
+}
+.pref-book :is(.pref-guide .n-button,.pref-top,[data-chapter]):focus-visible {
+  outline:2px solid var(--wb-ink); outline-offset:2px; border-radius:var(--r-sm);
+}
+.pref-book .pref-top { min-width:30px; min-height:30px; padding:0; color:var(--print-muted); }
+.pref-book .pref-top .print-glyph { transform:rotate(90deg); }
+.wb-shell .pref-book .pref-list {
+  /* plan-20261223-batch8：横向内边距移到行内，分隔线与卡片左右边 100% 对齐。 */
+  min-width:0; padding:0; overflow:hidden;
+  background:var(--pref-face); border:1px solid var(--print-rule); border-radius:var(--r-lg);
+}
+.wb-shell .pref-book .pref-list > :is(.gen-row,.ap-row) {
+  min-width:0; position:relative;
+  padding-block:clamp(12px,1.7cqi,16px); padding-inline:var(--pref-pad); border-color:var(--print-rule);
+  gap:12px clamp(16px,4cqi,34px);
+}
+.wb-shell .pref-book .pref-list :is(.gen-row,.ap-row) strong { font-weight:560; }
+.wb-shell .pref-book .pref-list :is(.gen-row,.ap-row) p:not([role]) {
+  color:var(--print-muted); margin:3px 0 0; font-size:var(--pref-body); line-height:1.52;
+}
+.pref-book .pref-list > div:focus-within > div:first-child strong { color:var(--wb-ink); }
+.wb-shell .pref-book .gen-receipt {
+  position:static; margin:0; margin-inline-start:auto;
+  flex-wrap:wrap; font-size:var(--pref-body); gap:7px;
+}
+.wb-shell .pref-book .gen-receipt[role=alert] { color:var(--error); }
+.wb-shell .pref-book .pref-list.gen-downloads { padding:14px var(--pref-pad); }
+.pref-book .gen-downloads p { margin-block-start:0; }
+.pref-book .gen-downloads .gen-actions { margin-top:12px; }
+.wb-shell .pref-book .gen-keys { display:flex; flex-wrap:wrap; gap:8px 20px; margin-top:10px; }
+.pref-book .gen-keys span { display:inline-flex; align-items:center; gap:8px; color:var(--text-1); }
+.pref-book .gen-keys kbd { background:var(--print-surface); white-space:nowrap; }
+.wb-shell .pref-book .gen-range>span { font-size:var(--pref-body); color:var(--text-1); }
+.pref-book .gen-control>.n-select,.pref-book .gen-control>.n-input,.pref-book .gen-range {
+  width:clamp(236px, 38cqi, 308px);
+}
+@container (max-width:660px) {
+  .wb-shell .pref-book .gen-receipt { margin-inline-start:0; }
+  .wb-shell .pref-book .pref-list > :is(.gen-row,.ap-row) { gap:9px 14px; }
+  .pref-book .gen-control>.n-select,.pref-book .gen-control>.n-input,.pref-book .gen-range { width:100%; }
+}
+@container (max-width:440px) {
+  .pref-guide nav { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .pref-guide nav .n-button { justify-content:flex-start; padding-inline:4px; height:auto; min-height:34px; }
+  .pref-guide nav .n-button__content { white-space:normal; text-align:start; gap:6px; line-height:1.35; }
+  .pref-book .pref-guide .n-button .print-glyph { width:15px; }
+  .wb-shell .pref-book .pref-head { gap:6px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .pref-book .pref-list > :is(.gen-row,.ap-row):focus-within::before {
+    animation:pref-enter var(--print-reveal) backwards;
+  }
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .pref-guide .print-glyph {
+    transition:transform var(--print-ease);
+  }
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .pref-guide button:is(:hover,:focus-visible) .print-glyph {
+    transform:translateY(-1px);
+  }
+}
+@keyframes pref-enter { from { transform:scaleY(.42); opacity:.35; } to { transform:scaleY(1); opacity:1; } }
+@media (forced-colors:active) {
+  .pref-book .pref-list { border-color:CanvasText; }
+  .pref-book :is(.pref-guide button,.pref-top,[data-chapter]):focus-visible { outline-color:Highlight; }
+}
+
+/* plan-ui02-1 老版常规页与外观页采用同一组卡片内边距和表单行高。 */
+.wb-shell .pref-book { --pref-face:var(--bg-hover); --pref-pad:var(--sp-5); }
+.wb-shell .pref-book .gen-groups,.wb-shell .wb-appearance.pref-book { gap:var(--sp-5); }
+.wb-shell .pref-book .pref-list > :is(.gen-row,.ap-row) { padding-block:var(--sp-4); padding-inline:var(--pref-pad); min-height:70px; }
+.wb-shell .pref-book .gen-control > :is(.n-input,.n-select) { width:220px; }
+.wb-shell .pref-book .gen-control > .gen-language { width:70px; }
+.wb-shell .pref-book .gen-control :is(.n-input,.n-base-selection) { --n-height:var(--btn-h-md,32px) !important; }
+.wb-shell .pref-book .gen-control .n-switch { --n-rail-width:36px !important; --n-rail-height:20px !important; --n-button-width:16px !important; --n-button-height:16px !important; }

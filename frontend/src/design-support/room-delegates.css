@@ -1,0 +1,37 @@
+.wb-room-agents .co-delegate-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.wb-room-agents .co-find-failure {
+  margin-inline-start: auto;
+  color: color-mix(in oklab,var(--error) 63%,var(--text-1));
+  padding-inline: var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 590;
+}
+.wb-room-agents .co-process-toggle {
+  min-height: 30px;
+  scroll-margin-block: 56px 72px;
+}
+.wb-room-agents .co-process-toggle[aria-expanded=true] .co-delegate-title { color: var(--text-1); }
+.wb-room-agents .co-process-toggle:focus-visible { outline-offset: -2px; }
+.wb-room-agents .co-delegate-state { font-variant-numeric: tabular-nums; }
+.wb-room-agents .co-delegate-error {
+  padding: var(--sp-2);
+  background: color-mix(in oklab,var(--error) 8%,transparent);
+  color: color-mix(in oklab,var(--error) 63%,var(--text-1));
+  line-height: 1.55;
+  border-radius: var(--r-md);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.wb-room-agents .co-delegate-note { line-height: 1.55; overflow-wrap: anywhere; }
+.wb-room-agents .co-delegate-note strong { font-size: var(--fs-sm); font-weight: 570; color: var(--text-2); }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-room-agents .co-process-toggle[data-tool-state=fail]:focus .co-delegate-state {
+    animation: failure-land var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes failure-land { from { transform: translateY(2px); opacity: .65; } }

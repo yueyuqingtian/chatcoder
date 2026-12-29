@@ -1,0 +1,80 @@
+"""模式/权限/二级拓展菜单：仅浏览和插入本地草稿，不改变执行模式、权限，不发送。"""
+from menu_fixture import open_shell,btn,expect
+
+with open_shell() as c:
+    page,prompt=c.page,c.prompt
+    plus=btn(c.composer,"模式、目标与拓展")
+    primary=page.locator(".cc-plus-pop")
+    secondary=page.locator(".cc-ext-pop")
+    options=secondary.get_by_role("option")
+    keyword=secondary.get_by_role("combobox",name="搜索技能")
+    approval=c.composer.locator(".cc-approval-chip")
+    approval_menu=page.locator(".cc-approval-pop")
+    prompt.fill("保留这段草稿")
+    plus.click()
+    modes=primary.get_by_role("menuitemradio")
+    expect(modes.first).to_be_visible()
+    assert modes.count()>=4
+    assert primary.locator('[aria-checked="true"]').count()==1
+    opener=primary.locator(".cc-ext-row").nth(1).get_by_role("menuitem")
+    modes.first.press("End")
+    expect(primary.get_by_role("menuitem").last).to_be_focused()
+    page.keyboard.press("Home")
+    expect(modes.first).to_be_focused()
+    opener.press("ArrowRight")
+    expect(keyword).to_be_focused()
+    expect(options.first).to_have_attribute("aria-setsize","1200")
+    assert 0<options.count()<36
+    keyword.fill("文档整理 0789")
+    expect(options).to_have_count(1)
+    keyword.press("ArrowDown")
+    expect(options.first).to_have_attribute("aria-selected","true")
+    keyword.press("Escape")
+    expect(keyword).to_be_hidden()
+    expect(opener).to_be_focused()
+    opener.press("ArrowRight")
+    expect(keyword).to_be_focused()
+    for _ in range(31):
+        keyword.press("ArrowDown")
+    active=secondary.locator('[role=option][aria-selected=true]')
+    expect(active).to_contain_text("文档整理 0031")
+    expect(active).to_be_in_viewport()
+    page.screenshot(path=str(c.out/"picker.png"))
+    keyword.press("ArrowLeft")
+    expect(opener).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(primary).to_be_hidden()
+    expect(prompt).to_have_value("保留这段草稿")
+    approval.click()
+    choices=approval_menu.get_by_role("menuitemradio")
+    expect(choices).to_have_count(3)
+    before=approval_menu.locator('[aria-checked="true"]').inner_text()
+    choices.first.press("End")
+    expect(choices.last).to_be_focused()
+    assert approval_menu.locator('[aria-checked="true"]').inner_text()==before
+    page.keyboard.press("Escape")
+    expect(approval_menu).to_be_hidden()
+    print("modes and unchanged permission radios, bounded search, keyboard reveal, nested Escape and focus return passed",flush=True)
+    page.set_viewport_size({"width":640,"height":660})
+    page.emulate_media(reduced_motion="reduce",color_scheme="dark")
+    page.evaluate("""()=>{document.documentElement.dataset.theme="dark";
+      document.documentElement.style.setProperty("--ui-font-size","18px");}""")
+    page.wait_for_timeout(430)
+    plus.click()
+    opener.press("ArrowRight")
+    expect(keyword).to_be_focused()
+    keyword.fill("not-a-real-extension")
+    expect(secondary).to_contain_text("没有匹配")
+    keyword.fill("文档整理 0043")
+    expect(options).to_have_count(1)
+    area=secondary.evaluate("""e=>{
+      const b=e.getBoundingClientRect();
+      return [b.x,b.y,innerWidth-b.right,innerHeight-b.bottom];
+    }""")
+    assert min(area)>=-1,area
+    page.screenshot(path=str(c.out/"picker-640.png"))
+    keyword.press("Enter")
+    expect(primary).to_be_hidden()
+    expect(c.composer.locator(".composer-ref-skill .composer-ref-name")).to_have_text("文档整理 0043")
+    expect(prompt).to_have_value("保留这段草稿")
+    print("640 dark, empty filter, extension chip insertion retains draft",flush=True)

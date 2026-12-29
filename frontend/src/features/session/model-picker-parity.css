@@ -1,0 +1,298 @@
+/* 模型与思考深度浮层 1:1 复刻样式（对照旧版 composer.css / model-picker.css / overlay.css）。
+ * 仅使用设计令牌，不修改全局 CSS，不添加左侧装饰色条；浮层背景纯色不透明防止透字。 */
+
+.cc-mp-popover-shell {
+  padding: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pop);
+  box-shadow: var(--shadow-md);
+}
+
+.cc-model-pop.cc-mp-pop {
+  width: 264px;
+  max-width: calc(100vw - 24px);
+  padding: var(--pop-pad, 6px);
+  background: var(--bg-elevated);
+  border-radius: var(--r-pop);
+  line-height: 1.45;
+  color: var(--text-1);
+}
+
+.cc-prov-pop.cc-mp-submenu {
+  position: fixed;
+  width: 236px;
+  max-width: calc(100vw - 24px);
+  padding: var(--pop-pad, 6px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pop);
+  box-shadow: var(--shadow-md);
+  line-height: 1.45;
+  color: var(--text-1);
+  box-sizing: border-box;
+}
+
+.cc-mp-prov-cell {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cc-mp-prov-cell > .cc-mp-prov-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.cc-mp-prov-row {
+  gap: 8px;
+}
+
+.cc-mp-prov-row .prov-avatar,
+.cc-prov-item .prov-avatar {
+  border-radius: var(--r-sm);
+}
+
+.cc-mp-prov-row .pop-item-title,
+.cc-prov-item .pop-item-title {
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.cc-mp-prov-row .mp-credits {
+  min-width: 0;
+  margin-inline-start: 2px;
+}
+
+.cc-mp-kind-tag {
+  flex-shrink: 0;
+}
+
+.cc-mp-pop .cc-mp-models {
+  max-height: min(264px, 38vh);
+  --mp-step: max(36px, 2.6em);
+}
+
+.cc-mp-pop .wb-provider-list {
+  max-height: min(300px, 50vh);
+}
+
+.cc-mp-submenu .wb-provider-cell {
+  gap: 2px;
+}
+
+.cc-mp-status-tag {
+  flex-shrink: 0;
+  color: var(--warning);
+}
+
+.cc-mp-model-wrap {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cc-mp-model-wrap > .pop-item.is-disabled {
+  pointer-events: none;
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.cc-mp-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.cc-mp-empty-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.cc-mp-empty-desc {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.cc-mp-effort-panel {
+  width: min(248px, calc(100vw - 36px));
+  padding: 4px 6px 6px;
+  background: var(--bg-elevated);
+  border-radius: var(--r-pop);
+  line-height: 1.45;
+}
+
+.cc-mp-effort {
+  padding: 6px 10px 4px;
+}
+
+.cc-mp-effort-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  user-select: none;
+}
+
+.cc-mp-effort-title {
+  color: var(--text-3);
+}
+
+.cc-mp-effort-value {
+  display: inline-block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.4;
+  animation: cc-effort-swap var(--dur-spring) var(--spring-soft) both;
+}
+
+/* 最高档渐变轨道兜底（即使 canvas 尚未绘制或减弱动态效果，也保持清晰渐变语义） */
+.ui-step.is-max .ui-step-track {
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--text-1) 8%, transparent) 0%,
+    color-mix(in oklab, var(--accent) 44%, transparent) 100%
+  );
+}
+
+:where(:root:not([data-pointer-focus])) .ui-step-slider:focus-within .ui-step-core {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 4px color-mix(in oklab, var(--text-1) 16%, transparent);
+}
+
+.cc-mp-fault {
+  display: block;
+  margin-top: 4px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+.cc-mp-manage {
+  margin-top: 2px;
+}
+
+.cc-mp-credits-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 3px 6px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--success);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-2) var(--ease-standard), color var(--dur-2) var(--ease-standard);
+}
+
+.cc-mp-credits-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.cc-mp-credits-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.cc-mp-choice-pop {
+  display: grid;
+  gap: 4px;
+  width: min(240px, calc(100vw - 36px));
+  max-height: min(340px, 45dvh);
+  padding: 4px;
+  overflow: auto;
+  line-height: 1.5;
+}
+
+.cc-mp-choice-pop strong,
+.cc-mp-choice-pop p,
+.cc-mp-choice-pop small {
+  margin: 0;
+  padding: 4px 10px;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cc-mp-choice-pop strong {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.cc-mp-choice-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 2px 6px 4px;
+}
+
+.cc-mp-choice-pop .n-button {
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.cc-mp-choice-pop .n-button__content {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.cc-mp-choice-pop [aria-checked="true"] {
+  background: var(--bg-hover);
+  font-weight: 600;
+}
+
+.cc-mp-choice-pop .n-button.is-danger,
+.cc-mp-choice-pop .n-button.is-danger .n-button__content {
+  color: var(--error);
+}
+.cc-mp-choice-pop .n-button.is-danger:hover:not(:disabled),
+.cc-mp-choice-pop .n-button.is-danger:focus-visible:not(:disabled) {
+  background: var(--error-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-mp-effort-value,
+  .ui-step-flow,
+  .ui-step-stop.is-near,
+  .ui-step-core[data-hit="1"] {
+    animation: none;
+  }
+
+  .ui-step-thumb,
+  .ui-step-range,
+  .ui-step-stop,
+  .ui-step-core,
+  .ui-step-tick,
+  .cc-chip-caret,
+  .pop-item,
+  .cc-mp-credits-btn {
+    transition: none;
+  }
+}
+
+:root[data-motion="off"] :is(
+  .cc-mp-effort-value,
+  .ui-step-flow,
+  .ui-step-stop.is-near,
+  .ui-step-core[data-hit="1"]
+) {
+  animation: none !important;
+}

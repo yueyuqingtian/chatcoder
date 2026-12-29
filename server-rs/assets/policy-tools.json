@@ -1,0 +1,448 @@
+{
+  "tools": [
+    {
+      "name": "fs_read",
+      "risk_level": "low",
+      "description": "读取工作区内指定文件的文本内容，自动显示行号。",
+      "group": "core"
+    },
+    {
+      "name": "fs_list",
+      "risk_level": "low",
+      "description": "列出工作区内指定目录的文件与子目录。",
+      "group": "core"
+    },
+    {
+      "name": "fs_write",
+      "risk_level": "high",
+      "description": "在工作区内整体写入文本文件：用于创建新文件，或整体重写一个已读取过的文件。需用户审批。",
+      "group": "core"
+    },
+    {
+      "name": "terminal_exec",
+      "risk_level": "high",
+      "description": "在工作区目录内执行 shell 命令(默认超时 120s,可用 timeout 参数延长)。",
+      "group": "core"
+    },
+    {
+      "name": "editor_apply_diff",
+      "risk_level": "medium",
+      "description": "对工作区内文件应用 diff:用 new_text 替换文件中出现的 old_text(默认必须唯一匹配,replace_all=true 时替换所有匹配)。需",
+      "group": "core"
+    },
+    {
+      "name": "web_fetch",
+      "risk_level": "medium",
+      "description": "HTTP GET 抓取 URL 的文本响应(超时 15s；内容较长时完整保存并分段读取)。需用户审批。",
+      "group": "core"
+    },
+    {
+      "name": "ci_run",
+      "risk_level": "medium",
+      "description": "运行预设的 CI 检查项(lint/test/build 之一),返回通过/失败与输出。用于审查产物质量。检查项在工作区内执行。",
+      "group": "core"
+    },
+    {
+      "name": "memory_search",
+      "risk_level": "low",
+      "description": "跨来源检索记忆：同时搜索①记忆库（长期记忆条目，跨 session/project/global 三层）、②当前会话全部历史消息（含被摘要/压缩的早期消息）、③",
+      "group": "core"
+    },
+    {
+      "name": "git_diff",
+      "risk_level": "low",
+      "description": "查看 git 仓库中未提交的代码变更。",
+      "group": "core"
+    },
+    {
+      "name": "fs_grep",
+      "risk_level": "low",
+      "description": "在工作区内搜索文件内容（支持正则表达式）。用于快速定位函数定义、类名、变量引用、配置项、字符串等。可按文件扩展名过滤搜索范围。强烈建议优先使用此工具定位代码。",
+      "group": "core"
+    },
+    {
+      "name": "web_search",
+      "risk_level": "low",
+      "description": "Search the web for real-time information. Returns titles, URLs, and snippets. en",
+      "group": "core"
+    },
+    {
+      "name": "view_image",
+      "risk_level": "low",
+      "description": "View an image file. Returns image metadata (size, format, dimensions).",
+      "group": "core"
+    },
+    {
+      "name": "read_attachment",
+      "risk_level": "low",
+      "description": "读取用户上传的附件文件内容。path 参数可直接使用用户消息附件中的服务器磁盘绝对路径（如 'C:/Users/xx/AppData/Local/chatcod",
+      "group": "core"
+    },
+    {
+      "name": "read_session_context",
+      "risk_level": "low",
+      "description": "读取用户通过 @ 明确引用的其他会话。省略 session_id 获取已引用会话索引。指定 session_id 按时间分页读取正文；query 按关键词查找并",
+      "group": "core"
+    },
+    {
+      "name": "multi_file_edit",
+      "risk_level": "medium",
+      "description": "多文件结构化编辑。在一次调用中对多个文件执行 search-replace。",
+      "group": "core"
+    },
+    {
+      "name": "git",
+      "risk_level": "medium",
+      "description": "Git 版本控制操作。支持子命令:",
+      "group": "core"
+    },
+    {
+      "name": "codebase_search",
+      "risk_level": "low",
+      "description": "关键词检索代码库（非语义向量检索）。按关键词在已索引的代码块中打分，切块优先对齐函数/类符号边界，返回完整代码片段及文件位置与符号名。",
+      "group": "core"
+    },
+    {
+      "name": "feature_lookup",
+      "risk_level": "low",
+      "description": "把「用户说的功能」映射到代码位置：按功能描述返回相关模块/文件/符号/坑点/相关计划文档。只记得「哪个功能」但不知道在哪个模块时先用它，别再全库盲搜；已知具体符",
+      "group": "core"
+    },
+    {
+      "name": "suggest_next_task",
+      "risk_level": "low",
+      "description": "任务收尾时，若确有值得单独跟进的下一步，向用户提一条后续任务建议，会以卡片形式展示在消息流底部。",
+      "group": "core"
+    },
+    {
+      "name": "compaction_index",
+      "risk_level": "low",
+      "description": "【按需回看第 1 步】列出当前会话内全部上下文压缩块的索引（序号/覆盖消息范围/节省 token/摘要预览）。上下文被压缩后，需要回忆早期会话细节时先调用本工具",
+      "group": "core"
+    },
+    {
+      "name": "compaction_view",
+      "risk_level": "low",
+      "description": "【按需回看第 2 步】按索引查看某个上下文压缩块遮蔽的压缩前会话消息。参数二选一：index=压缩块序号（compaction_index 返回的 #序号，从 ",
+      "group": "core"
+    },
+    {
+      "name": "skill_view",
+      "risk_level": "low",
+      "description": "查看技能内容。技能是可复用的领域知识包/工作流指令，系统提示词的 Available Skills 段列出了可用技能。当任务与某技能的描述或触发条件匹配时，调用",
+      "group": "core"
+    },
+    {
+      "name": "symbol_search",
+      "risk_level": "low",
+      "description": "在代码库的项目符号索引中搜索函数/方法/类/接口等符号，返回文件路径:符号名:起止行号 + 签名，可直接用 fs_read 按行精读。当需要定位某个函数/类定义",
+      "group": "core"
+    },
+    {
+      "name": "outline",
+      "risk_level": "low",
+      "description": "查看单个文件的符号骨架（类/函数/方法及其行号区间，按定义顺序列出）。当需要了解一个大文件的结构、决定读哪一段时使用；先 outline 再 fs_read 按",
+      "group": "core"
+    },
+    {
+      "name": "symbol_index_enable",
+      "risk_level": "low",
+      "description": "为当前工作区开启代码符号索引并触发后台建立；开启后可用 symbol_search / outline 快速定位。",
+      "group": "core"
+    },
+    {
+      "name": "memory_write",
+      "risk_level": "low",
+      "description": "主动记录一条长期有价值的记忆（事实/约定/坑点/决策），跨 turn 生效。适用：用户明确要求记住某事；用户纠正你的做法或明确肯定某个非显然做法；发现了重要项目",
+      "group": "core"
+    },
+    {
+      "name": "browser_navigate",
+      "risk_level": "high",
+      "description": "在右侧面板的内置浏览器中打开网址（用户可实时看到），或后退/前进/刷新。",
+      "group": "core"
+    },
+    {
+      "name": "browser_tabs",
+      "risk_level": "low",
+      "description": "列出、新建、切换、关闭内置浏览器的标签。",
+      "group": "core"
+    },
+    {
+      "name": "browser_snapshot",
+      "risk_level": "low",
+      "description": "读取当前页面的可交互元素树，每个元素带 ref，供点击/输入精确定位。",
+      "group": "core"
+    },
+    {
+      "name": "browser_get_text",
+      "risk_level": "low",
+      "description": "读取页面（或某个元素）的正文文本。",
+      "group": "core"
+    },
+    {
+      "name": "browser_screenshot",
+      "risk_level": "low",
+      "description": "截取内置浏览器当前页面（视口 / 整页 / 单个元素）。",
+      "group": "core"
+    },
+    {
+      "name": "browser_click",
+      "risk_level": "high",
+      "description": "点击页面元素（ref / 选择器 / 文字 / 坐标），支持右键、双击与修饰键。",
+      "group": "core"
+    },
+    {
+      "name": "browser_type",
+      "risk_level": "high",
+      "description": "向输入框输入文字（默认先清空），可回车提交。",
+      "group": "core"
+    },
+    {
+      "name": "browser_press",
+      "risk_level": "high",
+      "description": "按键或组合键（Enter、Tab、Escape、Control+A…）。",
+      "group": "core"
+    },
+    {
+      "name": "browser_scroll",
+      "risk_level": "low",
+      "description": "滚动页面或某个滚动区域，或把元素滚入视口。",
+      "group": "core"
+    },
+    {
+      "name": "browser_hover",
+      "risk_level": "low",
+      "description": "把鼠标悬停到元素上（展开悬停菜单、查看提示）。",
+      "group": "core"
+    },
+    {
+      "name": "browser_drag",
+      "risk_level": "high",
+      "description": "拖拽：从一个元素/坐标拖到另一个元素/坐标。",
+      "group": "core"
+    },
+    {
+      "name": "browser_fill",
+      "risk_level": "high",
+      "description": "直接设置表单控件的值：下拉框选项、复选/单选/开关、输入框（可一次填多项）。",
+      "group": "core"
+    },
+    {
+      "name": "browser_clipboard",
+      "risk_level": "high",
+      "description": "页面内复制、剪切、粘贴、全选（默认用 AI 剪贴板，不影响用户的系统剪贴板）。",
+      "group": "core"
+    },
+    {
+      "name": "browser_wait",
+      "risk_level": "low",
+      "description": "等待文字/元素出现或消失、页面加载完成，或固定时长。",
+      "group": "core"
+    },
+    {
+      "name": "browser_evaluate",
+      "risk_level": "high",
+      "description": "在当前页面执行 JavaScript 并返回结果。",
+      "group": "core"
+    },
+    {
+      "name": "browser_logs",
+      "risk_level": "low",
+      "description": "读取页面控制台消息或网络请求（含响应体）。",
+      "group": "core"
+    },
+    {
+      "name": "browser_batch",
+      "risk_level": "high",
+      "description": "一次按顺序执行多个浏览器动作（任一步失败即停止）。",
+      "group": "core"
+    },
+    {
+      "name": "browser_downloads",
+      "risk_level": "low",
+      "description": "查看内置浏览器的下载记录（保存路径、进度），可等待下载完成。",
+      "group": "core"
+    },
+    {
+      "name": "browser_recipe",
+      "risk_level": "low",
+      "description": "记录或查询内置浏览器的「操作路线」——某站点某操作意图的通用做法，用于下次直接复用、少走弯路。",
+      "group": "core"
+    },
+    {
+      "name": "goal_complete",
+      "risk_level": "low",
+      "description": "标记当前会话目标已达成。仅当会话目标模式激活（上下文含「Current Goal」段）且你确认目标描述的工作已全部完成时调用；调用后系统停止自动续跑。目标未完成",
+      "group": "core"
+    },
+    {
+      "name": "terminal_bg_status",
+      "risk_level": "low",
+      "description": "查询后台命令的运行状态与增量日志。shell_id 来自 terminal_exec 以 waitForCompletion=false 启动命令时的返回。of",
+      "group": "core"
+    },
+    {
+      "name": "terminal_bg_kill",
+      "risk_level": "low",
+      "description": "终止一个后台命令（及其全部子进程）。shell_id 来自 terminal_exec 以 waitForCompletion=false 启动命令时的返回。",
+      "group": "core"
+    },
+    {
+      "name": "desktop_windows",
+      "risk_level": "low",
+      "description": "列出当前可见的桌面窗口（标题、进程、是否前台）。",
+      "group": "core"
+    },
+    {
+      "name": "desktop_snapshot",
+      "risk_level": "low",
+      "description": "读取指定窗口里屏幕内可见的元素，给每个元素一个编号（e1、e2…）；之后 desktop_click element=\"e5\" （或直接写元素上的文字，如 el",
+      "group": "core"
+    },
+    {
+      "name": "desktop_screenshot",
+      "risk_level": "low",
+      "description": "截取屏幕（给了 title/handle 时只截该窗口，更清晰），图片直接送入模型，并自带「页面元素」编号清单（网页、原生应用里的按钮 / 输入框 / 链接，来",
+      "group": "core"
+    },
+    {
+      "name": "desktop_click",
+      "risk_level": "high",
+      "description": "点击鼠标。目标二选一，**优先 element**：",
+      "group": "core"
+    },
+    {
+      "name": "desktop_type",
+      "risk_level": "high",
+      "description": "向目标窗口当前焦点输入文本（支持中文，走 Unicode 输入而非剪贴板）。",
+      "group": "core"
+    },
+    {
+      "name": "desktop_keys",
+      "risk_level": "high",
+      "description": "发送按键或组合键，如 ENTER / TAB / ESC / ctrl+c / alt+F4 / ctrl+shift+s（修饰键全程按住）。",
+      "group": "core"
+    },
+    {
+      "name": "desktop_scroll",
+      "risk_level": "high",
+      "description": "在指定位置滚动鼠标滚轮。x/y 取自最近一次截图（口径同点击），不填则在当前画面中央滚动。",
+      "group": "core"
+    },
+    {
+      "name": "desktop_batch",
+      "risk_level": "high",
+      "description": "一次按顺序执行多步电脑操作，结尾等画面稳定后截图（成为新的坐标参照，点击落点用红色圆环标出）。流程已知时优先用它：真正的延迟在模型往返，合并成一次调用能省掉中间",
+      "group": "core"
+    },
+    {
+      "name": "desktop_focus",
+      "risk_level": "high",
+      "description": "把指定窗口激活到前台。",
+      "group": "core"
+    },
+    {
+      "name": "desktop_apps",
+      "risk_level": "medium",
+      "description": "查找已安装程序，或启动一个程序。",
+      "group": "core"
+    },
+    {
+      "name": "desktop_recipe",
+      "risk_level": "low",
+      "description": "记录或查询「操作路线」——某应用某操作意图的通用原则，用于减少重复推演。",
+      "group": "core"
+    },
+    {
+      "name": "microapp_list",
+      "risk_level": "low",
+      "description": "列出本机已安装的微应用（plan-693-2868）。",
+      "group": "core"
+    },
+    {
+      "name": "microapp_call",
+      "risk_level": "medium",
+      "description": "调用已安装微应用声明的方法（plan-693-2868）。",
+      "group": "core"
+    },
+    {
+      "name": "microapp_validate",
+      "risk_level": "low",
+      "description": "校验一个已安装微应用的 manifest 是否合规（plan-693-2868 §7 P0）。",
+      "group": "core"
+    },
+    {
+      "name": "present_ui",
+      "risk_level": "low",
+      "description": "在消息流中直接向用户展示可交互的 HTML 组件、数据图表、原型页面或多版式对比选择卡。",
+      "group": "core"
+    },
+    {
+      "name": "cancel_subagent",
+      "risk_level": "low",
+      "description": "Cancel one still-running subagent spawned this turn (id returned by spawn_subage",
+      "group": "subagent"
+    },
+    {
+      "name": "collect_results",
+      "risk_level": "low",
+      "description": "Check the status and structured summaries of subagents spawned this turn. Return",
+      "group": "subagent"
+    },
+    {
+      "name": "report_to_leader",
+      "risk_level": "low",
+      "description": "",
+      "group": "subagent"
+    },
+    {
+      "name": "resume_subagent",
+      "risk_level": "medium",
+      "description": "Resume a subagent that was INTERRUPTED (network/gateway failure, or the previous",
+      "group": "subagent"
+    },
+    {
+      "name": "send_to_subagent",
+      "risk_level": "low",
+      "description": "Send a follow-up instruction to a STILL-RUNNING subagent spawned this turn (id r",
+      "group": "subagent"
+    },
+    {
+      "name": "spawn_subagent",
+      "risk_level": "medium",
+      "description": "Launch an isolated subagent to work on a subtask in its own context. Its final m",
+      "group": "subagent"
+    },
+    {
+      "name": "subagent_inspect",
+      "risk_level": "low",
+      "description": "Inspect a specific subagent spawned this turn: its handoff input (task, inherite",
+      "group": "subagent"
+    }
+  ],
+  "keywords": [
+    "analyze",
+    "check",
+    "describe",
+    "explore",
+    "fetch",
+    "get",
+    "graph",
+    "info",
+    "inspect",
+    "list",
+    "query",
+    "read",
+    "search",
+    "status",
+    "view",
+    "分析",
+    "搜索",
+    "查看",
+    "查询",
+    "检查",
+    "检索",
+    "读取"
+  ]
+}

@@ -1,0 +1,166 @@
+/* 两个资料库共用记录密度。选择栏只在有选择时着色，危险动作与恢复分开。 */
+.wb-shell :is(.wb-memory,.wb-archive) {
+  --collection-label:max(12px, calc(var(--ui-font-size) - 1px));
+  --collection-pad:clamp(12px,2cqi,18px);
+}
+.wb-shell .wb-memory .mr-options {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); flex:none; gap:12px;
+}
+.wb-shell .wb-memory .mr-setting {
+  min-width:0; padding:var(--collection-pad); background:var(--bg-elevated);
+  border:1px solid var(--print-rule); border-radius:var(--r-lg); align-items:flex-start;
+}
+.wb-shell .wb-memory .mr-setting>div:first-child { min-width:0; }
+.wb-shell .wb-memory .mr-setting p { margin:4px 0 0; font-size:var(--collection-label); }
+.wb-shell .mr-setting .n-switch { flex:none; margin-block-start:1px; }
+.wb-shell .wb-memory .collection-title {
+  display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center;
+  gap:5px 14px; margin-top:6px; flex:none;
+}
+.wb-shell .wb-memory .collection-title h3,.wb-shell .wb-archive h3 {
+  display:flex; align-items:center; gap:8px; margin:0;
+  font-size:max(16px, calc(var(--ui-font-size) + 2px)); line-height:1.45;
+  font-weight:620; color:var(--text-strong);
+}
+.wb-shell :is(.wb-memory,.wb-archive) h3 .print-glyph { color:var(--wb-ink); }
+.wb-shell .wb-memory .collection-title>span,
+.wb-shell .wb-archive .ar-actions [role="status"] {
+  color:var(--print-muted); font-size:var(--collection-label);
+}
+.wb-shell .wb-memory .mr-tools { padding:0; border:none; justify-content:space-between; flex:none; }
+.wb-shell .wb-memory .mr-tools .mr-find {
+  display:flex; align-items:center; gap:8px; min-width:0; flex:1 1 230px;
+}
+.wb-shell .wb-memory .mr-find .n-input { flex:1; min-width:0; }
+.wb-shell :is(.mr-scopes,.ar-filter) .n-button { min-height:30px; font-variant-numeric:tabular-nums; }
+.wb-shell .wb-memory .mr-selection,
+.wb-shell .wb-archive .ar-selection {
+  border-block:1px solid var(--print-rule); gap:8px 14px;
+  padding:8px 0; min-height:46px; flex:none;
+}
+.wb-shell .wb-memory .mr-selection small { margin:0; font-size:var(--collection-label); }
+.wb-shell .wb-memory .mr-selection .mr-expand { margin-inline-start:auto; }
+.wb-shell .wb-memory .mr-expand[aria-pressed=true] {
+  background:var(--print-soft); color:var(--wb-ink); font-weight:560;
+}
+.wb-shell .wb-memory .mr-scroll {
+  overflow-anchor:none; scrollbar-gutter:stable; min-width:0;
+  scroll-padding-block:10px; padding-block-end:6px;
+}
+.wb-shell .wb-memory .mr-row { border-radius:var(--r-md); padding:12px 8px; gap:12px; }
+.wb-shell .wb-memory .mr-text { line-height:1.48; font-size:var(--ui-font-size); }
+.wb-shell .wb-memory .mr-row .mr-text>span { color:var(--text-strong); font-weight:520; }
+.wb-shell .wb-memory .mr-scroll[data-full=true] .mr-text>span {
+  white-space:pre-wrap; text-wrap:pretty; overflow-wrap:anywhere;
+}
+.wb-shell .wb-memory .mr-scroll[data-full=true] .mr-row { align-items:start; }
+.wb-shell .wb-memory .mr-text small { display:block; margin-top:4px; color:var(--print-muted); }
+.wb-shell .wb-memory .mr-row+.mr-row { border-top:1px solid var(--print-rule); }
+.wb-shell .wb-memory .mr-row:focus-within,.wb-shell .wb-archive .ar-row:focus-within { background:var(--print-wash); }
+.wb-shell .wb-memory .mr-row.mr-selected,.wb-shell .wb-archive .ar-row[data-selected=true] {
+  color:var(--wb-ink); background:var(--print-soft);
+}
+.wb-shell .wb-archive { gap:14px; grid-template-columns:minmax(0,1fr); }
+.wb-shell .wb-archive .ar-filter {
+  display:flex; flex-wrap:wrap; gap:5px; align-items:center;
+  padding:3px; width:fit-content; max-width:100%;
+  background:var(--print-wash); border-radius:var(--r-lg);
+}
+.wb-shell .wb-archive .ar-filter .n-button { max-width:100%; }
+.wb-shell .wb-archive .ar-filter .n-button__content { gap:8px; }
+.wb-shell .wb-archive .ar-filter span span {
+  font-variant-numeric:tabular-nums; font-weight:570; font-size:var(--collection-label);
+}
+.wb-shell .wb-archive .ar-selection[data-selected=true] [role=status] { color:var(--wb-ink); font-weight:600; }
+.wb-shell .wb-archive .ar-row { padding:13px var(--collection-pad); gap:10px 14px; }
+.wb-shell .wb-archive .ar-row:not([data-selected=true]):hover { background:var(--print-hover); }
+.wb-shell .wb-archive .ar-row:last-child { border-bottom:0; }
+.wb-shell .wb-archive h3 { margin:8px 0 10px; }
+.wb-shell .wb-archive ul {
+  background:var(--bg-elevated); border:1px solid var(--print-rule); border-radius:var(--r-lg);
+}
+.wb-shell .wb-archive .ar-label strong { font-weight:560; }
+.wb-shell .wb-archive .ar-label .print-line { margin-top:4px; font-size:var(--collection-label); }
+.wb-shell :is(.wb-archive,.wb-memory) .n-button:focus-visible {
+  outline:2px solid var(--world-ring); outline-offset:2px;
+}
+.wb-shell :is(.wb-memory,.wb-archive) .n-pagination { justify-content:flex-end; }
+@container (max-width:630px) {
+  .wb-shell .wb-memory .mr-options { grid-template-columns:minmax(0,1fr); gap:0; }
+  .wb-shell .wb-memory .mr-setting { border-radius:0; padding:10px 12px; }
+  .wb-shell .wb-memory .mr-setting:first-child { border-bottom:0; border-radius:var(--r-lg) var(--r-lg) 0 0; }
+  .wb-shell .wb-memory .mr-setting:last-child { border-radius:0 0 var(--r-lg) var(--r-lg); }
+  .wb-shell .wb-memory .mr-tools .mr-find { flex-basis:100%; }
+  .wb-shell .wb-memory .mr-row { gap:8px; padding-inline:4px; }
+  .wb-shell .wb-archive .ar-row { grid-template-columns:auto minmax(0,1fr); gap:8px 12px; }
+  .wb-shell .wb-archive .ar-row .ar-actions { grid-column:2; }
+  .wb-shell .wb-archive .ar-selection [role=status] { flex-basis:100%; }
+}
+@container (max-width:400px) {
+  /* 让说明横跨整行，开关触点保持在第一行，不让 18px 字号把第一条记录推到屏外。 */
+  .wb-shell .wb-memory .mr-setting {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+    gap:3px 8px; padding:8px 10px;
+  }
+  .wb-shell .wb-memory .mr-setting > div:first-child { display:contents; }
+  .wb-shell .wb-memory .mr-setting p {
+    grid-area:2 / 1 / 3 / -1; margin:0; line-height:1.4; overflow-wrap:anywhere;
+  }
+  .wb-shell .wb-memory .mr-setting .n-switch { min-height:24px; margin:0; }
+  .wb-shell .wb-memory .mr-scopes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .wb-shell .wb-memory .mr-selection,.wb-shell .wb-archive .ar-selection { gap:6px 8px; }
+  .wb-shell .wb-archive .ar-filter { gap:2px; }
+  .wb-shell .wb-archive .ar-filter .n-button { padding-inline:6px; }
+  .wb-shell .wb-archive .ar-row .ar-actions { grid-column:1/-1; }
+}
+/* 归档：窄窗把匹配数、范围和批量动作保持成两组。危险动作仍在右端，不随是否选中移动。 */
+.wb-shell .wb-archive :is(.ar-tools,.ar-filter,.ar-actions,.ar-label) .n-button {
+  font-size:var(--print-control-type);
+  min-height:var(--print-hit);
+}
+.wb-shell .wb-archive .ar-tools .n-input {
+  font-size:var(--print-field-type);
+}
+.wb-shell .wb-archive .ar-selection .n-button:disabled {
+  color:var(--text-2);
+  opacity:.62;
+}
+/* 既有权限、禁用和确认规则不动。只有可操作时才给删除强调色。 */
+.wb-shell .wb-archive .ar-filter .n-button:focus-visible {
+  outline:2px solid var(--world-ring); outline-offset:1px;
+}
+@container (max-width:400px) {
+  .wb-shell .wb-archive .ar-tools { gap:8px; }
+  .wb-shell .wb-archive .ar-tools .n-button { padding-inline:10px; }
+  .wb-shell .wb-archive .ar-filter {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:auto;
+  }
+  .wb-shell .wb-archive .ar-filter .n-button { padding-inline:3px; min-width:0; min-height:32px; }
+  .wb-shell .wb-archive .ar-filter .n-button__content { gap:5px; }
+  .wb-shell .wb-archive .ar-filter[data-many=true] .n-button { height:auto; padding-block:4px; }
+  .wb-shell .wb-archive .ar-filter[data-many=true] .n-button__content {
+    display:flex; flex-direction:column; line-height:1.25; gap:1px;
+  }
+  .wb-shell .wb-archive .ar-selection {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 8px;
+    align-items:center;
+  }
+  .wb-shell .wb-archive .ar-selection [role=status] {
+    margin:0; font-variant-numeric:tabular-nums; text-wrap:balance; line-height:1.4;
+  }
+  .wb-shell .wb-archive .ar-selection .n-button { min-height:var(--print-hit); padding-inline:6px; }
+  .wb-shell .wb-archive .ar-selection .n-button:first-of-type { justify-self:end; }
+  .wb-shell .wb-archive .ar-selection .n-button:not(:first-of-type) { justify-self:stretch; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off]):not([data-motion=reduced]) .wb-archive .ar-row {
+    transition: background-color var(--print-ease), color var(--print-ease);
+  }
+  :root:not([data-motion=off]):not([data-motion=reduced]) .wb-memory .mr-scroll[data-full=true] .mr-text>span {
+    animation:record-open var(--print-reveal) backwards;
+  }
+}
+@keyframes record-open { from { opacity:.75; } to { opacity:1; } }
+@media (forced-colors:active) {
+  .wb-shell .wb-archive .ar-row[data-selected=true] { outline:1px solid Highlight; outline-offset:-1px; }
+}

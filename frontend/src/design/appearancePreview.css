@@ -1,0 +1,111 @@
+/* 可切换的六个主题与当前色样并排，不在每个候选中重复工作台。 */
+.wb-appearance .ap-board {
+  display:grid; grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);
+  margin:0 0 14px; gap:16px; min-width:0;
+}
+.wb-shell .wb-appearance .ap-board .ap-worlds {
+  grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:0; min-width:0;
+}
+.wb-shell .ap-board .ap-world {
+  min-width:0; position:relative; grid-template-columns:auto minmax(0,1fr);
+  padding:10px 12px 12px; gap:6px 8px; border-radius:var(--r-lg);
+}
+.wb-shell .ap-board .ap-world strong { font-weight:610; }
+.wb-shell .ap-board .ap-swatches {
+  position:absolute; margin:0; inset:auto 12px 7px 64px; gap:3px;
+}
+.wb-shell .ap-board .ap-swatches i { height:3px; border-radius:2px; }
+.wb-shell .ap-board .ap-world small { padding-bottom:4px; max-width:100%; }
+.wb-shell .ap-board .ap-mascot { height:40px; width:40px; min-width:0; }
+.wb-shell .ap-board .ap-mascot > * { max-width:100%; max-height:100%; }
+.wb-shell .ap-board .ap-mascot svg { display:block; width:100%; height:100%; }
+.wb-shell .ap-board .print-world-check { height:18px; width:18px; right:8px; top:9px; }
+.ap-preview {
+  --mini-rail:color-mix(in oklab,var(--wb-ink) calc(var(--sidebar-depth) * .35), var(--bg-sidebar));
+  display:flex; flex-direction:column; gap:12px; margin:0; min-width:0;
+  padding:clamp(12px,2cqi,18px);
+  background:var(--world-quiet); border-radius:var(--r-lg);
+  border:1px solid color-mix(in oklab,var(--wb-ink) 17%,transparent);
+}
+.ap-preview figcaption,.ap-spec-heading {
+  display:flex; align-items:baseline; gap:4px 12px; justify-content:space-between; flex-wrap:wrap;
+  color:var(--print-muted); font-size:var(--pref-body); font-variant-numeric:tabular-nums;
+}
+.ap-preview figcaption span:first-child { color:var(--text-strong); font-weight:580; }
+.ap-miniframe {
+  display:grid; grid-template-columns:auto minmax(0,1fr);
+  border:1px solid var(--print-rule); border-radius:var(--r-lg); overflow:hidden;
+  flex:1; background:var(--bg-panel); color:var(--text-1); box-shadow:var(--print-lift);
+}
+.ap-mini-nav {
+  display:flex; align-items:center; flex-direction:column; gap:6px; padding:12px 7px;
+  background:var(--mini-rail); border-inline-end:1px solid var(--print-rule);
+}
+.ap-mini-nav span,.ap-mini-entry i { display:grid; place-content:center; border-radius:var(--r-md); }
+.ap-mini-nav span { width:32px; height:30px; color:var(--print-muted); }
+.ap-mini-nav span:nth-child(2) { background:var(--pref-face); color:var(--wb-ink); box-shadow:0 1px 3px var(--print-shadow); }
+.ap-mini-feed {
+  padding:16px 13px 12px; display:flex; flex-direction:column; justify-content:space-between;
+  gap:16px; min-width:0; font-size:var(--pref-body);
+}
+.ap-mini-question {
+  align-self:flex-end; background:var(--world-quiet); color:var(--world-ink);
+  border-radius:var(--r-lg) var(--r-lg) var(--r-sm) var(--r-lg); padding:6px 12px;
+}
+.ap-mini-answer,.ap-mini-entry { display:flex; gap:7px; align-items:center; }
+.ap-mini-answer .print-glyph { color:var(--wb-ink); }
+.ap-mini-entry {
+  padding:6px 7px; border:1px solid var(--print-rule); border-radius:var(--r-lg);
+  color:var(--print-muted); background:var(--pref-face);
+}
+.ap-mini-entry i {
+  width:24px; height:24px; flex:none; margin-inline-start:auto;
+  background:var(--world-solid); color:var(--bg-panel); border-radius:50%;
+}
+.ap-mini-entry i .print-glyph { transform:rotate(-90deg); }
+.wb-shell .wb-appearance .ap-sample {
+  margin:0 0 12px; padding:16px var(--pref-pad); background:var(--print-surface);
+  border:1px solid var(--print-rule);
+}
+.wb-shell .wb-appearance .ap-spec-heading { margin-bottom:5px; }
+.wb-shell .wb-appearance .ap-spec-heading strong { margin:0; font-size:var(--pref-body); font-weight:600; }
+.wb-shell .wb-appearance .pref-list .ap-value { color:var(--text-1); font-size:var(--pref-body); }
+.wb-shell .wb-appearance .pref-list .ap-range .n-button { min-width:42px; min-height:26px; align-self:center; }
+.wb-shell .wb-appearance .pref-list .ap-range { grid-template-columns:minmax(40px,1fr) 6em 46px; }
+.wb-shell .wb-appearance .pref-list .ap-row:has(.n-switch) { align-items:center; }
+@container (max-width:745px) {
+  .wb-appearance .ap-board { grid-template-columns:minmax(0,1fr); gap:10px; }
+  .wb-shell .wb-appearance .ap-board .ap-worlds { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .ap-preview { padding:10px 12px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); align-items:center; }
+  .ap-preview figcaption { flex-direction:column; justify-content:center; }
+  .ap-mini-nav { justify-content:center; padding-block:6px; }
+  .ap-mini-nav span:not(:nth-child(2)), .ap-mini-question { display:none; }
+  .ap-mini-feed { flex-direction:row; align-items:center; flex-wrap:wrap; padding:7px 10px; gap:6px; }
+  .ap-mini-entry { padding:2px 4px; }
+}
+@container (max-width:595px) {
+  .wb-shell .wb-appearance .ap-board .ap-worlds { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .wb-shell .pref-book .ap-row:has(.ap-range,.n-select,.ap-choice) { flex-direction:column; align-items:stretch; }
+  .wb-shell .pref-book .ap-row:has(.ap-range,.n-select,.ap-choice) .ap-control { max-width:100%; justify-content:flex-start; }
+  .wb-shell .pref-book .ap-range { width:100%; }
+}
+@container (max-width:490px) {
+  .ap-preview { display:none; }
+  .wb-shell .ap-board .ap-world { padding-inline:8px; }
+  .wb-shell .ap-board .ap-world strong { padding-inline-end:18px; }
+  .wb-shell .ap-board .ap-world small,.wb-shell .ap-board .ap-swatches { display:none; }
+  .wb-shell .ap-board .print-world-check { top:6px; right:5px; width:16px; height:16px; }
+  .wb-shell .wb-appearance .pref-list .ap-range { grid-template-columns:minmax(38px,1fr) 5.3em 44px; }
+}
+@container (max-width:310px) {
+  .wb-shell .wb-appearance .ap-board .ap-worlds { grid-template-columns:minmax(0,1fr); gap:7px; }
+  .wb-shell .ap-board .ap-world { padding:6px 10px; }
+  .wb-shell .ap-board .ap-world small { display:block; padding-bottom:0; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) :is(.ap-preview,.ap-mini-question,.ap-mini-entry i,.ap-mini-nav) {
+    transition:background-color var(--print-ease),color var(--print-ease);
+  }
+}
+
+.wb-shell .pref-book .ap-top>.pref-head { width:100%; }

@@ -1,0 +1,84 @@
+/* plan-20261216-letterpress：列表先看事件与匹配，再展开动作原文，启用与删除要能明显区分。 */
+.wb-hooks { min-width: 0; container: hooks / inline-size; }
+.wb-hooks,.wb-hook-form { line-height: 1.55; color: var(--text-1); overflow-wrap: anywhere; }
+.wb-hooks header,.wb-hooks li,.wb-hook-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+.wb-hooks header,.wb-hooks li { justify-content: space-between; }
+.wb-hook-actions { gap: 8px; }
+.wb-hook-actions.end { justify-content: end; }
+.wb-hooks ul { list-style: none; padding: 0; margin: 8px 0 18px; }
+.wb-hooks li {
+  padding: 16px 10px;
+  border-radius: var(--r-md);
+}
+.wb-hooks li + li { border-top: 1px solid var(--print-rule); }
+.wb-hooks li:is(:hover,:focus-within) { background: var(--print-hover); }
+.wb-hooks li > div:first-child { flex: 1 1 248px; min-width: 0; }
+.wb-hooks li strong { margin-inline-end: 8px; }
+.wb-hooks li .n-tag { vertical-align: middle; }
+.wb-hooks summary {
+  display: list-item;
+  width: fit-content;
+  min-height: 26px;
+  font-size: var(--print-label);
+  line-height: 26px;
+  color: var(--wb-ink);
+  cursor: pointer;
+}
+.wb-hooks summary:is(:hover,:focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
+.wb-hooks p,.wb-hooks pre { color: var(--print-muted); font-size: var(--print-label); text-wrap: pretty; }
+.wb-hooks pre {
+  padding: 12px;
+  margin: 6px 0;
+  border-radius: var(--r-md);
+  border: 1px solid var(--print-rule);
+  background: var(--wb-surface);
+  color: var(--text-1);
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--print-type);
+  user-select: text;
+}
+.wb-hooks > p { margin: 6px 0 14px; }
+.wb-hooks > p[role="status"] { border-radius: var(--r-lg); padding: 18px; background: var(--print-wash); }
+.wb-hooks li p { margin: 4px 0; }
+.wb-hooks li [role="switch"] { margin-inline-end: 8px; }
+.wb-hooks .n-pagination { flex-wrap: wrap; row-gap: 8px; justify-content: end; }
+.wb-hooks .n-button--default-type:enabled:is(:hover,:focus-visible) { color: var(--wb-ink); }
+.wb-hook-form {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 8px;
+  max-height: min(60dvh,calc(100dvh - 170px));
+  overflow: auto;
+  padding: 6px;
+  scroll-padding: 10px;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.wb-hook-form > strong:not(:first-child),.wb-hook-form > .wb-hook-actions:last-child { margin-top: 8px; }
+.wb-hook-form strong,.wb-hooks strong { font-size: var(--ui-font-size); font-weight: 550; }
+.wb-hook-form small { font-size: var(--fs-sm,12px); color: var(--text-2); text-wrap: pretty; }
+.wb-hook-form [role="alert"],.wb-hooks [role="alert"] { color: color-mix(in oklab,var(--error) 62%,var(--text-1)); }
+:is(.wb-hooks,.wb-hook-actions) [role="switch"] { border-radius: 999px; }
+:is(.wb-hooks,.wb-hook-actions) :is(button,summary,[role="switch"]):focus-visible {
+  outline: 2px solid var(--wb-ink,var(--action-ink));
+  outline-offset: 2px;
+}
+@container hooks (max-width: 472px) {
+  .wb-hooks li { align-items: stretch; flex-direction: column; }
+  .wb-hooks li > div:first-child { flex: none; }
+  .wb-hooks li .wb-hook-actions { justify-content: start; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wb-hooks li { transition: background-color var(--print-ease); }
+}
+@media (forced-colors: active) {
+  :is(.wb-hooks,.wb-hook-actions) :is(button,summary,[role="switch"]):focus-visible { outline-color: Highlight; }
+}

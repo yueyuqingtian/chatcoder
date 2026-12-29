@@ -1,0 +1,69 @@
+/* plan-20261216-letterpress：固定图标槽与键位列；不用侧边彩条，也不让文字跟随悬停移动。 */
+.wb-shell .wb-settings .wb-settings-search .n-input__prefix { color: var(--wb-ink); }
+.wb-shell :is(.wb-primary,.wb-settings) .sb-nav-item.n-button:is(:hover,:focus-visible) .sb-nav-icon {
+  color: var(--wb-ink);
+}
+.wb-shell .wb-settings .wb-settings-miss {
+  margin: 16px 12px;
+  padding-block: 14px;
+  text-align: center;
+  color: var(--print-muted);
+  background: var(--print-wash);
+  border-radius: var(--r-md);
+}
+/* 宽度不够时，项目名和路径作为完整的视觉信息；不依靠只响应鼠标的省略号浮层。 */
+.wb-shell .cc-anchor.es-ws-anchor { max-width: 100%; min-width: 0; }
+.wb-shell .es-ws-anchor .es-ws-trigger { max-width: 100%; }
+.wb-shell .cc-ws-pop.ui-pop { width: min(360px, calc(100vw - 32px)); background: var(--bg-elevated); }
+.wb-shell .cc-ws-pop .pop-scroll { scroll-padding-block: 3px; }
+.wb-project-list { min-width: 0; overflow: hidden; }
+.wb-project-list .v-vl { overscroll-behavior: contain; }
+.wb-project-list .pop-item { width: 100%; }
+.wb-shell .cc-ws-pop .pop-item { align-items: flex-start; padding: 9px 10px; gap: 10px; }
+.wb-shell .cc-ws-pop .pop-item-icon { margin-top: 2px; }
+.wb-shell .cc-ws-pop .pop-item-main { gap: 3px; }
+.wb-shell .cc-ws-pop :is(.pop-item-title,.pop-item-desc) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  text-align: start;
+}
+.wb-shell .cc-ws-pop .pop-item-desc { color: var(--print-muted); font-size: var(--print-label); }
+.wb-shell .cc-ws-pop .pop-item-main span { word-break: break-all; }
+/* 不给高频列表行加 :has、动态边框或位移动画，避免悬停时重算整条侧栏。 */
+.wb-shell .sb-project[data-renderer="vue"] .sb-project-count,
+.wb-shell .sb-session[data-renderer="vue"] .sb-session-time {
+  color: var(--print-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wb-shell .sb-project[data-renderer="vue"] .sb-project-name[aria-expanded="true"] { color: var(--text-1); }
+.wb-shell .sb-project[data-renderer="vue"] .sb-worktree-tag {
+  color: var(--wb-ink);
+  background-color: var(--print-wash);
+  border-radius: var(--r-md);
+}
+.wb-shell .sb-project[data-renderer="vue"] .sb-project-name:focus-visible,
+.wb-shell .sb-session[data-renderer="vue"] .sb-session-title:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: -2px;
+  border-radius: var(--r-md);
+}
+.wb-shell .sb-session[data-renderer="vue"].active:not(.menu-open) {
+  /* plan-20261223-focus-alpha：与设置左栏复用同一微半透明选中令牌，避免两栏聚焦观感割裂。 */
+  background-color: var(--sidebar-selected);
+}
+.wb-shell .sb-session[data-renderer="vue"] .sb-slot-pin.is-pinned { color: var(--wb-ink); }
+.wb-shell .sb-session[data-renderer="vue"] .sb-session-more.is-open,
+.wb-shell .sb-project[data-renderer="vue"] .sb-project-tools button[aria-expanded="true"] {
+  color: var(--wb-ink);
+  background-color: var(--print-soft);
+}
+.wb-shell .cc-ws-pop .pop-item:is(.is-hl,:focus-visible) { background: var(--print-soft); }
+.wb-shell .cc-ws-pop .pop-item:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: -2px; }
+.wb-shell .cc-ws-pop .pop-item.is-selected .pop-item-title { color: var(--wb-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .wb-shell :is(.wb-primary,.wb-settings) .print-detail { transition: color var(--print-ease); }
+  .wb-shell .wb-primary [data-nav="chat"] .print-detail { transition: transform var(--print-reveal); }
+  .wb-primary [data-nav="chat"]:is(:hover,:focus-visible) .print-detail { transform: translate(1px,-1px); }
+  /* plan-ui9fix23：返回工作区左箭头悬停不再左弹跳，保持稳定对齐。 */
+}

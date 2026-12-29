@@ -1,0 +1,56 @@
+/* 维持虚拟行高。给时间与两个操作预留同一片宽度，目录折叠方向不再靠猜。 */
+.wb-shell .sidebar.sb-v2 .sb-project[data-renderer=vue] { --sb-tools-w: 76px; }
+.wb-shell .sidebar.sb-v2 .sb-project.is-wt[data-renderer=vue] { --sb-tools-w: 50px; }
+.wb-shell .sidebar.sb-v2 .sb-project[data-renderer=vue] .sb-project-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: end;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.wb-shell .sb-project[data-renderer=vue] .project-fold { flex: none; }
+.wb-shell .sb-project[data-renderer=vue] .project-fold.is-open { transform: rotate(90deg); }
+.wb-shell .sidebar.sb-v2 .sb-project-main[data-current=true] .sb-project-name {
+  color: var(--wb-ink);
+}
+.wb-shell .sb-session[data-renderer=vue] .sb-session-title { font-weight: 400; }
+.wb-shell .sb-session[data-renderer=vue] .sb-session-title:not(.is-marquee) { mask-image: none; }
+.wb-shell .sb-session[data-renderer=vue] .sb-session-title:not(.is-marquee) > .sb-title-inner {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-shell .sidebar.sb-v2 .sb-session[data-renderer=vue]:not(.sb-archived-row) .sb-session-trail {
+  min-width: 50px;
+  transition: none;
+}
+.wb-shell .sidebar.sb-v2 .sb-session[data-renderer=vue] .sb-session-time {
+  font-size: max(11px,min(var(--fs-sm),13px));
+  font-variant-numeric: tabular-nums;
+}
+.wb-shell .sidebar.sb-v2 .sb-session[data-renderer=vue]:not(.sb-archived-row) .sb-session-archive { right: 26px; }
+.wb-shell .sidebar.sb-v2 .sb-project[data-renderer=vue] .sb-project-actions,
+.wb-shell .sidebar.sb-v2 .sb-session[data-renderer=vue] .sb-session-actions {
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+}
+.wb-shell .sidebar.sb-v2 :is(.sb-project,.sb-session)[data-renderer=vue] button:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: -2px;
+}
+/* 紧贴文字的 span 没有按钮内边距，单独把键盘焦点圈向外让开。 */
+.wb-shell .sidebar.sb-v2 :is(.sb-project,.sb-session)[data-renderer=vue] :is(.sb-project-name,.sb-session-title):focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-shell .sb-project[data-renderer=vue] .project-fold {
+    transition: transform var(--dur-2) var(--ease-standard);
+  }
+}
+@media (forced-colors:active) {
+  .wb-shell .sidebar.sb-v2 :is(.sb-project,.sb-session)[data-renderer=vue] :is(button,.sb-project-name,.sb-session-title):focus-visible { outline-color: Highlight; }
+}

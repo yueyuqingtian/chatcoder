@@ -1,0 +1,29 @@
+.ni-browser { min-width:0; }
+.ni-browser .bp-toolbar { gap:4px; padding:4px 8px; flex-wrap:wrap; }
+.ni-browser .bp-toolbar .bp-nav { display:flex; align-items:center; gap:4px; }
+.ni-browser .ni-location { flex:1; min-width:0; }
+.ni-browser .bp-toolbar .n-button { padding:0 4px; min-width:26px; min-height:26px; }
+.ni-browser .bp-toolbar .bp-nav button { min-width:24px; min-height:24px; }
+.ni-browser .ni-web-area { position:relative; flex:1; min-width:0; min-height:0; display:flex; }
+.ni-browser .browser-tab-frame-wrapper { position:absolute; inset:0; background:var(--bg-panel); }
+.ni-browser .ni-web-page,
+.ni-browser .browser-frame-element { border:none; width:100%; height:100%; min-width:0; display:flex; }
+.ni-browser .ni-web-error { z-index:5; background:var(--bg-panel); }
+.ni-browser .ni-browse-library .ni-top { justify-content:flex-start; }
+.ni-browser .ni-browse-library .ni-top>strong { flex:1; }
+.ni-browser .ni-browse-library > .ni-top { margin-block-end:6px; }
+.ni-browser .ni-browse-library .ni-rows .n-button:first-child { flex:1; justify-content:flex-start; padding-inline:0; min-width:0; }
+.ni-browser .ni-browse-library .ni-rows button,.ni-browser .ni-browse-library .ni-top button { min-height:30px; }
+.ni-browser .ni-rows .n-button__content { overflow-wrap:anywhere; }
+.ni-browser :is(button,[role=tab]):focus-visible { outline:2px solid var(--wb-ink); outline-offset:-2px; }
+@container browser-panel (max-width:344px) {
+  .ni-browser .bp-tools {gap:2px}
+  .ni-browser .bp-toolbar .n-button {min-width:22px;padding-inline:2px}
+  .ni-browser .bp-nav { flex:1; }
+  .ni-browser .ni-browse-library>.ni-top .n-button { padding-inline:4px; }
+}
+@media (prefers-reduced-motion:reduce) { .ni-browser .bp-tabs-list { scroll-behavior:auto; } }
+
+.ni-browser .bp-bookmark-bar { display:flex; flex:none; gap:4px; padding:4px 8px; overflow-x:auto; scrollbar-width:thin; border-bottom:1px solid var(--border); }
+.ni-browser .bp-bookmark-bar .btn { flex:none; gap:4px; max-width:152px; line-height:1.45; }
+.ni-browser .bp-bookmark-bar .btn span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

@@ -1,0 +1,118 @@
+/* plan-20261216-letterpress：模板以“目录 + 校样”方式编辑；Naive 会将卡片挂载到 body。 */
+.wb-flow-editor.n-card {
+  --flow-ink: var(--wb-ink, color-mix(in oklab,var(--accent) 72%,var(--text-1)));
+  --flow-edge: color-mix(in oklab,var(--text-1) 12%,transparent);
+  --flow-hover: color-mix(in oklab,var(--flow-ink) 6%,transparent);
+  --flow-tint: color-mix(in oklab,var(--flow-ink) 9%,transparent);
+  --flow-note: color-mix(in oklab,var(--text-2) 88%,var(--text-1));
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - clamp(24px, 8dvh, 80px));
+  border-radius: var(--r-lg);
+}
+.wb-flow-editor.n-card > :is(.n-card-header,.n-card__footer) {
+  flex: none;
+  padding-block: clamp(12px,2.1dvh,20px);
+}
+.wb-flow-editor.n-card > .n-card-header { border-bottom: 1px solid var(--flow-edge); }
+.wb-flow-editor .n-card-header__main {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -.02em;
+}
+.wb-flow-editor.n-card > .n-card__footer { border-top: 1px solid var(--flow-edge); }
+/* 旧版本是 __content，本仓库依赖实际使用 -content；只在内容层滚动，标题与提交始终可见。 */
+.wb-flow-editor.n-card > :is(.n-card-content,.n-card__content) {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  padding-block: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 16px;
+  scrollbar-gutter: stable;
+}
+.wb-flow-draft {
+  container: flow-draft / inline-size;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.flow-plan-layout,.flow-plan-meta {
+  display: grid;
+  gap: clamp(14px, 2.4cqi, 22px);
+  grid-template-columns: minmax(0,1fr) minmax(0,2.5fr);
+}
+.flow-plan-layout { align-items: start; }
+.flow-plan-meta { margin-bottom: 18px; }
+.flow-plan-field { min-width: 0; display: grid; gap: 5px; }
+.flow-plan-field > strong,.flow-outline > header > strong { font-size: var(--fs-label,13px); font-weight: 570; }
+.flow-plan-field small,.flow-select small { font-size: var(--fs-sm,12px); color: var(--flow-note); }
+.flow-outline,.flow-plan-fields { display: grid; min-width: 0; gap: 16px; }
+.flow-plan-layout nav {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  align-content: start;
+  padding: 8px;
+  background: var(--flow-hover);
+  border-radius: var(--r-lg);
+}
+.flow-plan-layout nav section { display: grid; gap: 4px; }
+.flow-plan-layout nav section > .flow-select:first-child { font-weight: 620; }
+.flow-roadmap,.flow-outline > header,.flow-plan-options,.flow-plan-buttons,.flow-plan-error > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.flow-outline > header { justify-content: space-between; }
+.flow-outline > header > strong { min-width: 0; font-size: var(--ui-font-size); }
+.flow-plan-options .n-select { width: min(170px,100%); }
+.flow-select {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--fs-label,13px);
+  text-align: start;
+  color: inherit;
+  border: 1px solid var(--flow-edge);
+  background: transparent;
+  border-radius: var(--r-md);
+  cursor: pointer;
+  padding: 7px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.flow-plan-layout nav .flow-select { border-color: transparent; }
+.flow-select:is(:hover,:focus-visible) { background: var(--flow-hover); color: var(--flow-ink); }
+.flow-plan-layout .flow-select[aria-pressed=true] {
+  background: var(--flow-tint);
+  border-color: var(--flow-ink);
+  color: var(--flow-ink);
+}
+.wb-flow-editor button:focus-visible { outline: 2px solid var(--flow-ink); outline-offset: 2px; }
+.flow-plan-buttons { justify-content: end; }
+.flow-plan-error { color: var(--error); font-size: var(--fs-label,13px); margin-top: 8px; }
+.wb-flow-draft > .flow-plan-error {
+  margin-block: 16px 4px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  background: var(--error-soft);
+}
+@container flow-draft (max-width: 630px) {
+  .flow-plan-layout,.flow-plan-meta { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .flow-plan-layout nav { max-height: 166px; overflow: auto; scroll-padding: 8px; gap: 8px; }
+  .flow-plan-layout nav section { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .flow-select { transition: background-color var(--dur-2) var(--ease-standard),color var(--dur-2) var(--ease-standard); }
+}
+@media (forced-colors: active) {
+  .flow-plan-layout .flow-select[aria-pressed=true] { border-color: ButtonText; text-decoration: underline; }
+  .wb-flow-editor button:focus-visible { outline: 2px solid Highlight; }
+}

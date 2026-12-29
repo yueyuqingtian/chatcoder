@@ -1,0 +1,20 @@
+.wb-hooks header strong { font-variant-numeric: tabular-nums; }
+.wb-hooks > .n-input { width: 100%; }
+.wb-hooks > ul { border-top: 1px solid var(--print-rule); }
+.wb-hooks li { border-radius: 0; padding: var(--sp-3) var(--sp-2); }
+.wb-hooks li[data-enabled=false] strong { color: var(--print-muted); }
+.wb-hooks li code { font-family: var(--print-type); color: var(--text-1); user-select: text; }
+.wb-hooks li summary { scroll-margin-block: 100px 16px; }
+.wb-hooks li details[open] summary { color: var(--text-1); font-weight: 600; }
+.wb-hooks > p[role=status] { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); }
+@container hooks (max-width: 472px) {
+  .wb-hooks li .wb-hook-actions { width: 100%; }
+  .wb-hooks li .wb-hook-actions [role=switch] { margin-inline-end: auto; }
+  .wb-hooks li { padding-inline: var(--sp-1); gap: var(--sp-1); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-hooks details[open] pre {
+    animation: hook-unfold var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes hook-unfold { from { transform: translateY(-2px); opacity: .6; } }

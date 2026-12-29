@@ -1,0 +1,31 @@
+/* 项目名称与路径分层。键盘所在行和已选项目是两种状态，不能只依赖颜色。 */
+.wb-shell .cc-ws-pop [data-plugin=workspace-choices] .pop-item .pop-item-title {
+  font-weight: 570;
+  font-size: var(--ui-font-size);
+}
+.wb-shell .cc-ws-pop [data-plugin=workspace-choices] .pop-item-desc {
+  font-family: var(--font-mono);
+  font-size: max(12px,var(--fs-sm));
+  line-height: 1.45;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.wb-shell .cc-ws-pop [data-plugin=workspace-choices] .pop-item-end { min-width: 14px; }
+.wb-shell .cc-ws-pop [data-plugin=workspace-choices] .pop-item[aria-selected=true] .pop-item-check {
+  display: grid;
+  place-items: center;
+  color: var(--wb-ink);
+}
+.wb-shell .cc-ws-pop [data-plugin=workspace-choices][data-keyboard=true] .pop-item.is-hl {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-shell .cc-ws-pop [data-plugin=workspace-choices][data-keyboard=false] .pop-item {
+    transition: background-color var(--print-ease);
+  }
+}
+@media (forced-colors:active) {
+  .wb-shell .cc-ws-pop [data-plugin=workspace-choices][data-keyboard=true] .pop-item.is-hl { outline-color: Highlight; }
+}

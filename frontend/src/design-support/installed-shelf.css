@@ -1,0 +1,36 @@
+.wb-installed .wb-installed-intro, .wb-installed .wb-installed-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  margin-block: var(--sp-1) var(--sp-2);
+}
+.wb-installed .wb-installed-intro p { flex: 1 1 12em; }
+.wb-installed .wb-installed-count { padding-block: var(--sp-2); border-bottom: 1px solid var(--print-rule); }
+.wb-installed .wb-installed-count span { margin-inline-end: auto; font-variant-numeric: tabular-nums; font-size: var(--print-label); }
+.wb-installed .wb-installed-item { scroll-margin-block: 74px 64px; }
+.wb-installed [data-entry][data-on=false] .wb-installed-caption strong { color: var(--print-muted); }
+.wb-installed [data-entry]:focus-within .wb-installed-caption strong { color: var(--wb-ink); }
+.wb-installed .wb-installed-filter { gap: var(--sp-2); }
+.wb-installed .wb-installed-filter .n-select { width: min(192px,32cqi); }
+.wb-installed section:not(.wb-extension) > h3 { font-size: var(--print-label); color: var(--print-muted); }
+.wb-installed li[data-entry] { gap: var(--sp-1) var(--sp-3); padding-block: var(--sp-2); }
+.wb-installed .n-pagination { flex-wrap: wrap; row-gap: var(--sp-1); padding-inline: var(--sp-1); }
+.wb-installed .n-button:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: -2px; }
+@container installed (max-width: 480px) {
+  .wb-installed > [role=group] { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: var(--sp-1); }
+  .wb-installed > [role=group] .n-button { grid-column: span 2; min-width: 0; padding-inline: var(--sp-1); }
+  .wb-installed > [role=group] .n-button:nth-child(n+4) { grid-column: span 3; }
+  .wb-installed > [role=group] .n-button__content { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+  .wb-installed > [role=group] .n-button { height: auto; min-height: var(--ctl-h-md); padding-block: var(--sp-1); }
+  .wb-installed .wb-installed-filter .n-select { width: 100%; }
+  .wb-installed [data-entry] > .wb-setting-actions { flex: 1 1 100%; justify-content: end; gap: var(--sp-2); }
+  .wb-installed [data-entry] .wb-installed-item { padding-inline: var(--sp-1); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-installed .wb-installed-item:focus-visible .wb-installed-icon {
+    animation: shelf-locate var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes shelf-locate { from { transform: translateY(2px); opacity: .6; } }

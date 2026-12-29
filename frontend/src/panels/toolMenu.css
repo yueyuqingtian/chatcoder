@@ -1,0 +1,29 @@
+.wb-tool-apps,.wb-tool-menu{display:contents}
+.wb-panel-region .pop-item.n-button {
+  flex:none;display:flex;align-items:center;justify-content:flex-start;
+  padding:var(--sp-2) var(--sp-2);min-width:0;width:100%;height:auto;
+  color:var(--text-1);border-radius:var(--r-ctl);
+}
+.wb-panel-region .pop-item.n-button .n-button__content{
+  display:flex;align-items:center;gap:var(--sp-2);min-width:0;flex:auto;justify-content:flex-start;text-align:start
+}
+.wb-panel-region .pop-item.n-button .pop-item-main{
+  display:grid;flex:auto;min-width:0;gap:2px;line-height:1.45
+}
+.wb-panel-region .pop-item.n-button .pop-item-title{font-size:var(--fs-body)}
+.wb-panel-region .pop-item.n-button .pop-item-desc{font-size:var(--fs-sm);color:var(--print-muted)}
+.wb-panel-region .pop-item.n-button :is(.pop-item-title,.pop-item-desc){
+  text-overflow:ellipsis;overflow:hidden;white-space:nowrap
+}
+.wb-panel-region .pop-item.n-button.is-selected{background:var(--print-soft)}
+.wb-panel-region .wb-tool-pages{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--sp-1);
+  padding-block:var(--sp-1);font-size:var(--fs-sm);font-variant-numeric:tabular-nums
+}
+.wb-shell .rp-head .rp-menu.ui-pop{overscroll-behavior:contain;max-height:min(70vh,calc(100dvh - 68px))}
+.wb-shell .rp-head .rp-menu.rp-menu-add{
+  width:min(328px,calc(100% - 16px));max-width:calc(100% - 16px)
+}
+.wb-panel-region .wb-tool-menu button:focus-visible{
+  background:var(--print-hover);outline:2px solid var(--wb-ink);outline-offset:-2px
+}

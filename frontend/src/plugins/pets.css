@@ -1,0 +1,99 @@
+/* plan-20261216-letterpress：图册保留真实图集裁片；安装后不淡化名字，不用空白灰块代表加载失败。 */
+.wb-pets {
+  display: grid;
+  gap: clamp(22px,3vh,30px);
+  min-width: 0;
+  grid-template-columns: minmax(0,1fr);
+  container: pet-list / inline-size;
+}
+.wb-pets section { min-width: 0; }
+.wb-pets section + section { padding-top: 12px; border-top: 1px solid var(--print-rule); }
+.wb-pets section > p,.wb-pets .n-pagination,.wb-pets > p[role="status"] {
+  margin: 0;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+  font-size: var(--print-label);
+  color: var(--print-muted);
+  text-wrap: pretty;
+}
+.wb-pets .n-pagination { justify-content: center; flex-wrap: wrap; gap: 6px; }
+.wb-pets p[role="alert"] { color: color-mix(in oklab,var(--error) 60%,var(--text-1)); }
+.wb-pet-row {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  padding-block: 14px;
+  flex-wrap: wrap;
+}
+.wb-pet-row + .wb-pet-row { border-top: 1px solid var(--print-rule); }
+.wb-pet-desc { flex: 1 1 166px; min-width: 0; overflow-wrap: anywhere; }
+.wb-pet-desc strong { font-weight: 550; font-size: var(--ui-font-size); }
+.wb-pet-desc p { margin: 3px 0 0; font-size: var(--print-label); color: var(--print-muted); line-height: 1.55; }
+.wb-pet-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.wb-pet-actions .n-slider { width: 132px; flex: 1 1 112px; }
+.wb-pet-actions output { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
+.wb-pet-actions .n-input { width: min(190px,55cqi); }
+.wb-pets .pets-gallery { gap: 12px; padding: 8px 0; }
+.wb-pets .pets-card {
+  gap: 6px;
+  min-width: 0;
+  padding: clamp(8px,1.5cqi,12px);
+  border: 1px solid var(--print-rule);
+  background: var(--wb-surface);
+  opacity: 1;
+}
+.wb-pets .pets-card.is-installed { background: var(--print-surface); }
+.wb-pets .pets-card:is(:hover,:focus-within) { background: var(--print-hover); border-color: var(--wb-rule); }
+.wb-pets .pets-card > button { margin-block-start: auto; }
+.wb-pets .pets-thumb-empty {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  background: var(--print-surface);
+  color: var(--print-muted);
+  font-size: var(--print-label);
+  text-align: center;
+}
+.wb-pets .pets-thumb-empty svg { color: var(--wb-ink); }
+.wb-pets :is(.pets-card-name,.pets-card-meta) {
+  width: 100%;
+  white-space: normal;
+  overflow: visible;
+  text-align: center;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: var(--fs-label,13px);
+}
+.wb-pets .pets-card-name { margin-top: 3px; font-weight: 550; }
+.wb-pets .pets-card-meta { font-size: var(--print-label); margin-bottom: 5px; color: var(--print-muted); }
+.wb-pets .pets-card summary {
+  cursor: pointer;
+  padding: 3px;
+  min-height: 26px;
+  text-align: start;
+  color: var(--wb-ink);
+}
+.wb-pets .pets-card summary span { display: inline; }
+.wb-pets .pets-card details:not([open]) summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  list-style-position: inside;
+}
+.wb-pets [role="switch"] { border-radius: 999px; }
+.wb-pets :is(button,[tabindex="0"],summary):focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 2px; }
+.wb-pets .n-button--default-type:enabled:is(:hover,:focus-visible) { color: var(--wb-ink); }
+@container pet-list (max-width: 500px) {
+  .wb-pets .pets-gallery { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .wb-pets .wb-pet-row { gap: 8px 12px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wb-pets .pets-card { transition: background-color var(--print-ease), border-color var(--print-ease); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-pets .pets-thumb[data-state="loading"]::after { animation: none; }
+}
+@media (forced-colors: active) {
+  .wb-pets :is(button,[tabindex="0"],summary):focus-visible { outline-color: Highlight; }
+}

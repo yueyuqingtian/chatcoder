@@ -1,0 +1,8 @@
+.wb-room-model.n-select { min-width: 0; max-width: 100%; }
+.wb-room-model .n-base-selection-label { text-align: start; }
+.wb-room-model-menu .n-base-select-option__content {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

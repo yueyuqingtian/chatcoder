@@ -1,0 +1,35 @@
+.wb-rules {
+  display: grid;
+  min-width: 0;
+  gap: 22px;
+  line-height: 1.5;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  contain: layout style;
+  container-type: inline-size;
+}
+.wb-rules section { min-width: 0; }
+.wb-rules header, .wb-rules .wr-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.wb-rules h3 { margin: 0; font-size: var(--fs-body, 14px); font-weight: 600; }
+.wb-rules p, .wb-rules code {
+  color: var(--text-2);
+  font-size: var(--fs-sm, 12px);
+  margin: 4px 0;
+}
+.wb-rules code { display: block; font-family: var(--font-mono); }
+.wb-rules p[role=status] { color: var(--wb-ink); margin: 0; }
+.wb-rules p[role=alert] { color: var(--error); }
+.wb-rules .n-select { max-width: min(55%, 360px); }
+.wb-rules .n-input { margin-top: 6px; font-family: var(--font-mono); }
+.wb-rules .wr-source { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.wr-source > div:first-child { min-width: 0; }
+.wr-source strong { font-size: var(--fs-label, 13px); font-weight: 500; }
+@container (max-width: 420px) {
+  .wb-rules header { flex-wrap: wrap; }
+  .wb-rules .n-select { max-width: 100%; }
+}

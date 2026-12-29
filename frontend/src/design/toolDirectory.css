@@ -1,0 +1,48 @@
+/* plan-ui02-1 保留 panel.css 的容器断点，图标、文字和角标按老版工具入口分列。 */
+.wb-shell .rp-launch:has(.wb-launch-grid) {
+  container:launcher / inline-size;
+  padding-block-start:clamp(16px,6vh,72px);
+  scroll-padding-block:12px;
+}
+.wb-shell .wb-launch-grid .rp-launch-tile.n-button {
+  position:relative;
+  display:flex;
+  min-width:0;
+  align-items:stretch;
+  justify-content:flex-start;
+  padding:8px var(--btn-px-lg);
+  height:calc(var(--btn-h-lg) + 6px);
+  background:var(--bg-hover);
+  border-radius:var(--r-lg);
+  color:var(--text-1);
+  text-align:start;
+  transition:color var(--dur-2),background-color var(--dur-2),transform var(--dur-2);
+}
+.wb-shell .wb-launch-grid .rp-launch-tile.n-button:is(:hover,:focus-visible,.is-open) {
+  background:var(--bg-active);
+  color:var(--text-strong);
+  box-shadow:none;
+}
+.wb-shell .wb-launch-grid .rp-launch-tile.n-button:active { transform:scale(.985); }
+.wb-shell .wb-launch-grid .n-button__content {
+  display:flex; flex:1; min-width:0; gap:12px;
+  justify-content:flex-start; align-items:center; line-height:var(--lh-label);
+}
+.wb-shell .wb-launch-grid .rp-launch-ic { color:var(--text-2); }
+.wb-shell .wb-launch-grid .rp-launch-name { font-size:var(--fs-label); font-weight:500; line-height:1.45; }
+.wb-shell .wb-launch-grid :is(.rp-launch-desc,.rp-launch-enter) { display:none; }
+.wb-shell .wb-launch-grid .rp-launch-tag { font-size:var(--fs-sm); color:var(--text-2); }
+@container launcher (min-width:280px) {
+  .wb-shell .wb-launch-grid .rp-launch-tile.n-button { height:auto; min-height:max(2.6em,var(--btn-h-lg)); padding:8px 12px; }
+  .wb-shell .wb-launch-grid .n-button__content { flex-direction:column; justify-content:center; align-items:flex-start; gap:10px; }
+}
+@container launcher (max-width:235px) {
+  .rp-launch-inner .rp-launch-head:has(.wb-guide-control) { grid-template-columns:minmax(0,1fr); }
+  .rp-launch-head .wb-guide-control { justify-self:start; }
+}
+@media (max-height:570px) {
+  .wb-shell .rp-launch:has(.wb-launch-grid) { padding-block:16px; }
+}
+@media (forced-colors:active) {
+  .wb-shell .wb-launch-grid .rp-launch-tile.is-open { text-decoration:underline; }
+}

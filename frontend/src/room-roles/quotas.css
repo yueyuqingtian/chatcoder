@@ -1,0 +1,11 @@
+.wb-quota-list, .wb-quota-list .co-acct-card,
+.wb-quota-list .co-acct-ident-text { min-width:0; grid-template-columns:minmax(0,1fr); }
+.wb-quota-list .co-acct-card-head, .wb-quota-list .co-acct-ops,
+.wb-quota-list .co-acct-rename, .wb-quota-toolbar { min-width:0; flex-wrap:wrap; }
+.wb-quota-list .co-acct-ops { max-width:100%; }
+.wb-quota-list .co-acct-err { overflow-wrap:anywhere; }
+.wb-quota-toolbar { display:flex; align-items:center; gap:var(--sp-2); }
+.wb-quota-toolbar small { color:var(--text-2); font-size:var(--fs-xs); }
+.wb-quota-toolbar .n-input { flex:1 1 12em; min-width:0; }
+.wb-quota-list .co-acct-rename .n-input { min-width:0; flex:1 1 9em; }
+.wb-quota-list .co-quota-reset { font-size:var(--fs-xs); }

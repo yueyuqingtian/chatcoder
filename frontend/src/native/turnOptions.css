@@ -1,0 +1,20 @@
+.native-mode-sheet.n-card {
+  width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);
+}
+.native-mode-sheet .n-card__content {overflow:auto;}
+.native-goal-state {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-block-end:8px;}
+.native-goal-state span {font-variant-numeric:tabular-nums;color:var(--text-2);}
+.native-goal-note {line-height:1.55;color:var(--text-2);margin:0 0 12px;overflow-wrap:anywhere;}
+.native-goal [role=alert] {overflow-wrap:anywhere;}
+.native-choice-line {display:grid;min-width:0;gap:8px;margin-block-end:16px;}
+.native-choice-line .n-radio-group {display:flex;flex-wrap:wrap;gap:12px;}
+.native-mode-footer {display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;}
+.native-mode-footer .n-button:first-child {margin-inline-end:auto;}
+.native-option-button .n-button__content {gap:4px;}
+.native-consent,.native-mode-fault {color:var(--text-1);overflow-wrap:anywhere;}
+.native-mode-fault {margin-top:8px;}
+@container inline-compose (max-width:500px){
+  .native-option-short {display:none;}
+  .native-compose-tools .native-option-button {padding-inline:6px;}
+  .native-compose-tools .n-select {flex:1 1 7em;min-width:0;}
+}

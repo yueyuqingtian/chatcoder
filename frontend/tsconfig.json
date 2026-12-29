@@ -1,0 +1,11 @@
+{
+  "extends": "../client/tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client"],
+    "tsBuildInfoFile": "./node_modules/.cache/workbench.tsbuildinfo",
+    "incremental": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue", "../client/src/types/**/*.d.ts"],
+  "exclude": ["src/legacy-tsc.d.ts"],
+  "vueCompilerOptions": { "strictTemplates": true, "dataAttributes": ["data-*"] }
+}

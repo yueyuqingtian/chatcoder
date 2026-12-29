@@ -1,0 +1,9 @@
+.wb-card-slot{display:contents}
+.wb-card-slot :is(button,[role=button],.compact-restored-list):focus-visible,
+.plan-card [data-card-renderer=vue] button:focus-visible{outline:2px solid var(--wb-ink,var(--text-1));outline-offset:-2px}
+.wb-card-slot .compact-card-row{flex-wrap:wrap;min-width:0}
+.wb-card-slot .compact-restored-text{overflow-wrap:anywhere;min-width:0}
+.wb-restored-pages{padding-block:var(--sp-1);flex-wrap:wrap}
+.plan-card-float[data-card-renderer=vue] .n-button__content{gap:var(--sp-2)}
+.approval-source-line[data-card-renderer=vue] .approval-source-title:focus-visible{white-space:normal;overflow-wrap:anywhere;outline:2px solid var(--wb-ink,var(--text-1))}
+@media(prefers-reduced-motion:reduce){.wb-card-slot :is(.tc-chevron){animation:none;transition:none}}

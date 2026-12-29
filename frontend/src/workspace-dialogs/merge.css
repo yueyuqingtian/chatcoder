@@ -1,0 +1,21 @@
+.wb-merge.ui-dialog-content .ui-dialog-footer,.wb-merge :is(.merge-file-row,.merge-workbench-head,.merge-hunk-actions,.merge-hunk-nav){flex-wrap:wrap}
+.wb-merge :is(.merge-error,.merge-scope-hint,.merge-filelist-hint,.merge-report,.merge-progress-line){overflow-wrap:anywhere;min-width:0}
+.wb-merge .merge-workbench-path,.wb-merge .merge-file-path{min-width:min(100%,10em)}
+.wb-merge :is(.merge-file-path,.merge-workbench-path):focus-visible{white-space:normal;word-break:break-word}
+.wb-merge .merge-file-row:focus-within{background:var(--bg-hover)}
+.wb-merge .merge-filelist{max-height:min(46vh,38em)}
+.wb-merge .merge-workbench-head,.wb-merge .merge-hunk-actions{gap:var(--sp-2)}
+.wb-merge .wb-edit-hint{font-size:var(--fs-sm);color:var(--text-2)}
+.wb-merge .n-button__content{gap:var(--sp-1)}
+.wb-merge .ui-dialog-actions{max-width:42%}
+.wb-merge .merge-model-select{max-width:100%;min-width:0}
+.wb-merge .merge-pre-numbered{scrollbar-gutter:stable}
+.wb-merge .merge-codeline{content-visibility:auto;contain-intrinsic-block-size:auto 1.6em}
+@media(max-width:760px){
+ .wb-merge .merge-columns{grid-template-columns:minmax(0,1fr)}
+ .wb-merge .merge-col{min-height:9em;max-height:24vh}
+ .wb-merge .merge-col-center{min-height:14em;max-height:38vh}
+ .wb-merge .merge-scope{flex-wrap:wrap}
+ .wb-merge .merge-scope-hint{flex-basis:100%}
+ .wb-merge .merge-workbench-path{flex-basis:100%;order:-1}
+}

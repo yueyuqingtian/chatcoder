@@ -1,0 +1,31 @@
+.md-body .wb-table.is-windowed {
+  max-height: min(50vh, 460px);
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  overscroll-behavior-x: contain;
+}
+.md-body .wb-table.is-windowed.is-wide { max-height: min(68vh, 720px); }
+.md-body .md-table-card .wb-table.is-windowed table.md-table { width: 100%; table-layout: fixed; }
+.md-body .md-table-card .wb-table.is-windowed :is(.md-th,.md-td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.md-body .md-table-card .wb-table.is-windowed .md-th {
+  background: var(--bg-panel);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.wb-table:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wb-table-result { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+.wb-table-result.is-visible {
+  width: auto;
+  height: auto;
+  clip-path: none;
+  position: static;
+  font-size: 12px;
+  color: var(--danger);
+}
+.md-table-card .md-table-tools { gap: 2px; }
+.md-table-dialog .md-table-tools { opacity: 1; }

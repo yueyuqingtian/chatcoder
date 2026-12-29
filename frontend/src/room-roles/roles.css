@@ -1,0 +1,26 @@
+.wb-room-assignment { display:contents; }
+.wb-role-finder, .wb-role-finder > div:not(.n-input) {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:var(--sp-2);
+  min-width:0;
+}
+.wb-role-finder .n-input { flex:1 1 13em; min-width:0; }
+.wb-role-finder small { color:var(--text-2); font-size:var(--fs-xs); }
+.wb-room-catalog, .wb-room-assignment .co-assign-rows { grid-template-columns:minmax(0,1fr); }
+.wb-room-catalog .co-role-card-main { grid-template-columns:minmax(0,1fr); }
+.wb-room-face { flex:none; display:inline-flex; align-items:center; justify-content:center; vertical-align:middle; }
+.wb-room-face>svg { flex:none; }
+.wb-room-review { gap:var(--sp-2); color:var(--text-2); font-size:var(--fs-xs); }
+.wb-room-assignment .co-assign-planner .n-select { min-width:10em; }
+.wb-room-assignment .co-assign-owners { max-width:100%; }
+.wb-room-assignment .co-assign-owners button { display:inline-flex; gap:var(--sp-1); align-items:center; }
+.wb-room-assignment .co-assign-head,.wb-room-assignment .co-acct-toolbar-ops { flex-wrap:wrap; gap:var(--sp-2); }
+.wb-room-assignment .co-assign-role-info .co-role-badge,.wb-room-catalog .co-role-badge { max-width:100%; overflow-wrap:anywhere; height:auto; min-height:var(--badge-h-xs); white-space:normal; }
+.wb-room-catalog .co-role-card-desc,.wb-room-catalog .co-role-card-resp { white-space:pre-line; overflow-wrap:anywhere; }
+.wb-room-icon.n-button { min-width:1.8em; padding-inline:var(--sp-1); }
+.wb-role-form .co-role-colors { flex-wrap:wrap; gap:var(--sp-1); }
+.wb-role-form .n-input__textarea-el { line-height:1.55; }
+:is(.wb-room-assignment,.wb-room-catalog,.wb-role-form,.wb-room-models,.wb-room-agents) :focus-visible { outline:2px solid var(--wb-ink,var(--text-1)); outline-offset:2px; }
+:is(.wb-room-assignment,.wb-room-catalog,.wb-role-form,.wb-room-models) :is(.n-input,.n-select) :focus-visible { outline:none; }

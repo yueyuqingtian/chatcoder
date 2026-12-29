@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-__SCRIPT_HASH__'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>ChatCoder · 界面对照</title>
+<style>__STYLE__</style>
+</head>
+<body>
+<div class="study">
+<aside aria-label="界面目录">
+  <div class="brand"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M8 4H3v14h5M14 4h5v14h-5M9 15l4-8"/></svg>ChatCoder<button id="done" type="button">收起</button></div>
+  <label for="query" class="vh">按设置名称筛选</label>
+  <div class="find"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="5"/><path d="M11 11l5 5"/></svg><input type="search" id="query" placeholder="查找设置" autocomplete="off"><kbd>/</kbd></div>
+  <nav id="nav" aria-label="设置页"></nav>
+  <footer id="version"></footer>
+</aside>
+<main>
+  <div class="marker"><button type="button" id="catalog">目录</button><small>设置页对照<span aria-hidden="true"> / </span><b id="group"></b></small>
+    <div class="paging"><button id="prev" aria-label="上一页" title="上一页">←</button><output id="page"></output><button id="next" aria-label="下一页" title="下一页">→</button></div>
+  </div>
+  <h1 id="name"></h1>
+  <p id="note"></p>
+  <div class="actions">
+    <div class="sizes" id="sizes" role="group" aria-label="截图宽度"></div>
+    <div class="tools" role="group" aria-label="对照方式"><button id="pair" aria-pressed="true">并排</button><button id="overlay" aria-pressed="false">叠看</button></div>
+  </div>
+  <div class="legend"><div><span>兼容入口</span><code>?legacy=1</code></div><div><span>默认入口</span><code>Vue 3</code></div></div>
+  <div class="board" id="board">
+    <figure><button class="source" id="old" aria-label="查看兼容入口原图"><img alt=""></button></figure>
+    <figure><button class="source" id="new" aria-label="查看默认入口原图"><img alt=""></button></figure>
+    <div id="split" aria-hidden="true"></div>
+  </div>
+  <div class="layer" id="layer" hidden><label for="reveal">兼容入口</label><input id="reveal" type="range" min="0" max="100" value="50" aria-label="兼容入口显示比例"><span>默认入口</span></div>
+  <div class="reading"><span id="measures"></span><span>点图查看原始像素</span></div>
+  <p id="limit"></p>
+  <p id="boundary">仅供视觉对照 · 状态图不代替操作测试。</p>
+  <details>
+    <summary>样本来源和边界</summary>
+    <p>同一普通构建、同页合成数据、浅色 14px。同一对左右使用相同视宽和高度。兼容入口不是历史发行版。这些截图只记录一个状态，不代表已验证全部操作、性能或桌面宿主。</p>
+    <dl id="hashes"></dl>
+  </details>
+</main>
+</div>
+<dialog id="zoom" aria-label="原图查看"><header><b id="zoomtitle"></b><button type="button" id="other">切换版本</button><button id="close" type="button">关闭</button></header><div class="actual"><img id="full" alt=""></div></dialog>
+<script>__JS__</script>
+</body>
+</html>

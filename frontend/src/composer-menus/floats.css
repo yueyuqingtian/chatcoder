@@ -1,0 +1,22 @@
+.wb-menu-slot{display:contents}
+.wb-ext-list{--ext-step:max(34px,2.5em);min-width:0;overflow-anchor:none}
+.wb-ext-tray{position:relative;min-width:0}
+.wb-ext-offset{position:absolute;inset-inline:0;height:var(--ext-step)}
+.wb-ext-list .wb-ext-offset .cc-ext-item{height:100%;min-width:0}
+.wb-ext-list .wb-ext-offset .cc-ext-name{min-width:0;max-width:65%;flex:0 1 auto}
+.wb-ext-list .wb-ext-offset .pop-item-inline-desc{min-width:0;flex:1 1 35%}
+.wb-ext-list .n-empty{padding:var(--sp-4);overflow-wrap:anywhere}
+.wb-menu-slot :is(button,input):focus-visible{outline:2px solid var(--wb-ink,var(--text-1));outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){.wb-menu-slot .pop-item{transition:none}}
+@media(forced-colors:active){.wb-menu-slot :is([aria-checked=true],[aria-selected=true]){outline:2px solid Highlight;outline-offset:-2px}}
+.wb-mp-options{--mp-step:max(36px,2.6em);overflow-anchor:none}
+.wb-model-offset{position:absolute;inset-inline:0;height:var(--mp-step)}
+.wb-model-offset .cc-mp-model{height:100%;min-width:0}
+.wb-model-offset .cc-model-tags{min-width:0;max-width:58%;overflow:hidden}
+.wb-model-offset .n-tag{max-width:100%;flex-shrink:1;min-width:0}
+.wb-model-offset .n-tag__content{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.wb-provider-cell{display:flex;align-items:center;gap:var(--sp-1);min-width:0}
+.wb-provider-cell .cc-prov-item{flex:1;min-width:0}
+.wb-provider-cell button.mp-credits{border:0;background:transparent;cursor:pointer;color:var(--text-2)}
+.wb-provider-cell button.mp-credits:hover{color:var(--text-1);background:var(--bg-hover)}
+@media(prefers-reduced-motion:reduce){.wb-menu-slot .cc-mp-effort-value{animation:none}}

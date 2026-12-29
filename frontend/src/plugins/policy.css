@@ -1,0 +1,93 @@
+.wb-policy,.wb-policy-rules,.wb-profile,.wb-permissions,.wb-rule-edit,.wb-policy-matrix {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--sp-3);
+  min-width:0;
+}
+.wb-policy {container:policy / inline-size;}
+.wb-policy .wb-setting-row .n-select,.wb-policy-picker {width:min(240px,60cqi);max-width:100%;}
+.wb-policy-rules header .n-input {flex:1 1 160px;min-width:0;}
+.wb-rule-row-actions {display:inline-flex;align-items:center;gap:6px;flex:none;}
+.wb-rule-bulk {display:flex;flex-wrap:wrap;align-items:center;gap:8px;line-height:1.5;}
+.wb-rule-bulk-safe,.wb-rule-bulk-danger {display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.wb-rule-bulk-danger {margin-inline-start:auto;}
+.wb-rule-field {display:grid;gap:6px;min-width:0;}
+.wb-rule-field-head {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.wb-rule-counter {font-size:12px;line-height:1.4;color:var(--print-muted);font-variant-numeric:tabular-nums;}
+.wb-rule-hint {margin:0;font-size:12px;line-height:1.5;color:var(--print-muted);}
+.wb-rule-status {margin:0;font-size:13px;line-height:1.5;color:var(--text-1);overflow-wrap:anywhere;}
+.wb-policy-rules ul {padding:0;margin:0;list-style:none;}
+.wb-policy-rules li {
+  display:flex;
+  align-items:center;
+  gap:var(--sp-3);
+  flex-wrap:wrap;
+  padding:var(--sp-3);
+  border-bottom:1px solid var(--print-rule);
+}
+.wb-policy-rules li:hover {background:var(--print-hover);}
+/* Naive 默认浅黄/浅绿小字在带色底上辨识度不足，保留含义色再混入当前世界正文色。 */
+.wb-policy-rules li .n-tag__content {
+  color:color-mix(in oklab,var(--n-text-color) 46%,var(--text-1));
+  font-weight:560;
+}
+.wb-policy-rules li .n-tag {font-variant-numeric:tabular-nums;}
+.wb-policy-rules li[data-selected] {background:var(--print-soft);}
+.wb-rule-text {flex:1 1 180px;min-width:0;overflow-wrap:anywhere;}
+.wb-rule-text p,.wb-policy small {
+  display:block;
+  font-size:max(12px,var(--print-label));
+  line-height:1.5;
+  color:var(--print-muted);
+  margin:var(--sp-1) 0 0;
+  overflow-wrap:anywhere;
+}
+.wb-policy-rules code,.wb-policy-tools code {
+  font-size:max(13px,var(--fs-label));
+  font-family:var(--print-type);
+  font-weight:550;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+.wb-rule-edit {
+  max-height:60dvh;
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding-inline:var(--sp-2);
+}
+.wb-profile {
+  background:var(--color-card);
+  border:1px solid var(--print-rule);
+  border-radius:var(--r-lg);
+  padding:var(--sp-4);
+}
+.wb-profile strong,.wb-rule-edit strong {font-size:max(13px,var(--fs-label));font-weight:570;}
+.wb-policy-tools {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));
+  gap:var(--sp-2);
+  max-height:min(45dvh,340px);
+  overflow:auto;
+  padding:var(--sp-2);
+  border:1px solid var(--print-rule);
+  border-radius:var(--r-lg);
+  scroll-padding-block:12px;
+}
+.wb-policy-tools .n-checkbox {
+  min-width:0;
+  padding:var(--sp-2);
+  border-radius:var(--r-sm);
+  overflow-wrap:anywhere;
+  white-space:normal;
+}
+.wb-policy-tools .n-checkbox__label {min-width:0;}
+.wb-policy-tools .n-checkbox:hover {background:var(--print-hover);}
+.wb-policy-tools .n-checkbox[aria-checked="true"] {background:var(--print-soft);}
+.wb-policy .n-checkbox:focus-visible {outline:2px solid var(--wb-ink);outline-offset:2px;}
+.wb-policy [role="alert"],.wb-rule-edit [role="alert"] {color:var(--color-danger);overflow-wrap:anywhere;}
+@media(prefers-reduced-motion:no-preference) {
+  .wb-policy-rules li,.wb-policy-tools .n-checkbox {transition:background-color var(--print-ease);}
+}
+@media(forced-colors:active) {
+  .wb-policy-rules li[data-selected] {outline:1px solid Highlight;outline-offset:-1px;}
+}

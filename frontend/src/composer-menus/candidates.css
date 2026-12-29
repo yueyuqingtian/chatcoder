@@ -1,0 +1,45 @@
+.wb-candidate-port>.wb-candidate-menu{
+  container:wb-candidates/inline-size;
+  display:flex;flex-direction:column;max-height:min(69vh,540px,var(--candidate-room,50vh));
+  --candidate-step:max(44px,3.25em);
+}
+.wb-candidate-menu .mention-list{min-height:0;scrollbar-gutter:stable;overflow-anchor:none;scroll-padding-block:var(--sp-1)}
+.wb-candidate-menu :is(.mention-status,.mention-footer,.mention-filter-actions){flex-wrap:wrap;min-width:0}
+.wb-candidate-menu .mention-filter-actions{max-width:100%;gap:var(--sp-2);flex:0 1 auto}
+.wb-candidate-menu :is(.mention-status,.mention-heading,.mention-footer,.mention-filters){flex-shrink:0}
+.wb-candidate-menu select{
+  display:block;max-width:100%;border:1px solid var(--border);background:var(--bg-panel);color:var(--text-1);
+  min-height:var(--btn-h-sm);padding:var(--sp-1) var(--sp-2);border-radius:var(--r-md);font:inherit;
+}
+.wb-candidates{position:relative;min-width:0}
+.wb-candidates.is-window .wb-candidate{position:absolute;inset-inline:0}
+.wb-candidate{height:var(--candidate-step);min-width:0}
+.wb-candidate-menu.command-menu{--candidate-step:max(36px,2.6em)}
+.wb-candidate-menu .wb-candidate .mention-option{
+  display:flex;align-items:center;gap:var(--sp-2);width:100%;height:100%;font:inherit;
+  padding:var(--sp-1) var(--sp-2);border:0;min-height:0;background:transparent;color:var(--text-1);
+  cursor:pointer;transition:background-color var(--dur-fast) var(--print-ease,ease);
+}
+.wb-candidate-menu .wb-candidate .mention-option:hover{background:var(--print-hover,var(--bg-hover))}
+.wb-candidate-menu .wb-candidate .mention-option.active{background:var(--print-wash,var(--bg-hover))}
+.wb-candidate-menu .wb-candidate .mention-option.active .mention-option-icon{color:var(--wb-ink,var(--text-1))}
+.wb-candidate-menu .mention-option-copy strong{font-size:var(--print-label)}
+.wb-candidate-menu .mention-option-copy>span{color:var(--print-muted,var(--text-2));font-size:.86em}
+.wb-candidate-menu .mention-status span{overflow-wrap:anywhere}
+.wb-candidate-menu :is(button,select,[role=switch]):focus-visible{outline:2px solid var(--wb-ink,var(--text-1));outline-offset:-2px}
+@container wb-candidates (max-width:365px){
+  .wb-candidate-menu .mention-heading>span,.wb-candidate-menu .mention-time{display:none}
+  .wb-candidate-menu .mention-filter-actions{margin-left:0;justify-content:space-between;flex:1 1 100%}
+  .wb-candidate-menu.command-menu .wb-candidates{--candidate-step:max(44px,3.25em)}
+  .wb-candidate-menu.command-menu .mention-option>.mention-option-copy{flex-direction:column;gap:0;align-items:stretch}
+  .wb-candidate-menu.command-menu .mention-option-copy>*{flex:0 1 auto}
+}
+@media(prefers-reduced-motion:reduce){.wb-candidate-menu .mention-option{transition:none}}
+@media(forced-colors:active){.wb-candidate-menu .mention-option.active{outline:2px solid Highlight;outline-offset:-2px}}
+.wb-candidate-menu[data-tight] :is(.mention-heading,.mention-footer){display:none}
+.mention-anchor[data-below]{top:calc(100% + var(--sp-2));bottom:auto}
+.wb-home .es-home .es-composer[data-candidate-below]{z-index:5}
+.wb-candidate-menu[data-short] .mention-list{margin-top:var(--sp-1);min-height:32px}
+.wb-candidate-menu[data-short] .mention-group-heading{position:static}
+.wb-candidate-menu[data-short] .mention-status{font-size:var(--print-label);padding-block:0}
+.wb-candidate-menu[data-short] .mention-filters{gap:var(--sp-1)}

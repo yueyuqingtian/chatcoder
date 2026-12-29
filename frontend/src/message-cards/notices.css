@@ -1,0 +1,16 @@
+.wb-notice{min-width:0}
+/* 建议卡原生 fit-content 宽度依赖内容尺寸，不能给它加 inline-size containment。 */
+.wb-notice:not(.sg-card){container:wb-notice/inline-size}
+.wb-notice :is(.sg-step-text,.sg-title,.sg-summary,.err-detail,.err-summary,.err-title){overflow-wrap:anywhere}
+.wb-notice :is(.sg-actions,.err-actions){flex-wrap:wrap;min-width:0}
+.wb-notice .err-icon{display:inline-flex}
+.wb-notice .sg-actions .n-button__content{gap:var(--sp-1)}
+.wb-notice :is(button,.err-detail):focus-visible{outline:2px solid var(--wb-ink,var(--text-1));outline-offset:-2px}
+.wb-notice :is(.err-detail,.sg-steps-rest){animation:wb-notice-reveal var(--dur-fast) var(--print-ease,ease)}
+@keyframes wb-notice-reveal{from{opacity:.4;transform:translateY(-2px)}to{opacity:1;transform:none}}
+@container wb-notice (max-width:420px){
+  .wb-notice .err-head{flex-wrap:wrap}
+  .wb-notice .err-text{flex:1 1 calc(100% - 40px)}
+  .wb-notice .err-actions{flex-basis:100%;justify-content:flex-end}
+}
+@media(prefers-reduced-motion:reduce){.wb-notice :is(.err-detail,.sg-steps-rest){animation:none}}

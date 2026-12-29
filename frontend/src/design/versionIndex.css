@@ -1,0 +1,76 @@
+/* 版本、线路与记录各自一个任务区；保留宿主原有的进度、错误、渠道选择与按需历史。 */
+.wb-about > header {
+  padding-block: clamp(8px, 2cqi, 16px);
+  column-gap: 18px;
+}
+.wb-about > header h2 { font-size: clamp(1.45em, 3.6cqi, 1.95em); line-height: 1.2; }
+.wb-about > header p { font-size: var(--fs-label); margin-top: 5px; }
+.wb-about > header > strong {
+  border-style: solid;
+  background: var(--print-surface);
+  font-size: var(--ui-font-size,14px);
+  font-family: var(--font-mono);
+}
+.wb-about .wb-update-logo { flex-shrink: 0; line-height: 0; }
+.wb-about .wb-update-logo svg { width: clamp(56px, 10cqi, 76px); height: auto; }
+.wb-about > .wb-web-version,
+.wb-about > section[data-state] { margin-top: 14px; }
+.wb-about > .wb-web-version p {
+  max-width: 36em;
+  font-size: var(--ui-font-size,14px);
+  margin-top: 8px;
+  line-height: 1.65;
+}
+.wb-about .wb-history-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.wb-about .wb-lane-config .wb-lanes { gap: 8px; margin-block: 12px 0; }
+.wb-about .wb-lanes button { padding: 14px 12px; }
+.wb-about .wb-lanes button small:not(.wb-channel-reason) {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+.wb-about .wb-lane-config header:last-of-type:not(:first-child) {
+  padding-block: 14px 0;
+  border-top: 1px solid var(--print-rule);
+}
+.wb-about .wb-version-index { padding-top: 18px; }
+.wb-about .wb-version-index > p { margin-block: 4px 14px; }
+.wb-about .wb-version-index article { padding-block: 2px; }
+.wb-about article > button {
+  min-height: 40px;
+  padding: 9px 12px;
+  scroll-margin-block: 18px;
+}
+.wb-about .wb-version-index article > button strong {
+  font-family: var(--font-mono);
+  font-weight: 620;
+}
+.wb-about .wb-version-index article > button > span:not([aria-hidden]) {
+  font-size: var(--fs-sm);
+  color: var(--wb-ink);
+  font-weight: 580;
+}
+.wb-about .wb-version-index article > button[aria-expanded="true"] {
+  background: var(--print-soft);
+}
+.wb-about .wb-version-index .wb-update-notes {
+  max-width: 72ch;
+  margin-inline: clamp(0px, 1cqi, 10px);
+  padding-block: 14px;
+}
+@container about (max-width: 420px) {
+  .wb-about > header { column-gap: 12px; }
+  .wb-about > header > div:nth-child(2) { flex: 1 1 128px; }
+  .wb-about .wb-version-index article > button { gap: 3px 8px; }
+  .wb-about .wb-version-index article > button small { flex: 1 0 100%; order: 3; }
+  .wb-about .wb-version-index article > button span[aria-hidden] { margin-inline-start: auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .wb-about .wb-version-index article .wb-update-notes {
+    animation: wb-release-show var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes wb-release-show {
+  from { opacity: .65; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}

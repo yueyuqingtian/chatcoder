@@ -1,0 +1,25 @@
+.wb-held-queue {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  align-items: center;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  background: var(--bg-panel);
+  border-radius: var(--r-md);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wb-held-queue details { flex: 1 1 18em; min-width: 0; }
+.wb-held-queue details[open] { flex-basis: 100%; }
+.wb-held-queue summary { cursor: pointer; color: var(--text-1); }
+.wb-held-queue p {
+  margin: var(--sp-2) 0 0;
+  white-space: pre-wrap;
+  max-height: min(20vh, 9em);
+  overflow: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+.wb-held-buttons { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: auto; }

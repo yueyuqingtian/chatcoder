@@ -1,0 +1,9 @@
+.wb-panel-region{display:contents}
+.wb-launch-grid .rp-launch-desc{display:none}
+.wb-panel-region :is([role=tab],button):focus-visible{outline:2px solid var(--wb-ink);outline-offset:-2px}
+.wb-panel-region .rp-tab>.rp-tab-close.n-button{width:18px;height:18px;padding:0}
+.right-panel .rp-tab > .rp-tab-close.n-button { flex:none; width:18px; height:18px; padding:0; }
+.right-panel .rp-tab-ic,.right-panel .rp-head .rp-hbtn .n-button__content { display:inline-flex; align-items:center; justify-content:center; flex:none; }
+.right-panel .rp-head .rp-hbtn { width:var(--btn-h-sm); min-width:26px; padding-inline:0; }
+.right-panel .rp-tab { gap:4px; min-width:0; }
+.right-panel .rp-tab-label { overflow:hidden; text-overflow:ellipsis; min-width:0; }

@@ -1,0 +1,110 @@
+/* plan-20261216-letterpress：分组抬头和数值刻度分担扫读，不为每一行再造一层卡片。 */
+.wb-setting-group {
+  background: var(--color-card);
+  border: 1px solid var(--print-rule);
+  color: var(--text-1);
+  border-radius: var(--r-lg);
+  min-width: 0;
+  padding: var(--sp-4);
+}
+.wb-setting-group h3 {
+  font-size: max(14px, calc(var(--ui-font-size) + 1px));
+  margin: 0 0 var(--sp-2);
+  font-weight: 630;
+  letter-spacing: -.01em;
+  line-height: 1.45;
+  color: var(--wb-ink);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.wb-setting-row,.wb-setting-actions {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:var(--sp-2);
+  min-width:0;
+}
+.wb-setting-row {padding:var(--sp-3) 0; gap:var(--sp-4);justify-content:space-between;}
+.wb-setting-row:last-child {padding-bottom:0;}
+.wb-setting-row+.wb-setting-row {border-top:1px solid var(--print-rule);}
+.wb-setting-row>div:first-child {flex:1 1 152px; min-width:0; overflow-wrap:anywhere;}
+.wb-setting-row strong {font-size:max(14px,var(--ui-font-size)); font-weight:560; line-height:1.45;}
+.wb-setting-row p {
+  font-size:max(12px,var(--print-label));
+  line-height:1.55;
+  margin:var(--sp-1) 0 0;
+  color:var(--print-muted);
+  text-wrap:pretty;
+}
+.wb-setting-actions {max-width:100%;}
+
+/* 两个复合表单都由 Naive 挂到 body：标题与提交不滚走，内层自己处理长内容。 */
+:is(.wb-recipe-editor,.wb-rule-dialog).n-card {
+  --wb-ink: color-mix(in oklab,var(--accent) 70%,var(--text-1));
+  --print-rule: color-mix(in oklab,var(--text-1) 12%,transparent);
+  --print-muted: color-mix(in oklab,var(--text-2) 88%,var(--text-1));
+  --print-label: max(11px,calc(var(--fs-label) - 1px));
+  display:flex;
+  flex-direction:column;
+  max-height:calc(100dvh - clamp(24px,8dvh,80px));
+  border-radius:var(--r-lg);
+}
+:is(.wb-recipe-editor,.wb-rule-dialog).n-card>:is(.n-card-header,.n-card__footer) {
+  flex:none;
+  padding-block:clamp(12px,2.1dvh,20px);
+}
+:is(.wb-recipe-editor,.wb-rule-dialog).n-card>.n-card-header {border-bottom:1px solid var(--print-rule);}
+:is(.wb-recipe-editor,.wb-rule-dialog).n-card>:is(.n-card-content,.n-card__content) {
+  display:flex;
+  flex:1 1 auto;
+  min-height:0;
+  padding-block:0;
+}
+:is(.wb-recipe-editor,.wb-rule-dialog) :is(.wb-recipe-form,.wb-rule-edit) {width:100%;padding-block:var(--sp-4);scroll-padding-block:12px;}
+:is(.wb-recipe-editor,.wb-rule-dialog).n-card>.n-card__footer {border-top:1px solid var(--print-rule);}
+:is(.wb-recipe-editor,.wb-rule-dialog) .n-card__footer .wb-setting-actions {justify-content:flex-end;}
+
+:is(.wb-collaboration>.wb-setting-actions,.wb-desktop,.wb-policy)>[role="group"] {
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--r-lg);
+  gap: var(--sp-1);
+  background: var(--print-wash);
+  padding: var(--sp-1);
+}
+:is(.wb-collaboration>.wb-setting-actions,.wb-desktop,.wb-policy)>[role="group"] .n-button[aria-pressed=false] {
+  color: var(--text-1);
+  background: transparent;
+}
+:is(.wb-collaboration>.wb-setting-actions,.wb-desktop,.wb-policy)>[role="group"] .n-button[aria-pressed=false] .n-button__border { border-color:transparent; }
+:is(.wb-collaboration>.wb-setting-actions,.wb-desktop,.wb-policy)>[role="group"] .n-button[aria-pressed=false]:hover { background:var(--print-soft); }
+@media (forced-colors:active) {
+  :is(.wb-collaboration>.wb-setting-actions,.wb-desktop,.wb-policy)>[role="group"] .n-button[aria-pressed=false] .n-button__border { border-color:ButtonText; }
+}
+
+.wb-setting-range {display:flex;gap:var(--sp-3);width:min(230px,60cqi);align-items:center;}
+.wb-setting-range output {
+  font-size: max(12px,var(--print-label));
+  font-variant-numeric: tabular-nums;
+  font-weight: 560;
+  white-space: nowrap;
+  color: var(--wb-ink);
+  text-align: end;
+}
+.wb-setting-actions .n-button[aria-pressed=true] { font-weight: 570; }
+.wb-setting-actions .n-button, .wb-setting-group>.n-button { scroll-margin-block: 12px; }
+:is(.wb-recipes,.wb-policy-rules) li .n-button.n-button--default-type:enabled:is(:hover,:focus-visible) {
+  color:var(--wb-ink);
+}
+:is(.wb-recipes,.wb-policy-rules) li :is(.n-button,.n-checkbox):focus-visible,
+.wb-setting-actions :is(.n-button,.n-switch):focus-visible,
+.wb-setting-group>.n-button:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .wb-setting-actions .n-button[aria-pressed=true] { text-decoration: underline; }
+  :is(.wb-recipes,.wb-policy-rules) li :is(.n-button,.n-checkbox):focus-visible,
+  .wb-setting-actions .n-button:focus-visible { outline-color: Highlight; }
+}

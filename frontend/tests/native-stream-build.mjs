@@ -1,0 +1,17 @@
+import {resolve} from "node:path";
+import {build,loadConfigFromFile} from "../../client/node_modules/vite/dist/node/index.js";
+const out=process.argv[2];
+if(!/^check[0-9]+$/.test(out)) throw Error("test build id required");
+const path=resolve("frontend/vite.config.ts");
+const env={command:"build",mode:"workbench",isSsrBuild:false,isPreview:false};
+const {config}=await loadConfigFromFile(env,path);
+config.configFile=false;
+config.logLevel="error";
+config.mode="workbench";
+config.publicDir=false;
+config.build.rollupOptions.input={main:resolve("frontend/tests/native-stream.html")};
+config.build.outDir=resolve("tmp_workbench_1217_frontstream",out,"dist");
+config.build.emptyOutDir=false;
+const {mkdir}=await import("node:fs/promises");
+await mkdir(resolve("tmp_workbench_1217_frontstream",out),{recursive:true});
+await build(config);

@@ -1,0 +1,93 @@
+/* plan-20261216-letterpress：颜色取自世界而非覆盖用户背景；墨色只分配给有意义的动作。 */
+.wb-shell {
+  --print-type: var(--font-mono, "Cascadia Code", monospace);
+  --print-muted: color-mix(in oklab, var(--text-2) 88%, var(--text-1));
+  --print-rule: color-mix(in oklab, var(--text-1) 12%, transparent);
+  --print-surface: color-mix(in oklab, var(--wb-ink) 3%, var(--bg-panel));
+  /* plan-20261223-focus-alpha：悬停与选中底色改为微半透明，不混入不透明面板底，
+     让侧栏/玻璃/世界底色自然透出，与设置侧栏 --sidebar-selected 视觉一致。 */
+  --print-soft: color-mix(in oklab, var(--wb-ink) 8%, transparent);
+  --print-hover: color-mix(in oklab, var(--wb-ink) 5%, transparent);
+  --print-wash: color-mix(in oklab, var(--wb-ink) 6%, transparent);
+  --print-shadow: color-mix(in oklab, var(--text-1) 6%, transparent);
+  --print-label: max(11px, calc(var(--fs-label) - 1px));
+  --print-space: clamp(12px, 2cqi, 20px);
+  --print-lift: 0 1px 2px var(--print-shadow), 0 6px 18px var(--print-shadow);
+  --print-ease: var(--dur-2) var(--ease-standard);
+  --print-reveal: var(--dur-3) var(--ease-emphasized-decel);
+}
+:root[data-theme="dark"] .wb-shell {
+  --print-soft: color-mix(in oklab, var(--wb-ink) 11%, transparent);
+  --print-hover: color-mix(in oklab, var(--wb-ink) 6%, transparent);
+}
+/* plan-20261223-batch8：浅色模式下除红绿等强调语义色外，普通文字统一纯黑，避免发灰。 */
+:root:not([data-theme="dark"]) {
+  --color-foreground: #000000;
+  --color-foreground-subtle: #000000;
+  --color-foreground-subtlest: #000000;
+  --text-1: #000000;
+  --text-2: #000000;
+  --text-3: #000000;
+  --text-strong: #000000;
+  --text-prose: #000000;
+  --text: #000000;
+  --text-secondary: #000000;
+  --text-muted: #000000;
+}
+:root:not([data-theme="dark"]) .wb-shell {
+  --print-muted: #000000;
+}
+.wb-shell .print-glyph { flex: none; display: block; }
+/* 非交互的小号状态文字：保留状态底色和标签原始几何，用当前世界正文提高辨识。
+   可选、可关闭与禁用项保持原交互态，执行策略已经有独立配色。 */
+:where(.wb-shell,.wb-market-modal) :where(.n-tag:not(
+  .n-tag--checkable,.n-tag--disabled,.n-tag--closable,[role="listitem"],[aria-disabled="true"],
+  .wb-policy-rules .n-tag
+)) > .n-tag__content {
+  color: color-mix(in oklab, var(--n-text-color,currentColor) 42%,var(--text-1));
+}
+@media (prefers-contrast: more) {
+  :where(.wb-shell,.wb-market-modal) :where(.n-tag:not(
+  .n-tag--checkable,.n-tag--disabled,.n-tag--closable,[role="listitem"],[aria-disabled="true"],
+  .wb-policy-rules .n-tag
+)) > .n-tag__content { color: var(--text-1); }
+}
+@media (forced-colors: active) {
+  :where(.wb-shell,.wb-market-modal) :where(.n-tag:not(
+  .n-tag--checkable,.n-tag--disabled,.n-tag--closable,[role="listitem"],[aria-disabled="true"],
+  .wb-policy-rules .n-tag
+)) > .n-tag__content { color: CanvasText; }
+}
+/* 危险文字按钮按主题交给同一色槽。保留已核过的明暗对比，不把普通次要按钮染红。 */
+:root { --print-action-danger:#b42543; }
+:root[data-theme="dark"] { --print-action-danger:#ffb2b2; }
+@media (forced-colors:active) {
+  :root,:root[data-theme="dark"] { --print-action-danger:ButtonText; }
+}
+:is(.wb-flow-templates,.wb-flow-editor,.wb-hooks,.wb-pet-actions,.wb-team)
+.n-button.n-button--error-type:not(:disabled) { color:var(--print-action-danger); }
+.wb-shell .wb-archive .ar-selection .n-button.n-button--error-type:not(:disabled) {
+  color:var(--print-action-danger);
+}
+.wb-shell :where(.wb-steps,.wb-actions) .n-button:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .wb-shell :is(.wb-actions, .wb-steps, .wb-primary, .wb-settings) :is(button,kbd) {
+    border: 1px solid ButtonText;
+  }
+  .wb-shell :is(.wb-primary,.wb-settings,.wb-steps) button[aria-current] {
+    text-decoration: underline;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .wb-shell .print-glyph { color: ButtonText; }
+}
+@media (prefers-contrast: more) {
+  .wb-shell {
+    --print-muted: var(--text-1);
+    --print-rule: currentColor;
+    --wb-rule: currentColor;
+  }
+}

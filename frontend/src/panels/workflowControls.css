@@ -1,0 +1,92 @@
+/* 只作用于控件插件。复用纸面、印刷线、警示与界面文本层，支持门户挂载和强制颜色。 */
+.wf-control-host{
+  display:contents;
+  --wf-ink:var(--wb-ink,var(--action-ink));
+  --wf-rule:var(--print-rule,var(--border-light));
+  --wf-muted:var(--print-muted,var(--text-2));
+  --wf-paper:var(--print-surface,var(--surface-inset));
+}
+.wf-control-host :where(button,pre):focus-visible{
+  outline:2px solid var(--wf-ink);
+  outline-offset:2px;
+}
+.wf-control-host :where(.wf-actions,.wf-gate-foot,.wf-issue-body,.wf-drift-file,.wf-chunk-nav){min-inline-size:0}
+.wf-control-host .wf-actions{align-items:center;gap:var(--sp-2);max-inline-size:100%}
+.wf-control-host .n-button{
+  max-inline-size:100%;min-block-size:26px;
+  font-size:var(--fs-sm);
+}
+.wf-control-host .n-button .n-button__content{
+  min-inline-size:0;
+  white-space:normal;
+  text-wrap:pretty;
+  line-height:1.3;
+  overflow-wrap:anywhere;
+}
+.wf-control-host .wf-actions .n-button{
+  height:auto;
+  padding-block:var(--sp-1);
+}
+.wf-control-host .wf-actions .n-button--primary-type{
+  min-inline-size:min(5.3em,100%);
+  min-block-size:30px;
+}
+.wf-control-host .wf-actions .n-button--error-type{
+  color:color-mix(in oklab,var(--error) 65%,var(--text-1));
+}
+.wf-control-host .wf-gate{
+  min-inline-size:0;
+  gap:var(--sp-3);
+  padding:var(--sp-3);
+  border-radius:var(--r-lg);
+  background:color-mix(in oklab,var(--warning) 5%,var(--wf-paper));
+  border-color:color-mix(in oklab,var(--warning) 27%,var(--wf-rule));
+}
+.wf-control-host .wf-gate-head{align-items:flex-start;flex-wrap:wrap}
+.wf-control-host .wf-gate-titles{flex:1 1 11em;gap:var(--sp-1)}
+.wf-control-host .wf-gate-title{line-height:1.45;overflow-wrap:anywhere}
+.wf-control-host .wf-gate-where{font-size:var(--fs-xs);color:var(--wf-muted)}
+.wf-decision-tag{font-size:var(--fs-xs);font-weight:600;color:color-mix(in oklab,var(--warning) 58%,var(--text-1))}
+.wf-control-host .wf-gate-foot{border-block-start:1px solid var(--wf-rule);padding-top:var(--sp-3)}
+.wf-chunk-nav{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:var(--sp-2);
+  color:var(--wf-muted);
+  font-size:var(--fs-xs);
+  font-variant-numeric:tabular-nums;
+}
+.wf-control-host .wf-issue :is(.wf-issue-text,.wf-issue-loc,.wf-issue-fix),
+.wf-control-host :is(.wf-conflict-path,.wf-scope-cmd,.wf-scope-path,.wf-workspace-name,.wf-drift-path){
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  text-overflow:clip;
+}
+.wf-control-host .wf-issue{padding-block:var(--sp-1)}
+.wf-control-host .wf-issue+.wf-issue{border-block-start:1px solid var(--wf-rule)}
+.wf-control-host .wf-issue-body{gap:var(--sp-1)}
+.wf-control-host .wf-issue-loc,.wf-control-host .wf-issue-fix{font-size:var(--fs-sm);color:var(--wf-muted)}
+.wf-control-host .wf-issues-more{min-height:26px;font-size:var(--fs-sm);color:var(--wf-ink)}
+.wf-control-host .wf-conflict-pane{min-width:0;max-width:100%}
+.wf-control-host .wf-conflict-body{
+  margin:0;
+  max-block-size:min(36dvh,15rem);
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+.wf-workspace-diff{display:grid;min-width:0;gap:var(--sp-2);grid-template-columns:minmax(0,1fr)}
+.wf-workspace-name{color:var(--wf-muted);font-size:var(--fs-xs)}
+.wf-control-host .wf-drift-diff{max-height:min(16rem,38dvh);margin:0;overflow:auto}
+.wf-control-host .wf-drift-file{flex-wrap:wrap;gap:var(--sp-2)}
+.wf-control-host .wf-drift-path{flex:1 1 10em}
+.wf-control-host .wf-confirm-files .wf-drift-path{flex:1 1 auto}
+.wf-control-host .wf-drift-file[data-open=true]{color:var(--wf-ink)}
+.wf-control-host .wf-drift-file .n-button{flex:none}
+.wf-check-title{margin:0 0 var(--sp-3);font-weight:600;overflow-wrap:anywhere}
+@media (forced-colors: active) {
+  .wf-control-host :where(button,pre):focus-visible{outline-color:Highlight}
+  .wf-control-host .wf-gate{border-color:ButtonText}
+  .wf-control-host .wf-actions .n-button{border:1px solid ButtonText}
+}

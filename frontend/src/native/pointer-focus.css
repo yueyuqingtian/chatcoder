@@ -1,0 +1,76 @@
+/* Shared by the three native windows. Suppress pointer focus decoration, not
+   the control's own border, checked thumb/dot, drag state, or error color. */
+:root[data-pointer-focus] :is(
+  input, textarea, select, button, a[href], [contenteditable], [tabindex],
+  [role="button"], [role="slider"], [role="switch"], [role="checkbox"],
+  [role="radio"], [role="combobox"], [role="tab"]
+):focus,
+:root[data-pointer-focus] :is(
+  .n-input, .n-input-number, .n-base-selection, .n-slider, .n-checkbox, .n-radio,
+  .n-switch, .n-date-picker, .ui-input-wrap, .pop-search
+):focus-within {
+  outline: none !important; /* includes native text fields that stay :focus-visible */
+}
+
+/* Naive overlays the idle field outline with a second state layer. Only normal
+   focus/active point back to the idle border; error and warning retain theirs. */
+:root[data-pointer-focus] :is(.n-input, .n-base-selection):focus-within {
+  --n-box-shadow-focus: none !important;
+  --n-box-shadow-focus-warning: none !important;
+  --n-box-shadow-focus-error: none !important;
+  --n-border-focus: var(--n-border) !important;
+}
+:root[data-pointer-focus] .n-base-selection--active {
+  --n-box-shadow-active: none !important;
+  --n-box-shadow-active-warning: none !important;
+  --n-box-shadow-active-error: none !important;
+  --n-border-active: var(--n-border) !important;
+}
+
+:root[data-pointer-focus] :is(.n-checkbox, .n-switch):focus-within {
+  --n-box-shadow-focus: none !important;
+}
+:root[data-pointer-focus] .n-checkbox:focus:not(:hover) {
+  --n-border-focus: var(--n-border) !important;
+}
+:root[data-pointer-focus] .n-radio.n-radio--focus:not(:hover) {
+  --n-box-shadow-focus: var(--n-box-shadow) !important;
+}
+:root[data-pointer-focus] .n-radio.n-radio--checked.n-radio--focus:not(:hover) {
+  --n-box-shadow-focus: var(--n-box-shadow-active) !important;
+}
+:root[data-pointer-focus] .n-radio.n-radio--focus:hover {
+  --n-box-shadow-focus: var(--n-box-shadow-hover) !important;
+}
+
+/* Only the extra button border, not the default/hover/active/pressed borders. */
+:root[data-pointer-focus] .n-button:focus:not(:hover, :active, :disabled, .n-button--pressed) {
+  --n-border-focus: none !important;
+  --n-border-color-focus: transparent !important;
+}
+
+/* The shared segmented thumb draws its focus ring on the child, not the
+   focused element. Preserve its resting/drag shadow without editing legacy CSS. */
+:root[data-pointer-focus] .ui-step .ui-step-thumb:focus-visible .ui-step-core {
+  box-shadow: var(--native-step-idle-shadow, 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.08));
+}
+:root[data-pointer-focus] .ui-step.is-dragging .ui-step-thumb:focus-visible .ui-step-core {
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+}
+
+/* Low-specificity keyboard fallback: existing component highlights still win. */
+:root:not([data-pointer-focus]) :where(
+  button, a[href], input, textarea, select, [tabindex="0"],
+  [role="slider"], [role="switch"], [role="checkbox"], [role="radio"]
+):focus-visible {
+  outline: 2px solid var(--world-ring, Highlight);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  :root:not([data-pointer-focus]) :where(
+    button, a[href], input, textarea, select, [tabindex="0"],
+    [role="slider"], [role="switch"], [role="checkbox"], [role="radio"]
+  ):focus-visible {
+    outline-color: Highlight;
+  }
+}

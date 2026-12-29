@@ -1,0 +1,54 @@
+/* 始终保留两段草稿。窄栏上方为目录，宽栏下方为可并读的编辑面。 */
+.wb-rules { gap: var(--sp-4); }
+.wb-rules .wr-project {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding-block-end: var(--sp-3);
+  border-bottom: 1px solid var(--print-rule);
+}
+.wb-rules .wr-project > code { margin: 0; user-select: text; }
+.wr-shortcuts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.wr-shortcuts [role=status] { margin-inline-start: auto; }
+.wb-rules .wr-source {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  padding: var(--sp-2);
+  border-color: var(--print-rule);
+}
+.wb-rules .wr-source > div:first-child {
+  display: grid;
+  grid-template-columns: minmax(100px, 30%) minmax(0,1fr);
+  gap: var(--sp-1) var(--sp-2);
+  align-items: baseline;
+}
+.wb-rules .wr-source :is(p,code) { grid-column: 2; margin: 0; }
+.wb-rules .wr-source code { color: var(--text-1); user-select: text; }
+.wb-rules .wr-source[data-found=false] strong { color: var(--print-muted); }
+.wb-rules .wr-source:is(:hover,:focus-within) { background: var(--print-hover); }
+.wb-rules .wr-pair {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: var(--sp-4);
+  min-width: 0;
+}
+.wb-rules .wr-area { display: grid; grid-template-rows: auto 1fr auto; }
+.wb-rules .wr-area header span { font-size: var(--fs-sm); color: var(--print-muted); font-variant-numeric: tabular-nums; }
+.wb-rules .wr-area:focus-within h3 { color: var(--wb-ink); }
+.wb-rules .wr-area textarea { scroll-margin-block: 72px 16px; }
+.wb-rules :is(.n-button,[role=switch]):focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 2px; }
+@container (max-width: 590px) {
+  .wb-rules .wr-pair { grid-template-columns: minmax(0,1fr); }
+}
+@container (max-width: 435px) {
+  .wb-rules .wr-source > div:first-child { display: block; }
+  .wb-rules .wr-source { padding-inline: var(--sp-1); }
+  .wb-rules .wr-source[data-found=false] p { display: inline; margin-inline-start: var(--sp-2); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-rules .wr-source { transition: background-color var(--print-ease); }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-rules .wr-area:focus-within h3 {
+    animation: wr-reveal var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes wr-reveal { from { transform: translateY(2px); opacity: .65; } }

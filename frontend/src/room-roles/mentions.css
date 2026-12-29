@@ -1,0 +1,31 @@
+.co-session-list .n-button.wb-mention {
+  flex: none;
+  min-width: 0;
+  height: auto;
+  min-height: 40px;
+  border-radius: var(--r-md);
+  padding: var(--sp-2);
+  text-align: start;
+  color: var(--text-1);
+  line-height: var(--lh-label);
+}
+.co-session-list .wb-mention .n-button__content { width: 100%; min-width: 0; gap: var(--sp-2); }
+.co-session-list .wb-mention.is-active { background: var(--bg-hover); }
+.co-session-list .wb-mention[aria-disabled="true"] { color: var(--text-3); cursor: default; }
+.co-session-list .wb-mention .co-session-opt-title { font-size: var(--fs-label); }
+.co-session-list .wb-mention .co-session-opt-meta .ui-badge {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wb-mention-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  gap: var(--sp-2);
+  color: var(--text-2);
+}

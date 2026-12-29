@@ -1,0 +1,28 @@
+.wb-shelf-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs);
+}
+.wb-shelf-pages > span { flex: 1; min-width: 4ch; overflow-wrap: anywhere; text-align: center; }
+.wb-shelf-pages .n-button { font-size: var(--fs-xs); padding-inline: var(--sp-1); }
+.wb-shelf-search .n-button[role="option"] {
+  height: auto;
+  min-width: 0;
+  color: var(--text-1);
+  text-align: start;
+  font-size: var(--fs-label);
+}
+.wb-shelf-search .n-button__content { width: 100%; min-width: 0; gap: var(--sp-3); }
+.wb-shelf-search .co-grow { flex: 1; min-width: 0; }
+.wb-shelf-search .co-clip { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.wb-shelf-search .co-time { flex: none; }
+.wb-shelf-search small { color: var(--text-2); font-size: var(--fs-xs); }
+.wb-shelf-search .co-avatar-stack { flex: none; }
+.wb-shelf-search[role="listbox"] { max-height: min(360px, 48vh); }

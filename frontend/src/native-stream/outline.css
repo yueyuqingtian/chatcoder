@@ -1,0 +1,59 @@
+.ntr .ntr-outline{
+  position:absolute;
+  top:50%;
+  left:0;
+  transform:translateY(-50%);
+  width:28px;
+  padding:4px 2px;
+  align-items:center;
+  z-index:4;
+  box-sizing:border-box;
+}
+.ntr-outline .jump-dot-wrap,.ntr-outline .jump-tick-btn,.ntr-outline .jump-pager-btn{
+  box-sizing:border-box;
+  width:24px;
+  height:11px;
+  padding:0;
+  margin-inline:0;
+  justify-content:center;
+}
+.ntr-outline .jump-pager-btn{height:22px}
+.ntr-outline-card,.ntr-outline-notice{
+  position:absolute;
+  left:100%;
+  width:min(300px,42cqi);
+  box-sizing:border-box;
+  color:var(--text-1);
+  background:var(--surface-raised,var(--bg-panel));
+  border:1px solid var(--border);
+  border-radius:var(--r-md);
+  box-shadow:var(--shadow-sm);
+  pointer-events:none;
+  padding:10px 12px;
+  font-size:var(--fs-sm,13px);
+  line-height:1.55;
+  overflow-wrap:anywhere;
+}
+.ntr-outline-card{top:50%;transform:translateY(-50%)}
+.ntr-outline-count,.ntr-outline-assets{
+  color:var(--text-2);
+  display:flex;
+  justify-content:space-between;
+  gap:8px;
+  font-variant-numeric:tabular-nums;
+}
+.ntr-outline-text{
+  margin-top:4px;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:3;
+  overflow:hidden;
+}
+.ntr-outline-assets{
+  display:block;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  margin-top:4px;
+}
+.ntr-outline-notice{top:50%;transform:translateY(-50%)}

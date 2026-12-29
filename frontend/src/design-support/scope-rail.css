@@ -1,0 +1,42 @@
+/* 并列筛选，不做胶囊导航。字号增大或右栏挤压时保留完整名称。 */
+.scope-rail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin-block: var(--sp-2);
+  min-width: 0;
+}
+.scope-rail .n-button {
+  min-height: var(--ctl-h-md);
+  padding-inline: var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--print-label);
+}
+.scope-rail .n-button[aria-pressed=true] {
+  background: var(--print-soft);
+  color: var(--wb-ink);
+  font-weight: 600;
+}
+.scope-rail .n-button__content { gap: var(--sp-2); }
+.scope-count {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-sm);
+}
+.scope-rail .n-button:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .scope-rail .n-button {
+    transition: color var(--print-ease), background-color var(--print-ease);
+  }
+  :root:not([data-motion=off],[data-motion=reduced]) .scope-rail .n-button[aria-pressed=true] .scope-count {
+    animation: scope-count-in var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes scope-count-in { from { opacity: .55; transform: translateY(2px); } }
+@media (forced-colors:active) {
+  .scope-rail .n-button[aria-pressed=true] { text-decoration: underline; }
+  .scope-rail .n-button:focus-visible { outline-color: Highlight; }
+}

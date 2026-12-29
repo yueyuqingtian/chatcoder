@@ -1,0 +1,54 @@
+.wb-worktrees { gap: var(--sp-3); }
+.wb-worktrees > .wt-head { color: var(--print-muted); font-variant-numeric: tabular-nums; }
+.wb-worktrees .n-pagination { flex-wrap: wrap; row-gap: var(--sp-1); }
+.wb-worktrees section { gap: var(--sp-2); padding-block: 0 var(--sp-3); }
+.wb-worktrees section .wt-head {
+  padding: var(--sp-3);
+  background: var(--print-soft);
+  border-radius: var(--r-md);
+}
+.wb-worktrees section h3 { font-size: var(--ui-font-size); }
+.wb-worktrees .wt-item {
+  border-top: 0;
+  padding: var(--sp-2) var(--sp-3);
+  gap: var(--sp-1) var(--sp-3);
+  align-items: baseline;
+}
+.wb-worktrees .wt-item + .wt-item { border-top: 1px solid var(--print-rule); padding-top: var(--sp-3); }
+.wb-worktrees .wt-item:is(:hover,:focus-within) { background: var(--print-hover); }
+.wb-worktrees .wt-item[data-dirty=true] .wt-line .n-tag:first-of-type { color: var(--text-1); }
+.wb-worktrees .wt-line strong { font-size: var(--ui-font-size); font-weight: 590; }
+.wb-worktrees .wt-line { gap: var(--sp-1) var(--sp-2); }
+.wb-worktrees :is(.wt-path,.wt-branch code) {
+  font-family: var(--print-type);
+  font-size: var(--fs-sm);
+  color: var(--print-muted);
+  user-select: text;
+}
+.wb-worktrees .wt-path { display: block; margin-block-start: var(--sp-1); }
+.wb-worktrees .wt-branch code { color: var(--text-1); }
+.wb-worktrees .wt-acts { gap: var(--sp-1); }
+.wb-worktrees .wt-acts .n-button { min-height: var(--ctl-h-md); }
+.wb-worktrees .wt-acts .n-button.n-button--error-type:not(:hover,:focus-visible) {
+  color: color-mix(in oklab,var(--error) 62%,var(--text-1));
+}
+.wb-worktrees :is(h3,strong) { scroll-margin-block: 52px 144px; }
+.wb-worktrees :is(h3,strong):focus { color: var(--wb-ink); }
+.wb-worktrees :is(h3,strong,.n-button):focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 2px; }
+@container (max-width: 640px) {
+  .wb-worktrees .wt-item { align-items: stretch; padding-inline: var(--sp-1); }
+  .wb-worktrees .wt-acts .n-button { padding-inline: var(--sp-2); }
+  .wb-worktrees section .wt-head { padding: var(--sp-2); }
+}
+@container (max-width: 410px) {
+  .wb-worktrees .wt-acts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .wb-worktrees .wt-acts .n-button { height: auto; min-width: 0; padding: var(--sp-1); }
+  .wb-worktrees .wt-acts .n-button__content { white-space: normal; line-height: 1.4; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-worktrees .wt-item { transition: background-color var(--print-ease); }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-worktrees :is(h3,strong):focus {
+    animation: wt-land var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes wt-land { from { opacity: .5; transform: translateY(2px); } }

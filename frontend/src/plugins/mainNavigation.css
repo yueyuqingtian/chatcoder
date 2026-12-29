@@ -1,0 +1,19 @@
+.wb-primary .sb-nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-primary .sb-nav-item .sb-kbd { margin-inline-start:auto; }
+@media (forced-colors: active) {
+  .wb-shell .sb-v2 .sb-session.active {
+    /* 鼠标选中后焦点也可能留在标题上；选中框独立于内部 Tab 实线。 */
+    outline: 1px dashed Highlight;
+    outline-offset: -1px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wb-primary .sb-nav-item .sb-nav-icon {
+    transition: transform var(--dur-fast), color var(--dur-fast);
+  }
+  .wb-primary .sb-nav-item:active .sb-nav-icon { transform: scale(.94); }
+}

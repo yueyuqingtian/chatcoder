@@ -1,0 +1,45 @@
+/* 子任务仍保留一级缩进；只有折叠箭头占位，计数移到可访问名称和悬浮提示。 */
+.desk-sidebar .sb-session.desk-row.sb-subsession{padding-inline-start:calc(var(--sb-row-pad,8px) + var(--sb-icon-slot,20px))}
+.desk-sidebar .sb-sub-toggle{
+ position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;
+ width:20px;height:20px;margin-inline-end:-6px;padding:0;border:0;border-radius:var(--r-ctl);
+ background:transparent;color:var(--text-3);cursor:pointer;transition:color var(--dur-fast),background-color var(--dur-fast)
+}
+.desk-sidebar .sb-sub-toggle::after{content:"";position:absolute;inset:-3px 0 -3px -3px}
+.desk-sidebar .sb-sub-toggle:hover{background:var(--sidebar-selected);color:var(--text-1)}
+.desk-sidebar .sb-sub-toggle.is-running{color:var(--accent)}
+.desk-sidebar .sb-sub-toggle>svg{transition:transform var(--dur-fast)}
+.desk-sidebar .sb-sub-toggle[aria-expanded=false]>svg{transform:rotate(-90deg)}
+.desk-sidebar .sb-sub-toggle:focus-visible{outline:2px solid var(--world-ring);outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){
+ .desk-sidebar .sb-sub-toggle,.desk-sidebar .sb-sub-toggle>svg{transition:none}
+ .desk-sidebar .sb-session-slot .sb-session-pulse.on,.co-shell-sidebar .co-sb-activity{animation:none}
+}
+/* plan-1223-parity-fixes-1：石墨深色左栏采用纯中性灰（#1c1c1c），其余彩色世界仅轻微取色。 */
+:root[data-theme="dark"][data-world="graphite"]:not([data-glass="on"]) :is(.desk-sidebar,.co-shell-sidebar),
+:root[data-theme="dark"]:not([data-world]):not([data-glass="on"]) :is(.desk-sidebar,.co-shell-sidebar){
+  background-color:var(--night-sidebar,#1c1c1c);
+}
+:root[data-theme="dark"][data-world]:not([data-world="graphite"]):not([data-glass="on"]) :is(.desk-sidebar,.co-shell-sidebar){
+  background-color:color-mix(in oklab,oklch(13% .016 var(--sidebar-hue,var(--world-paper-h,260))) var(--sidebar-depth,18%),var(--night-window,#1e1e1e));
+}
+/* 折叠容器的旧 1px 首尾内距只应用于非虚拟列表；固定步长的虚拟行不加 margin。 */
+.desk-sidebar :is(.sb-project-children,.sb-pinned,.sb-view-pane)>:not(.sb-subsession)+.sb-subsession{margin-top:1px}
+.desk-sidebar :is(.sb-project-children,.sb-pinned,.sb-view-pane)>.sb-subsession:not(:has(+.sb-subsession)){margin-bottom:1px}
+
+:root[data-theme="dark"] :is(.desk-sidebar,.co-shell-sidebar,.left-parity-menu){
+ --text-1:var(--color-foreground,#ececec);
+ --text-2:var(--color-foreground-subtle,#b4b4b4);
+ --text-3:var(--color-foreground-subtlest,#888888);
+}
+
+/* 旧外壳 ledger 的 data-renderer 选择器会再次写入表格数字/50px 尾槽；仅左栏覆盖。 */
+.wb-shell .sidebar.sb-v2.desk-sidebar .sb-session[data-renderer=vue] .sb-session-time{font-size:11px;font-variant-numeric:normal;color:var(--text-3)}
+.wb-shell .sidebar.sb-v2.desk-sidebar .sb-session[data-renderer=vue]:not(.sb-archived-row) .sb-session-trail{min-width:0;transition:min-width var(--dur-2) var(--ease-standard)}
+.wb-shell .sidebar.sb-v2.desk-sidebar .sb-session[data-renderer=vue]:not(.sb-archived-row):is(:hover,.menu-open,:focus-within) .sb-session-trail{min-width:42px}
+.wb-shell .sidebar.sb-v2.desk-sidebar .sb-project-main[data-current=true] .sb-project-name{color:var(--text-1);text-decoration:none}
+
+/* plan-20261223-focus-alpha：石墨子项选中表面复用微半透明侧栏选中令牌。 */
+:root[data-theme="dark"][data-world="graphite"] .wb-shell:has(.left-history) .desk-sidebar .sb-session.sb-subsession.is-current{
+ background-color:var(--history-graphite-selection,var(--sidebar-selected,rgb(255 255 255 / 9%)));
+}

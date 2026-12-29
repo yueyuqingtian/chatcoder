@@ -1,0 +1,51 @@
+.cc-dsh-connector {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:var(--sp-2);
+  min-width:0;
+  margin-block:var(--sp-2);
+  padding:var(--sp-3);
+  border:1px solid var(--print-rule);
+  border-radius:var(--r-md);
+  overflow-wrap:anywhere;
+}
+.cc-dsh-connector > div {flex:1 1 220px;min-width:0;}
+.cc-dsh-connector strong {font-size:var(--ui-font-size);font-weight:600;}
+.cc-dsh-connector small {display:block;font-size:max(12px,var(--print-label));line-height:1.5;color:var(--print-muted);}
+.wb-dsh {
+  min-width:0;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+.wb-dsh-heading {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:center;
+  gap:var(--sp-2);
+  padding:var(--sp-3) 0;
+}
+.wb-installed .wb-dsh-heading h3 {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:var(--sp-2);
+  margin:0;
+}
+.wb-dsh-heading small {font-weight:400;color:var(--print-muted);}
+.wb-dsh-notes {
+  display:grid;
+  gap:var(--sp-1);
+  padding-block:var(--sp-2);
+  max-height:10em;
+  overflow:auto;
+}
+.wb-dsh .wb-setting-actions {min-width:0;}
+.wb-dsh .wb-installed-caption {flex:1;}
+.wb-dsh .n-pagination {flex-wrap:wrap;row-gap:var(--sp-2);}
+@container installed (width < 475px) {
+  .wb-dsh .wb-installed-item {flex-basis:100%;}
+  .wb-dsh li>.wb-setting-actions {width:100%;justify-content:flex-end;}
+  .wb-dsh .n-pagination {padding-inline:0;}
+}

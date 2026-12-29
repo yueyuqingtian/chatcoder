@@ -1,0 +1,152 @@
+/* 印笺 · 消息内的证据。只收敛颜色、标记与横向取舍，不动行高、滚动或动效。 */
+.wb-shell .tcc-head > .tcc-count {
+  color: var(--text-1);
+  font-weight: 570;
+}
+.wb-shell .tcc-stat .tcc-add { color: color-mix(in oklab, var(--success) 83%, var(--text-1)); }
+.wb-shell .tcc-stat .tcc-del { color: color-mix(in oklab, var(--error) 83%, var(--text-1)); }
+.wb-shell .tcc-head .tcc-chev:focus-visible,
+.wb-shell .tcc-revert > .btn:enabled:focus-visible {
+  outline: 2px solid var(--world-ring, var(--wb-ink));
+  outline-offset: -2px;
+}
+.wb-change-list .tcc-path .wb-file-name {
+  display: inline-flex;
+  min-inline-size: 0;
+  max-inline-size: 76%;
+  align-items: baseline;
+  color: var(--text-1);
+}
+.wb-change-list .tcc-row.is-deleted .wb-file-name { color: var(--text-2); }
+.wb-change-list .tcc-path .wb-file-name:only-child { max-inline-size: 100%; }
+.wb-change-list .wb-file-name-head {
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wb-change-list .wb-file-name-tail {
+  flex: 0 0 auto;
+  max-inline-size: 71%;
+  overflow: hidden;
+  direction: rtl;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+.wb-change-list .wb-file-parent { color: var(--text-2); opacity: .89; }
+.wb-change-list .wb-file-filter.n-input:focus-within {
+  outline: 2px solid var(--world-ring, var(--wb-ink));
+  outline-offset: 1px;
+}
+.wb-change-list .wb-file-filter.n-input:focus-within :is(.n-input__border,.n-input__state-border) {
+  border-color: transparent;
+  box-shadow: none;
+}
+.wb-change-list button.tcc-split-caret:focus-visible,
+.wb-change-list .tcc-row-ops .n-button:enabled:focus-visible,
+.wb-change-list .tcc-more .n-button:enabled:focus-visible {
+  outline: 2px solid var(--world-ring, var(--wb-ink));
+  outline-offset: -2px;
+}
+/* 右端箭头留在按钮内。悬停向右 2px 的位移从行内开始，不把可滚宽度推大。 */
+.wb-shell .wb-agent-slot .wb-agent-action .sa-open-hint { transform: none; }
+.wb-shell .wb-agent-slot .wb-agent-action:is(:focus-visible,:hover) .sa-open-hint { color: var(--text-1); }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-shell .wb-agent-slot:not(:hover) .wb-agent-action:not(:focus-visible) .sa-open-hint {
+    transform: translateX(-2px);
+  }
+}
+.wb-agent-slot .wb-agent-role {
+  display: inline-block;
+  color: var(--text-2);
+  background: color-mix(in oklab, var(--wb-ink) 8%, var(--surface-inset));
+}
+.wb-agent-slot .wb-agent-status { color: var(--text-2); }
+.wb-agent-slot .wb-agent-status.is-run { color: color-mix(in oklab, var(--world-mark) 73%, var(--text-1)); }
+.wb-agent-slot .wb-agent-status.is-ok { color: color-mix(in oklab, var(--success) 84%, var(--text-1)); }
+.wb-agent-slot .wb-agent-status.is-fail, .wb-agent-slot .sa-sub.is-error {
+  color: color-mix(in oklab, var(--error) 84%, var(--text-1));
+}
+.wb-agent-slot .sa-sub:not(.is-error) { color: var(--text-2); }
+.wb-agent-slot .wb-agent-action:focus-visible::after {
+  outline-color: var(--world-ring, var(--wb-ink));
+  outline-offset: -2px;
+}
+.wb-shell .wb-question-toggle:focus-visible,
+.wb-shell .wb-question-foot .wb-question-jump:focus-visible {
+  outline: 2px solid var(--world-ring, var(--wb-ink));
+  outline-offset: -2px;
+}
+.wb-shell .wb-question-toggle[aria-expanded="true"] {
+  background-color: var(--print-hover);
+}
+.wb-shell .wb-question-copy { color: var(--text-1); }
+.wb-shell .wb-question-foot .wb-question-jump { color: var(--wb-ink); }
+@media (forced-colors: active) {
+  .wb-shell .wb-question-toggle[aria-expanded="true"],
+  .wb-shell .wb-change-list .tcc-path:focus-visible,
+  .wb-agent-slot .wb-agent-action:focus-visible::after {
+    outline-color: Highlight;
+  }
+  .wb-shell .wb-question-toggle[aria-expanded="true"] .tc-verb { text-decoration: underline; }
+}
+
+/* plan-20261216-long-path：折叠层只过渡纵向尺寸。默认 auto 列会把不换行的源码
+   作为整层最小宽度；外层即使裁剪，代码区也不再能滚动。滚动只属于各自的正文。 */
+:is(.turn-flow, .co-process) :is(.turn-process-container, .tc-collapse) {
+  grid-template-columns: minmax(0, 1fr);
+}
+:is(.turn-flow, .co-process) :is(.turn-process-inner, .tc-collapse-inner, .tc-node, .tool-flat) {
+  min-inline-size: 0;
+}
+:is(.turn-flow, .co-process) .tc-row .tc-filelink.btn {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+}
+:is(.turn-flow, .co-process) .tc-row > .btn-icon-only[aria-expanded] {
+  flex: 0 0 auto;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+}
+/* 极窄阅读列留给末端操作的最后 24px 不能盖在“回到底部”浮钮下。
+   按聊天栏自身宽度决定，不跟随整窗，也不改阅读器/侧聊的定位。 */
+@container (max-width: 740px) {
+  .chat-panel > .chat-panel-flow .message-flow-outer > .flow-scroll-bottom-btn,
+  .chat-panel > .chat-panel-flow .message-flow-outer > .tf-control-host .flow-scroll-bottom-btn {
+    position: absolute;
+    inset-inline-end: var(--scrollbar-gutter-w, 12px);
+    width: 24px;
+    height: 24px;
+    padding: 0;
+  }
+}
+/* 阅读旧消息时仅在原来的回底按钮上标识新内容，不改变列表尺寸、不随 token 闪动。 */
+.wb-shell .tf-action.flow-scroll-bottom-btn[data-has-update=true]::before {
+  content: "";
+  position: absolute;
+  inset: -2px -2px auto auto;
+  width: 7px;
+  height: 7px;
+  box-sizing: content-box;
+  background: var(--wb-ink,var(--text-1));
+  border: 2px solid var(--bg-elevated);
+  border-radius: 50%;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .wb-shell .tf-action.flow-scroll-bottom-btn[data-has-update=true]::before {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Canvas;
+  }
+}
+/* 兼容入口未使用 wb-shell 的输入列适配；避免其固定 360px 下限撑开窄内容区。 */
+.app-shell:not(.wb-shell) .app-center .chat-panel > .chat-panel-composer,
+.app-shell:not(.wb-shell) .app-center .chat-panel > .chat-panel-composer .composer {
+  min-inline-size: 0;
+}
+.app-shell:not(.wb-shell) .app-center .chat-panel > .chat-panel-flow .mf-list:not(.subagent-panel-body .mf-list),
+.app-shell:not(.wb-shell) .app-center .chat-panel > .chat-panel-composer .composer {
+  padding-inline: clamp(var(--sp-3), calc(6cqi - 18px), 32px);
+}

@@ -1,0 +1,52 @@
+.wb-extension {
+  padding: 12px 16px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--color-card-border);
+  background: var(--color-card);
+  margin-block: 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  color: var(--text-1);
+}
+.wb-extension .wb-extension-head,
+.wb-extension .wb-choice-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wb-extension .wb-extension-head {
+  justify-content: space-between;
+}
+.wb-extension strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.wb-extension .wb-choice,
+.wb-extension li {
+  margin-inline: -16px;
+  padding: 10px 16px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.wb-extension small,
+.wb-extension p {
+  display: block;
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.wb-extension p:empty {
+  display: none;
+}
+.wb-extension ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.wb-extension button[aria-pressed="true"] {
+  color: var(--wb-ink, var(--accent));
+  background: var(--wb-tint, var(--color-card-selected));
+  font-weight: 600;
+}

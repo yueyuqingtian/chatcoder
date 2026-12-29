@@ -1,0 +1,35 @@
+.wb-shell .wb-primary { position:relative; }
+.wb-shell .wb-primary .sb-nav-item[data-nav=skills] { width:calc(100% - 35px); }
+.wb-shell .wb-primary .wb-nav-tail {
+  position:absolute;
+  inset-inline-end:var(--nav-inset,8px);
+  bottom:8px;
+  height:clamp(30px,4.2vh,38px);
+  display:flex;
+  align-items:center;
+}
+.wb-nav-tail .wb-nav-more { padding:0; width:30px; height:30px; color:var(--text-2); }
+.wb-nav-options {
+  width:min(224px,calc(100vw - 42px));
+  max-height:calc(100dvh - 42px);
+  overflow:auto;
+  padding:var(--sp-1);
+  border:1px solid var(--border);
+  border-radius:var(--r-md);
+  background:var(--bg-panel);
+  color:var(--text-1);
+  box-shadow:var(--shadow-md);
+}
+.wb-nav-choice {display:flex;align-items:center;gap:var(--sp-1);}
+.wb-nav-options .n-button {height:var(--ctl-h-md);color:var(--text-1);}
+.wb-nav-options .wb-nav-open {justify-content:flex-start;min-width:0;flex:1;}
+.wb-nav-options .wb-nav-open .n-button__content{display:block;min-width:0;text-overflow:ellipsis;overflow:hidden;}
+.wb-nav-options .wb-nav-pin[aria-pressed=true] {color:var(--wb-ink);}
+.wb-nav-pin .n-button__content{gap:var(--sp-1);}
+.wb-nav-options .wb-nav-done {display:flex;margin:var(--sp-1) 0 0 auto;}
+.wb-nav-options .n-button:focus-visible,.wb-nav-tail .wb-nav-more:focus-visible {
+  outline:2px solid var(--wb-ink);outline-offset:-2px;
+}
+@media(forced-colors:active){
+  .wb-nav-options .n-button:focus-visible,.wb-nav-tail .wb-nav-more:focus-visible{outline-color:Highlight}
+}

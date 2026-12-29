@@ -1,0 +1,3 @@
+/* plan-ui02-1 复用 settings-unify.layout.css 的导航密度和滚动区域。 */
+.wb-shell .wb-settings .sb-nav-label { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wb-shell .wb-settings .sb-nav-item:focus-visible { outline:2px solid var(--world-ring); outline-offset:-2px; }

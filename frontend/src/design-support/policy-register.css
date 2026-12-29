@@ -1,0 +1,133 @@
+/* 审批规则是一册清单，操作贴近选中行；决定筛选只缩小可见集，不改执行顺序。 */
+.wb-policy .wb-policy-rules {
+  background: var(--color-card);
+  border: 1px solid var(--print-rule);
+  border-radius: var(--r-lg);
+  gap: 0;
+  --rule-pad: clamp(12px,2cqi,20px);
+  --rule-select: color-mix(in oklab,var(--wb-ink) 8%,transparent);
+}
+.wb-policy .wb-policy-rules > header {
+  padding: var(--rule-pad);
+  gap: var(--sp-2);
+}
+.wb-policy-rules > :is([role=alert],[role=status]) {
+  padding: var(--sp-2) var(--rule-pad);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.wb-policy-rules .wb-rule-filter {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  padding-inline: var(--rule-pad);
+  gap: var(--sp-1);
+  border-bottom: 1px solid var(--print-rule);
+}
+.wb-policy-rules .wb-rule-filter .wb-rule-option.n-button {
+  block-size: auto;
+  min-block-size: calc(var(--ctl-h-sm) + var(--sp-2));
+  min-inline-size: 0;
+  position: relative;
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--print-muted);
+  border-radius: var(--r-md) var(--r-md) 0 0;
+}
+.wb-policy-rules .wb-rule-option .n-button__content { flex-wrap: wrap; gap: var(--sp-2); }
+.wb-policy-rules .wb-rule-count {
+  font-variant-numeric: tabular-nums;
+  font-size: max(12px,var(--print-label));
+  line-height: 1.35;
+}
+.wb-policy-rules .wb-rule-filter .wb-rule-option[aria-pressed=true] {
+  font-weight: 630;
+  color: var(--wb-ink);
+  background: var(--rule-select);
+}
+.wb-policy-rules .wb-rule-option[aria-pressed=true]::after {
+  position: absolute;
+  content: "";
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
+  pointer-events: none;
+}
+.wb-policy-rules .wb-rule-bulk {
+  padding: var(--sp-2) var(--rule-pad);
+  min-height: 42px;
+  background: var(--print-surface);
+  border-bottom: 1px solid var(--print-rule);
+}
+.wb-policy-rules .wb-rule-bulk[data-picked=true] { background: var(--rule-select); }
+.wb-policy-rules .wb-rule-bulk .n-checkbox { padding-block: 3px; min-height: 26px; }
+.wb-policy-rules .wb-rule-empty {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-5);
+  color: var(--print-muted);
+  overflow-wrap: anywhere;
+}
+.wb-policy-rules .wb-rule-empty p { margin: 0; }
+.wb-policy .wb-policy-rules li {
+  padding: var(--sp-3) var(--rule-pad);
+  gap: var(--sp-2);
+}
+.wb-policy .wb-policy-rules li:last-child { border-bottom: 0; border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.wb-policy .wb-policy-rules li > .n-checkbox { padding-block: 6px; min-height: 28px; }
+.wb-policy .wb-policy-rules li .wb-rule-text { padding-inline: var(--sp-1); }
+.wb-policy .wb-policy-rules li code { font-size: max(13px,var(--ui-font-size)); color: var(--text-1); }
+.wb-policy .wb-policy-rules li:focus-within { background: var(--print-hover); }
+.wb-policy .wb-policy-rules li[data-selected] {
+  background: var(--rule-select);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab,var(--wb-ink) 24%,transparent);
+}
+.wb-policy-rules > .n-pagination {
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-top: 1px solid var(--print-rule);
+}
+.wb-permissions > .wb-setting-actions:nth-child(2) {
+  background: var(--print-surface);
+  border: 1px solid var(--print-rule);
+  border-radius: var(--r-md);
+  padding: var(--sp-3);
+}
+.wb-permissions > .wb-setting-actions:nth-child(2) > span {
+  color: var(--print-muted);
+  font-size: max(12px,var(--print-label));
+}
+@container policy (max-width: 510px) {
+  .wb-policy-rules header .n-input { flex: 1 1 100%; }
+  .wb-policy-rules header .n-button { flex: 1 0 auto; }
+  .wb-policy-rules .wb-rule-filter { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .wb-policy-rules .wb-rule-filter .wb-rule-option.n-button { padding-inline: var(--sp-1); }
+  .wb-policy-rules .wb-rule-option .n-button__content { gap: var(--sp-1); }
+  .wb-policy .wb-policy-rules li {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr) auto auto;
+    align-items: start;
+  }
+  .wb-policy .wb-policy-rules li .wb-rule-text { grid-column: 2 / -1; }
+  .wb-policy .wb-policy-rules li > .n-tag { grid-column: 2; justify-self: start; align-self: center; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-policy > :is(.wb-policy-rules,.wb-permissions) {
+    animation: wb-policy-open var(--dur-2) var(--ease-standard);
+  }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-rule-option[aria-pressed=true]::after {
+    animation: wb-rule-outcome var(--dur-2) var(--ease-standard);
+  }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-policy-rules .wb-rule-bulk {
+    transition: background-color var(--print-ease);
+  }
+}
+@keyframes wb-rule-outcome { from { transform: scaleX(.46); } }
+@keyframes wb-policy-open { from { opacity: .76; translate: 0 3px; } }
+@media (forced-colors:active) {
+  .wb-rule-option[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

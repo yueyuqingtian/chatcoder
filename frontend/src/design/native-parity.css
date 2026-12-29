@@ -1,0 +1,81 @@
+/* plan-20261220-parity：新版工作台的右栏沿用旧版裸面板，点击控件不留下浏览器默认外框。 */
+.wb-shell .app-right > .app-pane-right,
+.wb-shell .app-pane-right > .right-panel {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* 仅恢复 Vue 壳直属右工具外框（停靠、全屏）；保留内框、弹层及其他分栏原规则。 */
+.wb-shell[data-native-shell="vue"] .app-right > .app-pane-right {
+  border-radius: var(--r-lg, 12px) !important;
+}
+
+/* plan-ui9fix23：面板开合动画期间隐藏右上角 '+' 与全屏图标并取消全屏槽位横向伸缩，
+   动画落定后再于终位淡入，消除标题栏与右面板 4 图标右向左滑动抖动。 */
+.wb-shell[data-native-shell="vue"] .rp-head .rp-hbtn {
+  transition: opacity var(--dur-2) var(--ease-standard);
+}
+.wb-shell[data-native-shell="vue"] .wb-win-cluster .wc-slot-fs {
+  transition: opacity var(--dur-2) var(--ease-standard), visibility 0s linear var(--dur-pane);
+}
+.wb-shell[data-native-shell="vue"] .wb-win-cluster.is-panel .wc-slot-fs {
+  transition: opacity var(--dur-2) var(--ease-standard), visibility 0s linear 0s;
+}
+body.panel-animating .wb-shell[data-native-shell="vue"] .rp-head .rp-hbtn,
+body.panel-animating .wb-win-cluster .wc-slot-fs {
+  opacity: 0;
+  transition: none;
+}
+
+/* plan-polish23：不减弱任何动效前提下提升拖拽与面板开合帧率：
+   拖拽期间直跟指针取消过渡；开合动画与拖拽期间隔离合成层并跳过消息流指针命中计算。 */
+body.panel-dragging .wb-shell[data-native-shell="vue"] :is(.app-pane-left,.app-pane-right) {
+  transition: none !important;
+  contain: layout style;
+}
+body.panel-animating .wb-shell[data-native-shell="vue"] :is(.app-pane-left,.app-pane-right) {
+  contain: layout style;
+}
+:is(body.panel-dragging, body.panel-animating) .wb-shell[data-native-shell="vue"] .app-main,
+:is(body.panel-dragging, body.panel-animating) .wb-shell[data-native-shell="vue"] .ntr-flow {
+  pointer-events: none !important;
+  contain: layout style paint;
+}
+
+/* plan-errmsg23：全局清除 Naive UI raw 浮层外框默认底色/边框/3px 圆角与矩形阴影，
+   彻底消除上下文占用圆环等所有内嵌圆角浮窗四角外层的三角矩形残影；统一非 raw 浮层圆角与阴影令牌。 */
+.n-popover.n-popover--raw {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  outline: none !important;
+  --n-color: transparent !important;
+  --n-box-shadow: none !important;
+  --n-padding: 0 !important;
+  --n-border-radius: 0 !important;
+}
+.n-popover.n-popover--raw > .n-popover__content {
+  background: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+.n-popover:not(.n-popover--raw):not(.n-tooltip) {
+  border-radius: var(--r-pop);
+  box-shadow: var(--shadow-pop);
+}
+.n-popover.n-tooltip {
+  border-radius: var(--r-md);
+}
+.n-dropdown-menu {
+  border-radius: var(--r-pop);
+  box-shadow: var(--shadow-pop);
+}
+.n-base-select-menu {
+  border-radius: var(--r-pop);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}

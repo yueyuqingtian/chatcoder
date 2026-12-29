@@ -1,0 +1,8 @@
+.wb-browser-region{display:contents}
+.wb-browse-tabs .bp-tab>.n-button{opacity:0;transition:opacity var(--print-ease)}
+.wb-browse-tabs .bp-tab:is(:hover,:focus-within,.is-active)>.n-button{opacity:1}
+.wb-browser-region :is(button,[role=tab]):focus-visible{outline:2px solid var(--wb-ink);outline-offset:-2px}
+.wb-browser-region .bp-bookmark{min-width:0;max-width:112px;flex-shrink:1}
+.wb-browser-region .bp-bookmark .n-button__content{display:flex;min-width:0;gap:var(--sp-1)}
+.wb-browser-region .bp-bookmark .n-button__content :is(img,svg){flex-shrink:0}
+@media(prefers-reduced-motion:reduce){.wb-browse-tabs .bp-tab>.n-button{transition:none}}

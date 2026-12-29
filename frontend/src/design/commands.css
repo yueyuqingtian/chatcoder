@@ -1,0 +1,240 @@
+/* plan-20261216-letterpress：命令台挂在 portal，使用根部色值；已高亮的选择靠文字和底色共同表达。 */
+:root .cmd-center-overlay {
+  --cmd-ink: var(--world-ink,var(--action-ink));
+  --cmd-soft: color-mix(in oklab, var(--cmd-ink) 10%, transparent);
+  --cmd-rule: color-mix(in oklab, var(--text-1) 12%, transparent);
+}
+.cmd-center-overlay .cmd-center {
+  background: var(--bg-elevated);
+  border-color: var(--cmd-rule);
+  border-radius: var(--r-pop);
+}
+.cmd-center .cmd-center-input-wrap { color: var(--cmd-ink); }
+.cmd-center .cmd-center-input {
+  caret-color: var(--cmd-ink);
+  font-size: max(15px, calc(var(--ui-font-size) + 1px));
+}
+.cmd-center .cmd-center-tabs { gap: 6px; border-color: var(--cmd-rule); }
+.cmd-center .cmd-center-tabs .btn[aria-pressed="true"] {
+  background: var(--cmd-soft);
+  color: var(--cmd-ink);
+}
+.cmd-center .cmd-center-group-title {
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  letter-spacing: .03em;
+  color: var(--text-2);
+}
+.cmd-center .cmd-center-item.active { background: var(--cmd-soft); }
+.cmd-center .cmd-center-item.active :is(.cmd-center-item-icon,.cmd-center-item-label) { color: var(--cmd-ink); }
+.cmd-center .cmd-center-item-label mark {
+  background-color: transparent;
+  text-decoration: underline;
+  text-decoration-color: var(--cmd-ink);
+  text-underline-offset: 3px;
+}
+.cmd-center .cmd-center-footer { gap: 16px; flex-wrap: wrap; background: var(--bg-panel); border-color: var(--cmd-rule); }
+.cmd-center .cmd-center-empty:not([role="alert"]) { color: var(--text-2); }
+.cmd-center .cmd-center-empty[role="alert"] { color: var(--error); }
+.wb-full-label-hint,.wb-full-label-key {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  font-size:max(11px,var(--print-label,11px));
+  font-weight:500;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+  color:var(--text-2);
+}
+.wb-full-label-hint {margin-inline-start:auto;}
+.wb-full-label {
+  position:fixed;
+  z-index:var(--z-tooltip,10000);
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  border-radius:var(--r-pop);
+  box-sizing:border-box;
+  border:1px solid var(--world-mark);
+  padding:14px;
+  overflow:hidden;
+  background:var(--bg-elevated);
+  color:var(--text-1);
+  box-shadow:var(--shadow-md);
+  cursor:pointer;
+}
+.wb-full-label-key {justify-content:space-between;color:var(--text-2);}
+:is(.wb-full-label-key,.wb-full-label-hint) kbd {
+  margin-right:4px;
+  padding:1px 4px;
+  font:inherit;
+  font-size:.95em;
+  border-radius:4px;
+  border:1px solid var(--border);
+}
+.wb-full-label-copy {min-height:0;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;}
+.wb-full-label-copy strong {display:block;font-weight:600;color:var(--text-1);}
+.wb-full-label-copy p {margin:0;color:var(--text-2);line-height:inherit;}
+/* 权限说明必须能逐字读完；不得为整齐截掉危险动作的后果。 */
+:root[data-world] .cc-approval-pop .pop-item-main {gap:3px;}
+:root[data-world] .cc-approval-pop .pop-item-desc {
+  white-space:normal;
+  text-wrap:pretty;
+  overflow-wrap:anywhere;
+  line-height:1.5;
+  color:var(--text-2);
+}
+:root[data-world] .cc-approval-pop .is-danger .pop-item-desc {color:var(--error);}
+:root[data-world] .cc-approval-pop {max-height:min(80dvh,540px);overflow:auto;overscroll-behavior:contain;}
+/* 初始、Home、End 停在整行，不改虚拟步长，也不强行吸附滚轮。 */
+@supports (height:round(down,17px,8px)) {
+  .cc-model-pop .wb-mp-options {
+    max-height:max(var(--mp-step),round(down,min(264px,38vh),var(--mp-step)));
+  }
+}
+:root[data-world] :is(.wb-mp-options,.wb-provider-list) .pop-item:focus-visible {
+  outline:2px solid var(--world-ring);
+  outline-offset:-2px;
+}
+:root[data-world] .cc-mp-effort .ui-step:not(.is-max) .ui-step-range {
+  background:color-mix(in oklab,var(--world-mark) 23%,transparent);
+}
+:root[data-world] .cc-mp-effort .ui-step-stop.is-on {background:var(--world-ink,var(--world-mark));}
+:root[data-world] .cc-mp-effort .ui-step-core {
+  background:var(--world-solid);
+  --native-step-idle-shadow:0 0 0 1px var(--bg-elevated);
+  box-shadow:var(--native-step-idle-shadow);
+}
+:root[data-world]:not(:where([data-pointer-focus])) .cc-mp-effort .ui-step-thumb:focus-visible .ui-step-core {
+  outline:2px solid var(--world-ring);
+  outline-offset:2px;
+  box-shadow:0 0 0 2px var(--bg-elevated);
+}
+:root[data-world] .cc-mp-effort .ui-step:not(.is-disabled) .ui-step-slider:hover .ui-step-core {
+  background:var(--world-over);
+}
+@media (forced-colors:active) {
+  :root[data-world] .cc-mp-effort .ui-step-core {background:ButtonText;forced-color-adjust:none;}
+  :root[data-world]:not(:where([data-pointer-focus])) .cc-mp-effort .ui-step-thumb:focus-visible .ui-step-core {outline-color:Highlight;}
+}
+/* 选中项不加边框挤压固定步高。用文字标记辅助底色，不靠孤立图标染色。 */
+.wb-candidate-menu .wb-candidate .mention-option,
+.wb-ext-list .wb-ext-offset .cc-ext-item {
+  font-variant-numeric:tabular-nums;
+}
+.wb-candidate-menu .wb-candidate .mention-option[aria-selected=true],
+.wb-ext-list .wb-ext-offset .cc-ext-item[aria-selected=true] {
+  background-color:color-mix(in oklab,var(--world-mark) 14%,transparent);
+  color:var(--text-1);
+}
+.wb-candidate-menu .wb-candidate .mention-option[aria-selected=true] strong,
+.wb-ext-list .wb-ext-offset .cc-ext-item[aria-selected=true] .cc-ext-name {
+  text-decoration:underline;
+  text-decoration-color:var(--world-mark);
+  text-decoration-thickness:1px;
+  text-underline-offset:2px;
+}
+.wb-candidate-menu .wb-candidate .mention-option[aria-selected=true] .mention-option-icon {
+  color:var(--text-1);
+}
+.wb-candidate-menu :is(.mention-badge,.mention-time,.mention-archive,.mention-status) {color:var(--print-muted);}
+.wb-candidate-menu .mention-group-heading {font-size:var(--print-label);color:var(--text-2);}
+.wb-candidate-menu .mention-option-copy strong {font-weight:550;}
+.wb-candidate-menu .mention-option-copy > span,
+.wb-ext-list .wb-ext-offset .pop-item-inline-desc {color:var(--print-muted);}
+@container wb-candidates (min-width:366px) {
+  .wb-candidate-menu.command-menu .mention-option-copy strong {flex:0 0 clamp(118px,26cqi,172px);}
+  .wb-candidate-menu.command-menu .mention-option .mention-option-copy {gap:clamp(8px,1.9cqi,16px);}
+}
+.wb-menu-slot .pop-search:focus-within {
+  outline:2px solid var(--world-ring);
+  outline-offset:-2px;
+}
+.wb-menu-slot .pop-search input:focus-visible {outline:none;}
+.wb-menu-slot .pop-item[aria-checked=true]:not(.is-danger) {background:var(--world-quiet);}
+.wb-menu-slot .pop-item[aria-checked=true]:not(.is-danger):hover {
+  background:color-mix(in oklab,var(--world-mark) 20%,transparent);
+}
+@media (forced-colors:active) {
+  .wb-menu-slot .pop-search:focus-within,
+  .wb-ext-list .wb-ext-offset .cc-ext-item[aria-selected=true],
+  .wb-candidate-menu .wb-candidate .mention-option[aria-selected=true] {
+    outline:2px solid Highlight;
+    outline-offset:-2px;
+  }
+}
+/* 市场未提供图案时，首字仍需可读。色相只区分条目，不替代启用或出错状态。 */
+.market-icon-letter[data-tone="red"] {--mark-hue:14;}
+.market-icon-letter[data-tone="blue"] {--mark-hue:246;}
+.market-icon-letter[data-tone="green"] {--mark-hue:157;}
+.market-icon-letter[data-tone="orange"] {--mark-hue:61;}
+.market-icon-letter[data-tone="purple"] {--mark-hue:303;}
+:root .market-icon-letter[data-tone] {
+  --mark-pen:oklch(40% .095 var(--mark-hue,255));
+  color:var(--mark-pen);
+  background:color-mix(in oklab,var(--mark-pen) 10%,var(--color-card));
+  font-weight:600;
+}
+:root[data-theme="dark"] .market-icon-letter[data-tone] {--mark-pen:oklch(84% .075 var(--mark-hue,255));}
+.wb-shell .wb-market-choice button[aria-pressed=true] {
+  background:var(--world-quiet);
+  color:var(--wb-ink);
+  box-shadow:inset 0 0 0 1px var(--wb-rule);
+}
+.wb-shell .market-panel .wb-market-choice button[aria-pressed=false]:hover {color:var(--text-1);}
+.wb-shell .wb-market-grid .mkt-card:is(:hover,:focus-within) .mkt-card-name {color:var(--wb-ink);}
+.wb-shell .wb-market-grid .mkt-card-ops .n-switch:focus-within {outline-offset:2px;}
+/* Naive 当前包将正文输出为 -content，较早版本为 __content。页脚不能被正文挤出弹窗。 */
+:is(.wb-market-modal,.wb-model-dialog,.wb-file-modal,.wb-memory-modal,.wb-tree-modal).n-card
+  > :is(.n-card-header,.n-card__footer) {flex:none;}
+:is(.wb-model-dialog,.wb-file-modal,.wb-memory-modal,.wb-tree-modal).n-card
+  > :is(.n-card-content,.n-card__content) {
+  min-width:0;
+  min-height:0;
+  flex:1 1 auto;
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+.wb-model-dialog.n-card>.n-card-content {padding-block:0;}
+.wb-market-modal.n-card > :is(.n-card__footer,.n-card-footer) {
+  padding-block:clamp(12px,2.1dvh,20px);
+  border-top:1px solid var(--print-rule);
+}
+.wb-market-modal.n-card > :is(.n-card-content,.n-card__content) {padding-block-end:12px;}
+.wb-market-modal .wb-market-heading {padding-inline:3px;border-radius:var(--r-sm);}
+.wb-market-modal .wb-market-heading:focus-visible {outline:2px solid var(--world-ring);outline-offset:2px;}
+.wb-market-modal .market-fact-v {line-height:1.65;}
+@media (forced-colors:active) {
+  .market-icon-letter[data-tone] {outline:1px solid ButtonText;outline-offset:-1px;}
+  .wb-shell .wb-market-grid .wb-market-detail:focus-visible::after {outline:2px solid Highlight;}
+}
+.wb-shell .market-panel .mkt-topbar { background: var(--bg-panel); }
+.wb-shell .market-panel .market-hero { gap: 16px; }
+.wb-shell .market-panel .market-hero-sub { color: var(--print-muted); max-width: 48em; }
+.wb-shell .market-panel .mkt-cat.is-on { color: var(--wb-ink); background: var(--print-soft); }
+.wb-shell .market-panel .mkt-card { background: var(--wb-surface); border-color: var(--print-rule); }
+.wb-shell .market-panel .mkt-card:is(:hover,:focus-within) {
+  background: var(--print-surface);
+  border-color: var(--wb-rule);
+}
+.wb-shell .market-panel :is(.mkt-card-author,.mkt-card-desc) { color: var(--print-muted); }
+.wb-shell .market-panel .market-empty {
+  color: var(--print-muted);
+  padding: clamp(24px,5cqi,60px) 16px;
+  background: var(--print-surface);
+  border-radius: var(--r-lg);
+  line-height: 1.65;
+}
+@media (forced-colors: active) {
+  .cmd-center-overlay :is(.cmd-center-tabs .btn[aria-pressed="true"],.cmd-center-item.active),
+  .wb-shell .market-panel .mkt-cat.is-on {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cmd-center .cmd-center-item-icon { transition: color var(--dur-2) var(--ease-standard); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root .cmd-center-overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

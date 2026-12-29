@@ -1,0 +1,113 @@
+/* 筛选固定在指标之前。强弱由读数层级决定，不按供应商或数据量变色。 */
+.wb-shell .wb-usage {
+  --ledger-pad:clamp(12px,1.8cqi,22px);
+  --ledger-type:max(12px,calc(var(--ui-font-size) - 1px));
+}
+.wb-shell .wb-usage .ua-actions {
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+  min-width:0; padding-bottom:12px; border-bottom:1px solid var(--print-rule);
+}
+.wb-shell .ua-selector {
+  display:flex; min-width:0; align-items:center; gap:8px;
+  color:var(--print-muted); font-size:var(--ledger-type);
+}
+.wb-shell .ua-selector > span { flex:none; }
+.wb-shell .ua-actions :is(.ua-period,.ua-provider) { max-width:100%; min-width:0; }
+.wb-shell .ua-filters-end { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin-inline-start:4px; }
+.wb-shell .ua-actions .n-button { min-height:30px; }
+.wb-shell .ua-filters-end .n-button__content { gap:6px; }
+.wb-shell .wb-usage .ua-actions .n-button:focus-visible {
+  outline:2px solid var(--world-ring); outline-offset:2px;
+}
+.wb-shell .wb-usage .ua-metrics {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+  border:none; background:none; gap:12px 0; border-radius:0; overflow:visible;
+}
+.wb-shell .wb-usage .ua-metric {
+  padding:10px var(--ledger-pad); min-width:0; background:none;
+  border-inline-start:1px solid var(--print-rule);
+}
+.wb-shell .wb-usage .ua-metric :is(span,small) { font-size:var(--ledger-type); }
+.wb-shell .wb-usage .ua-metric>span { color:var(--print-muted); }
+.wb-shell .wb-usage .ua-metric>strong {
+  color:var(--text-strong); margin:4px 0; max-width:100%;
+  font:600 clamp(18px,2.6cqi,23px)/1.25 var(--print-type);
+  font-variant-numeric:tabular-nums;
+}
+.wb-shell .wb-usage .ua-metric:nth-child(3) { border:0; }
+.wb-shell .wb-usage .ua-metric:nth-child(-n+2) {
+  grid-column:span 2; display:grid; grid-template-columns:minmax(0,1fr); align-content:center;
+  padding:16px var(--ledger-pad) 18px; background:var(--print-surface);
+  border:1px solid var(--print-rule); border-radius:0 var(--r-lg) var(--r-lg) 0;
+}
+.wb-shell .wb-usage .ua-metric:first-child {
+  background:var(--world-quiet); border-inline-end:0;
+  border-radius:var(--r-lg) 0 0 var(--r-lg);
+}
+.wb-shell .wb-usage .ua-metric:nth-child(-n+2)>strong {
+  font-size:clamp(24px,3.6cqi,34px); line-height:1.3; letter-spacing:-.04em;
+}
+.wb-shell .wb-usage .ua-metric:first-child>strong { color:var(--world-ink); }
+.wb-shell .wb-usage .ua-metric svg { width:21%; max-width:132px; top:19px; right:var(--ledger-pad); height:auto; }
+.wb-shell .wb-usage .ua-ratio {
+  width:100%; height:5px; margin-top:13px; overflow:hidden; display:block;
+  background:color-mix(in oklab,var(--wb-ink) 20%,transparent); border-radius:var(--r-sm);
+}
+.wb-shell .wb-usage .ua-ratio i { display:block; height:100%; width:var(--ua-percent); background:var(--wb-ink); }
+.wb-shell .wb-usage .ua-block { gap:14px; padding-top:19px; }
+.wb-shell .wb-usage .ua-block>header { gap:8px 16px; }
+.wb-shell .wb-usage .ua-block>header h3 { font-size:max(16px,calc(var(--ui-font-size) + 2px)); }
+.wb-shell .wb-usage .ua-block>header span { font-size:var(--ledger-type); }
+.wb-shell .wb-usage .ua-axis { margin-top:-9px; }
+.wb-shell .wb-usage .ua-readout {
+  padding:9px 12px; min-height:38px; background:var(--print-surface);
+  border:1px solid var(--print-rule); border-radius:var(--r-sm);
+  color:var(--text-1); font-size:var(--ledger-type);
+}
+.wb-shell .wb-usage .ua-record-summary {
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:10px 26px;
+  padding:14px var(--ledger-pad); background:var(--print-surface); border-radius:var(--r-lg);
+  font-size:var(--ledger-type); color:var(--print-muted);
+}
+.wb-shell .wb-usage .ua-record-summary>span { display:inline-flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+.wb-shell .wb-usage .ua-record-summary strong { color:var(--text-strong); font-size:var(--ui-font-size); }
+.wb-shell .wb-usage .ua-calls .ua-day th { font-weight:600; color:var(--wb-ink); }
+@container (max-width:895px) {
+  .wb-shell .wb-usage .ua-actions { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); }
+  .wb-shell .wb-usage .ua-actions [role=group] { grid-row:1; grid-column:1; }
+  .wb-shell .wb-usage .ua-filters-end { grid-column:2; grid-row:1; justify-content:flex-end; }
+  .wb-shell .wb-usage .ua-selector :is(.ua-provider,.ua-period) { width:100%; }
+}
+@container (max-width:695px) {
+  .wb-shell .wb-usage .ua-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 0; }
+  .wb-shell .wb-usage .ua-metric:nth-child(-n+2) { grid-column:span 1; }
+  .wb-shell .wb-usage .ua-metric:nth-child(5) { border:0; }
+  .wb-shell .wb-usage .ua-selector { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; }
+  .wb-shell .wb-usage .ua-metric>span { max-width:64%; }
+  .wb-shell .wb-usage .ua-metric-plain>span { max-width:100%; }
+  .wb-shell .wb-usage .ua-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@container (max-width:470px) {
+  .wb-shell .wb-usage .ua-actions { gap:8px; }
+  .wb-shell .wb-usage .ua-actions [role=group] { grid-column:1/-1; justify-self:start; flex-wrap:wrap; }
+  .wb-shell .wb-usage .ua-filters-end { grid-column:1/-1; grid-row:auto; justify-content:flex-start; margin:0; }
+  .wb-shell .wb-usage .ua-metric:nth-child(-n+2) {
+    grid-column:1/-1; padding-block:12px; border-radius:var(--r-lg); border:1px solid var(--print-rule);
+  }
+  .wb-shell .wb-usage .ua-metric:nth-child(-n+2)>strong { font-size:25px; }
+  .wb-shell .wb-usage .ua-metric:nth-child(n+3) { padding-block:4px; }
+  .wb-shell .wb-usage .ua-metric:nth-child(n+3)>span { max-width:100%; }
+  .wb-shell .wb-usage .ua-metric svg { top:14px; }
+  .wb-shell .wb-usage .ua-ratio { margin-top:8px; }
+  .wb-shell .wb-usage .ua-record-summary { row-gap:6px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .wb-usage .ua-ratio i {
+    transform-origin:left; animation:ledger-stroke var(--print-reveal) backwards;
+  }
+}
+@keyframes ledger-stroke { from { transform:scaleX(.8);opacity:.45; } to { transform:scaleX(1);opacity:1; } }
+@media (forced-colors:active) {
+  .wb-shell .wb-usage .ua-ratio { border:1px solid CanvasText; }
+  .wb-shell .wb-usage .ua-ratio i { background:Highlight; }
+}

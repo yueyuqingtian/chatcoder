@@ -1,0 +1,174 @@
+/* 右栏全屏主对话小窗：纯色不透明浮层、固定按钮槽位、窄屏与高对比无越界。 */
+.mini-chat[data-mini-window="vue"] {
+  position: fixed;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 16px));
+  height: min(540px, calc(100vh - var(--titlebar-h, 40px) - 24px));
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - var(--titlebar-h, 40px) - 20px);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pop);
+  background: var(--bg-elevated, var(--bg-panel));
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  contain: layout style;
+  line-height: 1.5;
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-head {
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px 0 12px;
+  background: var(--bg-elevated, var(--bg-panel));
+  line-height: 1.4;
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-tip-slot {
+  display: inline-flex;
+  flex: none;
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-btn.n-button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  flex: none;
+  border-radius: var(--r-md);
+  color: var(--text-2);
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-btn.n-button:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-btn.n-button.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-btn.n-button:focus-visible,
+.mini-chat-pill[data-mini-entry="vue"]:focus-visible {
+  outline: 2px solid var(--world-ring, var(--accent));
+  outline-offset: -2px;
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-state:empty {
+  display: none;
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px;
+  background: var(--bg-elevated, var(--bg-panel));
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-pending {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+  max-height: 88px;
+  overflow-y: auto;
+  padding: 6px 10px 4px;
+  background: var(--bg-elevated, var(--bg-panel));
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-composer {
+  position:relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  margin: 4px 10px 10px;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--color-input, var(--bg-panel));
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-composer:focus-within {
+  border-color: var(--world-ring, var(--accent));
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  max-height: 120px;
+  padding: 4px 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-action.n-button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border-radius: var(--r-md);
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-queue-btn.n-button {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-md);
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+.mini-chat[data-mini-window="vue"] .mini-chat-shot {
+  align-self: flex-start;
+}
+.mini-chat-preview-img {
+  display: block;
+  max-width: min(86vw, 960px);
+  max-height: 78vh;
+  margin: 0 auto;
+  border-radius: var(--r-md);
+  object-fit: contain;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mini-chat[data-mini-window="vue"],
+  .mini-chat-pill[data-mini-entry="vue"],
+  .mini-chat[data-mini-window="vue"] .mini-chat-jump {
+    animation: none;
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .mini-chat[data-mini-window="vue"] .mini-chat-btn.n-button[aria-pressed="true"] {
+    border: 1px solid Highlight;
+  }
+  .mini-chat[data-mini-window="vue"] .mini-chat-btn.n-button:focus-visible,
+  .mini-chat-pill[data-mini-entry="vue"]:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

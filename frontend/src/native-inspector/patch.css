@@ -1,0 +1,26 @@
+.ni-compare { max-width:100%; min-width:0; max-height:min(50vh,540px); overflow:auto; padding:5px; contain:layout style; }
+.ni-compare:focus-visible { outline:2px solid var(--wb-ink); outline-offset:-2px; }
+.ni-compare details>summary { cursor:pointer; color:var(--text-2); padding:4px; }
+.ni-compare details>pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.ni-diff-text { display:grid; grid-template-columns:max-content; font:var(--print-label,13px)/1.65 Consolas,monospace; tab-size:4; user-select:text; }
+.ni-compare[data-wrap=true] .ni-diff-text { grid-template-columns:minmax(0,1fr); }
+.ni-diff-line { display:block; white-space:pre; padding-inline:4px; }
+.ni-compare[data-wrap=true] .ni-diff-line { white-space:pre-wrap; overflow-wrap:anywhere; }
+.ni-diff-line[data-change="+"] { background:color-mix(in srgb,var(--success,#289360) 13%,transparent); }
+.ni-diff-line[data-change="-"] { background:color-mix(in srgb,var(--danger,#ca5143) 13%,transparent); }
+.ni-hunk { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding-block:3px; color:var(--text-2); background:var(--bg-hover); }
+.ni-hunk code { min-width:0; flex:1; overflow-wrap:anywhere; }
+.ni-hunk button { min-height:26px; }
+.ni-git-form p { overflow-wrap:anywhere; white-space:pre-line; max-height:38vh; overflow:auto; }
+.ni-git-form .n-card__footer { display:flex; gap:6px; justify-content:flex-end; flex-wrap:wrap; }
+
+.ni-compare { position:relative; }
+.ni-diff-text { font-family:var(--font-mono); }
+.ni-diff-nav,.ni-diff-steps { display:flex; gap:4px; align-items:center; flex-wrap:wrap; }
+.ni-diff-nav { position:sticky; top:-5px; z-index:2; background:var(--bg-panel); padding:4px 0; justify-content:space-between; }
+.ni-diff-steps { font-size:var(--fs-sm); line-height:1.5; font-variant-numeric:tabular-nums; }
+.ni-diff-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+.ni-diff-pair .ni-diff-line { display:flex; min-width:0; gap:8px; }
+.ni-diff-pair small { flex:none; min-width:3ch; text-align:right; user-select:none; color:var(--text-3); }
+.ni-compare[data-split=true][data-wrap=false] .ni-diff-text { grid-template-columns:max-content; min-width:100%; width:max-content; }
+.ni-compare[data-split=true][data-wrap=false] .ni-diff-pair { grid-template-columns:repeat(2,minmax(max-content,1fr)); }

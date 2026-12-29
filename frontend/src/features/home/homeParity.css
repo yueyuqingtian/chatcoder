@@ -1,0 +1,46 @@
+/* 首页独享旧版列网格：上区滚动，底栏不参与滚动；不影响会话页和设置页的热力图。 */
+.wb-shell .native-home.wb-home .es-home {
+  display:flex;flex-direction:column;overflow:clip;min-height:0;
+  & .es-hero {flex:1 1 auto;min-height:0;display:flex;margin:0;padding:16px var(--scrollbar-gutter-w,12px) 8px 0;overflow:auto;overscroll-behavior:contain;}
+  & .es-hero-inner {margin:auto;width:100%;max-width:var(--content-max-w);min-width:0;display:flex;flex-direction:column;gap:clamp(24px,3.8vh,40px);padding:var(--sp-6) 32px;}
+  & .es-hero-inner > * {flex:none;}
+  & .es-welcome {gap:var(--sp-7);}
+  & .es-headline {gap:var(--sp-4);}
+  & .es-title {font-size:clamp(22px,2.7cqi,28px);font-weight:650;letter-spacing:-.022em;line-height:1.32;}
+  & .es-welcome .es-badge-wrap {font-size:clamp(9px,1.05cqi,11px);margin:0 1em 0 0;}
+  & .es-composer {flex:0 0 auto;padding:0 var(--scrollbar-gutter-w,12px) 7px 0;}
+  & .es-composer .desk-new-task {padding-block:4px;row-gap:0;}
+  /* 三个示例只填草稿，说明保留在按钮的 accessible description；不额外挤占首列。 */
+  & .es-starters.wb-starters {gap:8px;}
+  & .es-starters.wb-starters .n-button {height:var(--btn-h-sm,28px);padding-inline:var(--btn-px-sm,12px);border:1px solid var(--border);border-radius:var(--r-md);background:var(--bg-elevated);color:var(--text-1);font:inherit;font-size:12px;line-height:var(--lh-label);}
+  & .es-starters.wb-starters .n-button .n-button__content {gap:8px;}
+  & .es-starters.wb-starters .n-button:is(:hover,:focus-visible) {background:var(--bg-hover);color:var(--text-strong);border-color:var(--border-hover);}
+  & .es-starters.wb-starters .n-button svg {color:var(--action-ink);}
+
+  & .es-usage {--home-usage-surface:var(--graphite-center-activity,var(--bg-elevated));--cell-gap:clamp(1px,.32cqi,3px);--heat-empty:color-mix(in oklab,var(--text-1) 5.5%,var(--home-usage-surface));--heat-1:color-mix(in oklab,var(--accent) 24%,var(--home-usage-surface));--heat-2:color-mix(in oklab,var(--accent) 45%,var(--home-usage-surface));--heat-3:color-mix(in oklab,var(--accent) 72%,var(--home-usage-surface));--heat-4:var(--accent);display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:var(--sp-5) var(--sp-6);border:1px solid var(--border-light);border-radius:var(--r-lg);background:var(--home-usage-surface);box-shadow:var(--shadow-xs);}
+  & .es-usage-head,& .es-usage-foot {gap:var(--sp-3);line-height:var(--lh-label);}
+  & .es-usage-head {margin-bottom:4px;}
+  & .es-usage-foot {margin-top:var(--sp-1);}
+  & .es-heat .n-heatmap__calendar-table,& .es-heat tbody {display:grid;gap:var(--cell-gap);width:100%;}
+  & .es-heat tr,& .es-heat-months {display:grid;grid-template-columns:repeat(53,minmax(0,1fr));gap:var(--cell-gap);}
+  & .es-heat .n-heatmap :is(.n-heatmap__day-cell,.n-heatmap__empty-cell,.n-heatmap-rect) {width:100%;height:auto;aspect-ratio:1;border-radius:var(--r-xs);}
+  /* 默认稿保留旧两行高度，长稿用原生 field-sizing 扩展，超出预算转入文本框内部滚动。 */
+  & .writing-surface .input-stack .n-input.n-input--textarea .n-input__textarea-el {min-height:52px;padding-block:0;}
+  & .writing-surface .input-stack .cc-voice-inline-mirror:not(.is-single) {padding-block:0;}
+}
+@media (max-height:690px) {
+  .wb-shell .native-home.wb-home .es-home {
+    & .es-hero-inner {gap:var(--sp-6);padding-block:var(--sp-3);}
+    & .es-welcome .es-badge-wrap {font-size:9px;}
+  }
+}
+@media (max-height:500px) {
+  .wb-shell .native-home.wb-home .es-home .writing-surface .input-stack .n-input.n-input--textarea .n-input__textarea-el {min-height:36px;}
+}
+@container home (max-width:575px) {
+  .wb-shell .native-home.wb-home .es-home .es-welcome {flex-direction:column-reverse;gap:32px;}
+  .wb-shell .native-home.wb-home .es-home .es-headline {align-items:center;text-align:center;gap:var(--sp-3);}
+}
+@container home (max-width:540px) {
+  .wb-shell .native-home.wb-home .es-home .es-usage {padding:var(--sp-4);}
+}

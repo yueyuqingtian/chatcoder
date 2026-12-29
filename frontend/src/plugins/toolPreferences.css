@@ -1,0 +1,28 @@
+/* plan-20261216：紧凑窗口仍可在面板内滚动到最后一项；令牌沿用工具卡和主题。 */
+.tcard-menu [data-tool-preferences] {
+  max-block-size: max(96px, calc(100dvh - 52px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+.tool-pref-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.tcard-menu [data-tool-preferences] .tcard-menu-row { min-block-size: 34px; }
+.tcard-menu [data-tool-preferences] .tcard-menu-label { white-space: normal; overflow-wrap: anywhere; cursor: pointer; padding-block: 5px; flex:1; }
+.tcard-menu [data-tool-preferences] .n-switch { flex: none; min-block-size: 26px; }
+.tcard-menu [data-tool-preferences] :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.tool-pref-error {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  color:var(--text-2);
+  font-size:var(--tcard-fs-sm);
+}

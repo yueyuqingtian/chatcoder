@@ -1,0 +1,31 @@
+.wb-workspace-part :is(button,input,[role=radio],[role=button],[tabindex="0"]):focus-visible{
+  outline:2px solid var(--wb-ink,var(--text-1));outline-offset:-2px
+}
+.wb-project-fields .pd-name-input:focus-visible{outline:none}
+:where(:root:not([data-pointer-focus])) .wb-project-fields .pd-name:focus-within{outline:2px solid var(--wb-ink,var(--text-1));outline-offset:-1px}
+.wb-project-fields .pd-sec:first-child{margin-top:var(--sp-4)}
+.wb-project-fields .pd-icons,.wb-project-fields .pd-colors{max-width:100%}
+.wb-project-fields .pd-colors{flex-wrap:wrap}
+.wb-project-fields .pd-index-text{min-width:0}
+.wb-project-fields .pd-index .n-switch{flex-shrink:0}
+.wb-workspace-part :is(.pd-fb-cur,.pd-folder-path,.pd-fb-name):focus-visible,
+.wb-workspace-part .pd-fb-row:focus-visible .pd-fb-name{
+  white-space:normal;overflow-wrap:anywhere;line-height:1.45
+}
+.wb-workspace-part .pd-folder-ops .n-button__content{gap:var(--sp-1)}
+.wb-source-pages,.wb-source-search{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-2);padding:var(--sp-2)}
+.wb-source-pages{justify-content:center;font-variant-numeric:tabular-nums}
+.wb-source-search .n-input{flex:1;min-width:8em}
+.wb-source-search [role=status]{font-size:var(--fs-sm);color:var(--text-2);font-variant-numeric:tabular-nums}
+.wb-source-folders :is(.pd-fb-crumb,.pd-fb-place){max-width:100%;overflow-wrap:anywhere}
+.wb-source-folders .pd-fb-foot{flex-wrap:wrap}
+.wb-source-folders .pd-fb-crumbs{flex-wrap:wrap}
+.wb-source-folders .pd-fb-crumb-wrap{min-width:0;max-width:100%}
+.wb-source-folders .pd-fb-list{min-height:6em}
+@media(max-width:540px){
+ .wb-workspace-part .pd-folder{flex-wrap:wrap}
+ .wb-source-folders .pd-fb-cur{flex-basis:100%}
+}
+@media(prefers-reduced-motion:reduce){
+ .wb-workspace-part :is(.pd-icon-cell,.pd-name-preview svg,.pd-drop,.pd-color,.pd-fb-row,.n-button){transition:none;animation:none}
+}

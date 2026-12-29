@@ -1,0 +1,97 @@
+.wb-settings-model, .wb-settings-model-trigger, .wb-settings-model-trigger .n-button__content {
+  min-width: 0;
+  max-width: 100%;
+}
+.wb-settings-model-trigger .n-button__content > span {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.wb-settings-model-dialog.n-card {
+  width: min(590px, 94vw);
+  min-width: 0;
+  max-height: 94vh;
+  max-height: 94dvh;
+}
+.wb-settings-model-dialog.n-card > :is(.n-card-header, .n-card__footer) { flex: none; }
+.wb-settings-model-dialog.n-card > :is(.n-card__content, .n-card-content) {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.wb-settings-model-list, .wb-settings-model-filters {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-2);
+}
+.wb-settings-model-filters { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.wb-settings-model-list p { margin: 0; padding-block: var(--sp-3); overflow-wrap: anywhere; }
+.wb-settings-model-meta, .wb-picker-credits, .wb-settings-model-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: var(--sp-2);
+}
+.wb-settings-model-list [role="status"] {
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  font-size: max(12px, var(--fs-xs));
+  line-height: 1.5;
+}
+.wb-picker-credits [role="status"] { min-width: 0; flex: 1; }
+.wb-settings-model-list .wb-mp-options {
+  /* 复用主输入菜单虚拟行，不沿用浮层抵消内边距的负边距。 */
+  margin-inline: 0;
+  padding-inline: 0;
+  min-width: 0;
+  max-height: min(320px, 38vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--border);
+}
+.wb-settings-model-list .wb-model-offset .cc-mp-model {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: var(--sp-2);
+}
+.wb-settings-model-list .pop-item-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+.wb-settings-model-list .pop-item-end { flex: none; }
+.wb-settings-model-dialog button:focus-visible {
+  outline: 2px solid var(--wb-ink, var(--text-1));
+  outline-offset: -2px;
+}
+@media (max-width: 520px), (max-height: 530px) {
+  .wb-settings-model-filters { grid-template-columns: minmax(0, 1fr); }
+  .wb-settings-model-dialog.n-card > :is(.n-card-header,.n-card__content,.n-card__footer) { padding: var(--sp-3); }
+  .wb-settings-model-list .wb-mp-options { max-height: min(244px, 27vh); }
+}
+@media (max-width: 520px) {
+  .wb-settings-model-list .wb-mp-options { --mp-step: max(58px, 4.4em); }
+  .wb-settings-model-list .wb-model-offset .cc-mp-model {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    gap: var(--sp-1);
+    padding-inline: var(--sp-2);
+  }
+  .wb-settings-model-list .wb-model-offset .cc-model-tags {
+    grid-row: 2;
+    grid-column: 1;
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .wb-settings-model-list .pop-item-end {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+}
+@media (forced-colors: active) {
+  .wb-settings-model-dialog button:focus-visible { outline-color: Highlight; }
+  .wb-settings-model-dialog [aria-selected="true"] { outline: 1px dashed Highlight; outline-offset: -3px; }
+}

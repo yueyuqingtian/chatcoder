@@ -1,0 +1,80 @@
+/* 同一行的状态、检查项和详情保持可比较。清理按钮不得跟异常筛选混在同一工具组。 */
+[data-native-settings="diagnostics"] {
+  gap: 16px;
+  --dg-space: clamp(12px, 2.8cqi, 22px);
+  font-variant-numeric: tabular-nums;
+}
+[data-native-settings="diagnostics"] .dg-outline {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: var(--dg-space) 0;
+  border-block: 1px solid var(--print-rule);
+  margin: 6px 0 0;
+}
+.dg-outline > div { min-width: 0; padding-inline: var(--dg-space); }
+.dg-outline > div:first-child { padding-inline-start: 0; }
+.dg-outline > div + div { border-inline-start: 1px solid var(--print-rule); }
+.dg-outline dt { font-size: var(--ui-font-size,14px); font-weight: 620; }
+.dg-outline dd {
+  margin: 5px 0 0;
+  color: var(--print-muted);
+  font-size: var(--fs-label);
+  text-wrap: pretty;
+}
+[data-native-settings="diagnostics"] > header:not(.print-diagnostic) strong { font-size: max(16px, 1.18em); }
+[data-native-settings="diagnostics"] .dg-group {
+  padding: 0;
+  overflow: clip;
+  background: var(--print-surface);
+  border-color: var(--print-rule);
+}
+[data-native-settings="diagnostics"] .dg-group > header,
+[data-native-settings="diagnostics"] .dg-group > p,
+[data-native-settings="diagnostics"] .dg-group > .dg-row {
+  padding-inline: var(--dg-space);
+  margin: 0;
+}
+[data-native-settings="diagnostics"] .dg-group > header { padding-block: 12px; background: var(--print-wash); }
+[data-native-settings="diagnostics"] .dg-group > header + p { padding-block: 10px; }
+[data-native-settings="diagnostics"] .dg-row > div { flex: 1; }
+[data-native-settings="diagnostics"] .dg-row .dg-state { font-weight: 600; }
+[data-native-settings="diagnostics"] [data-check="attention"] strong { font-weight: 640; }
+[data-native-settings="diagnostics"] .dg-state.warning { color: color-mix(in oklab, var(--error) 60%, var(--text-1)); }
+.dg-share {
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  font-size: var(--ui-font-size,14px);
+  color: var(--print-muted);
+  margin-block-start: 6px;
+}
+.dg-share > span {
+  flex: 0 1 150px;
+  height: 4px;
+  border-radius: var(--r-sm);
+  background: var(--print-rule);
+  overflow: hidden;
+}
+.dg-share i { display: block; height: 100%; background: var(--wb-ink); }
+[data-native-settings="diagnostics"] .n-button:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 2px; }
+@container (max-width: 520px) {
+  [data-native-settings="diagnostics"] .dg-outline { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .dg-outline > div, .dg-outline > div + div { border: 0; padding-inline: 0; }
+  .dg-outline dd { margin-top: 2px; }
+  [data-native-settings="diagnostics"] .dg-group > header { flex-wrap: wrap; gap: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .dg-group {
+    animation: dg-arrive var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes dg-arrive {
+  from { opacity: .74; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+@media (forced-colors: active) {
+  [data-native-settings="diagnostics"] .n-button:focus-visible { outline-color: Highlight; }
+  .dg-share > span { border: 1px solid CanvasText; }
+  .dg-share i { background: Highlight; }
+}

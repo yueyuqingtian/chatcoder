@@ -1,0 +1,115 @@
+/* 依标题栏扣除两侧原生控件后真正剩下的宽度，避免按整窗分档误判停靠状态。 */
+.wb-header > .titlebar, .app-center > .titlebar {
+  container: bar-title / inline-size;
+}
+.titlebar .titlebar-workspace > .titlebar-rename,
+.titlebar .titlebar-workspace .wb-title-mount > .titlebar-rename {
+  min-inline-size: 0;
+  flex: 1 1 220px;
+}
+/* plan-tbw-1229：重命名时输入区占满剩余宽度，拖动空槽仅保留最小间距不参与均分。 */
+.titlebar .titlebar-workspace:has(.titlebar-rename) {
+  flex: 1 1 0;
+  max-inline-size: none;
+}
+.titlebar:has(.titlebar-rename) .titlebar-mid {
+  flex-grow: 0;
+}
+.titlebar .tb-wt-btn:focus-visible, .titlebar .titlebar-btn:focus-visible,
+.titlebar-pop button.context-menu-item:focus-visible {
+  outline: 2px solid var(--world-ring, var(--wb-ink));
+  outline-offset: -2px;
+}
+.titlebar-pop.ui-floating {
+  inline-size: min(312px, calc(100vw - 24px));
+  max-block-size: min(490px, calc(100dvh - var(--titlebar-h) - 28px));
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  scroll-padding-block: 6px;
+}
+.wb-bar-context {
+  padding: 7px 10px 9px;
+  border-block-end: 1px solid var(--border);
+  margin-block-end: 4px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body, 1.5);
+  color: var(--text-2);
+  display: grid;
+  gap: 2px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.wb-bar-context strong { font-weight: 500; color: var(--text-1); }
+.titlebar-pop button.context-menu-item {
+  inline-size: 100%;
+  min-block-size: 32px;
+  text-align: start;
+  line-height: var(--lh-label);
+  font-size: var(--fs-label);
+  white-space: normal;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.titlebar-pop button.context-menu-item svg { flex: none; }
+.titlebar-pop button.context-menu-item:focus-visible { background-color: var(--bg-active); }
+/* 真正有空间时至少留完整图标；工作树标记是短状态，不该被超长标题挤成半个图标。 */
+@container bar-title (width > 375px) {
+  .titlebar-workspace[data-session] .titlebar-workspace-project[data-location="project"] {
+    min-inline-size: 14px;
+  }
+  .titlebar-workspace[data-session] .titlebar-workspace-project[data-location="worktree"] {
+    flex: none;
+  }
+}
+/* plan-tbw-1229：标题栏容器已扣除两侧原生控件占位，宽屏不再用 720px / 72cqi 硬截断标题；
+   为右侧工具与拖动区保留最小间距，其余宽度优先完整展示项目名与标题。 */
+@container bar-title (width > 580px) {
+  .titlebar .titlebar-workspace { max-inline-size: none; }
+  .titlebar .titlebar-mid { min-inline-size: 16px; }
+  .titlebar .titlebar-workspace-project { max-inline-size: min(240px, 24cqi); }
+  .titlebar-workspace[data-session] .titlebar-workspace-project[data-location="project"] {
+    flex-shrink: 0;
+  }
+}
+@container bar-title (max-width: 580px) {
+  .titlebar-workspace {
+    max-inline-size: none;
+    flex: 1 1 0;
+    gap: 6px;
+  }
+  /* 此时内容与居中的拖动空槽不能各占一半，拖动区另在标题文本上保留。 */
+  .titlebar .titlebar-mid { flex: 0 0 8px; }
+  .titlebar-workspace[data-session] { gap: 10px; }
+  /* 常见窄窗仍保留项目与工作树标记；长名称先按自己的份额省略。 */
+  .titlebar-workspace[data-session] .titlebar-workspace-project[data-location="project"] {
+    max-inline-size: min(220px, 26cqi);
+  }
+  .titlebar-workspace[data-session] .titlebar-workspace-project[data-location="worktree"] {
+    max-inline-size: min(150px, 20cqi);
+  }
+  .titlebar .titlebar-right { gap: 2px; }
+}
+@container bar-title (max-width: 375px) {
+  .titlebar-workspace .tb-wt-btn {
+    inline-size: 28px;
+    block-size: 28px;
+    justify-content: center;
+    padding: 0;
+  }
+  .titlebar-workspace .tb-wt-btn > span { display: none; }
+  .titlebar .titlebar-workspace { gap: 3px; }
+  /* 极窄窗只优先保留标题、操作和系统按钮；不是 960px 窗口的常态。 */
+  .titlebar-workspace[data-session] .titlebar-workspace-project { display: none; }
+  .titlebar .titlebar-right .titlebar-btn { margin: 0; }
+}
+@container bar-title (max-width: 270px) {
+  .titlebar .titlebar-right .titlebar-folder-combo { padding-inline: 6px; min-width: 30px; }
+  .titlebar .titlebar-folder-caret { display: none; }
+  .titlebar-workspace .titlebar-workspace-project { max-inline-size: 36%; }
+}
+@media (forced-colors: active) {
+  .titlebar .tb-wt-btn:focus-visible, .titlebar .titlebar-btn:focus-visible,
+  .titlebar-pop button.context-menu-item:focus-visible { outline-color: Highlight; }
+}

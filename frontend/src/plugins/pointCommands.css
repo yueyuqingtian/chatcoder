@@ -1,0 +1,23 @@
+/* 上级浮层决定坐标与退场。Vue 子项只参与菜单行排版，不另起弹层和文档监听。 */
+.wb-point-commands {
+  display: contents;
+}
+
+.point-menu .wb-point-commands .n-button {
+  justify-content: flex-start;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-inline: var(--sp-4);
+  border-radius: var(--r-ctl);
+}
+
+.point-menu .wb-point-commands .n-button:focus-visible {
+  outline: 2px solid var(--world-solid);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .point-menu .wb-point-commands .n-button:focus-visible {
+    outline-color: Highlight;
+  }
+}

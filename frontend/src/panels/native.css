@@ -1,0 +1,8 @@
+.wb-native,.wb-native .terminal-wrap{min-height:0;min-width:0;display:flex;flex:1;height:100%}
+.wb-native-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:var(--sp-2);text-align:center;padding:var(--sp-4);height:100%;width:100%;overflow:auto}
+.wb-native-symbol{display:grid;place-content:center;color:var(--wb-ink);width:48px;height:48px;background:var(--print-wash);border-radius:var(--r-lg)}
+.wb-native-empty strong{color:var(--text-1);font-weight:600}
+.wb-native-empty p{font-size:.94em;color:var(--print-muted);max-width:26em;line-height:1.6;margin:0;overflow-wrap:anywhere}
+.wb-native .terminal-error-overlay{background:var(--bg-panel);line-height:1.5}
+.wb-native .terminal-error-msg{overflow-wrap:anywhere;line-height:1.5}
+.wb-native .n-button:focus-visible,.microapp-tools .n-button:focus-visible{outline:2px solid var(--wb-ink);outline-offset:-2px}

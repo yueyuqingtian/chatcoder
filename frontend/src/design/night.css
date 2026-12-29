@@ -1,0 +1,126 @@
+/* plan-1223-parity-fixes-1 · 炭墨黑白灰深色层级（对齐参考图）
+   顶栏/左栏 #1c1c1c · 主区/右栏 #1e1e1e · 卡片 #272727 · 选中/气泡 #2b2b2b · 输入框 #343434 · 浮层 #2f2f2f。 */
+:root[data-theme="dark"],
+:root[data-theme="dark"][data-world] {
+  --night-window: #1e1e1e;
+  --night-sidebar: color-mix(in srgb,#111111 var(--sidebar-depth,18%),var(--night-window));
+  --night-well: #242424;
+  /* plan-20261223-focus-alpha：深色选中底改为微半透明叠加，透出底层面板/侧栏/毛玻璃底色。 */
+  --night-selected: rgb(255 255 255 / 9%);
+  --night-record: #2b2b2b;
+  --night-card: #272727;
+  --night-field: #343434;
+  --night-float: #2f2f2f;
+  --night-line: #2a2a2a;
+  --night-raise: #3e3e3e;
+  --night-on: #f3f3f3;
+  --night-ring: #bdbdbd;
+
+  --color-background: var(--night-window);
+  --color-background-alt: var(--night-well);
+  --color-background-win-alt: var(--night-sidebar);
+  --color-sidebar: var(--night-sidebar);
+  --color-header: var(--night-sidebar);
+  --color-panel: var(--night-window);
+  --color-card: var(--night-card);
+  --color-card-selected: var(--night-raise);
+  --color-popover: var(--night-float);
+  --color-popover-header: var(--night-float);
+  --color-input: var(--night-field);
+  --color-input-focused: var(--night-field);
+  --color-menu: var(--night-float);
+  --color-tag: var(--night-raise);
+  --color-tooltip: #3a3a3a;
+  --color-toast: var(--night-float);
+  --surface-dialog: var(--night-card);
+  --surface-inset: var(--night-well);
+  --surface-tray: var(--night-card);
+  --surface-inset-border: rgb(255 255 255 / 9%);
+  --code-surface: var(--night-well);
+  --code-head: var(--night-record);
+
+  --color-border: rgb(255 255 255 / 9%);
+  --color-border-hover: rgb(255 255 255 / 22%);
+  --color-divider: rgb(255 255 255 / 12%);
+  --border-light: rgb(255 255 255 / 6%);
+  --shell-border: var(--night-line);
+  --color-hover: rgb(255 255 255 / 5%);
+  --color-selected: rgb(255 255 255 / 9%);
+  --color-surface: rgb(255 255 255 / 6%);
+  --key-bg: rgb(255 255 255 / 10%);
+  --sidebar-hover: rgb(255 255 255 / 5%);
+  --sidebar-selected: var(--night-selected);
+
+  /* 纯中性黑白灰文字梯度，无冷蓝偏色，服从 --theme-depth 调节。 */
+  --color-foreground: color-mix(in oklab,#f2f2f2 var(--theme-depth),#dedede);
+  --color-foreground-subtle: color-mix(in oklab,#b8b8b8 var(--theme-depth),#a4a4a4);
+  --color-foreground-subtlest: color-mix(in oklab,#8c8c8c var(--theme-depth),#787878);
+  --text-strong: color-mix(in oklab,#ffffff var(--theme-depth),#ececec);
+  --text-prose: color-mix(in oklab,#ebebeb var(--theme-depth),#d6d6d6);
+  --color-code-comment: #9c9c9c;
+  --color-terminal-bg: #1c1c1c;
+  --color-terminal-fg: #ececec;
+  --color-terminal-cursor: #e8e8e8;
+  --color-terminal-cursor-accent: #1c1c1c;
+  --color-terminal-selection: rgb(255 255 255 / 18%);
+}
+/* 右栏与主区共用纯暗灰底，以 #2a2a2a 细边线与 #272727 卡片区分层次（对齐参考图）。 */
+:root[data-theme="dark"] :is(.app-pane-right, .right-panel, .co-wb) {
+  --bg-panel: var(--night-window);
+  --color-panel: var(--night-window);
+  --wb-tile: var(--night-card);
+  background-color: var(--night-window);
+}
+:root[data-theme="dark"] .wb-shell {
+  --wb-surface: var(--night-card);
+  --wb-tint: color-mix(in oklab, var(--night-on) 6%, transparent);
+  --print-surface: var(--night-card);
+  --print-rule: var(--color-border);
+  --print-muted: var(--text-2);
+  --print-shadow: rgb(0 0 0 / 16%);
+}
+:root[data-theme="dark"] .sidebar.sb .sb-session.active:not(.menu-open),
+:root[data-theme="dark"] .wb-shell .sb-session[data-renderer="vue"].active:not(.menu-open) {
+  background-color: var(--sidebar-selected);
+}
+:root[data-theme="dark"] .wb-shell :is(.wb-primary,.wb-settings) .sb-nav-item.n-button.active {
+  color: var(--night-on);
+  background-color: var(--sidebar-selected);
+}
+:root[data-theme="dark"] .wb-shell :is(.wb-primary,.wb-settings) .sb-nav-item.n-button.active .sb-nav-icon {
+  color: var(--wb-ink);
+}
+:root[data-theme="dark"] .wb-shell :is(.wb-primary,.wb-settings) .sb-nav-item.n-button:focus-visible {
+  outline: 2px solid var(--wb-ink,var(--night-ring));
+  outline-offset: -2px;
+}
+:root[data-theme="dark"] .wb-shell .wb-home .wb-actions kbd {
+  background-color:var(--night-field);
+  border-color:var(--border-light);
+}
+:root[data-theme="dark"] .turn-user-bubble,
+:root[data-theme="dark"] .co-mine > .turn-user-bubble {
+  background-color: var(--night-record);
+}
+:root[data-theme="dark"] :is(.composer-main,.co-composer) {
+  background-color: var(--night-field);
+  border-color: var(--color-border);
+}
+:root[data-theme="dark"]:not(:where([data-pointer-focus])) :is(.composer-main,.co-composer):focus-within {
+  border-color: var(--night-ring);
+}
+:root[data-theme="dark"] .co-workspace .co-empty .co-empty-card,
+:root[data-theme="dark"] .co-workspace .co-empty .co-starter-btn:not(:hover,:focus-visible),
+:root[data-theme="dark"] .co-launch .co-route-choice>.btn[aria-pressed=false]:not(:hover,:focus-visible) {
+  background-color: var(--night-card);
+}
+:root[data-theme="dark"] .co-launch .co-route-choice>.btn[aria-pressed=true] {
+  background-color: color-mix(in srgb,var(--route-ink) 11%,transparent);
+}
+:root[data-theme="dark"] .co-launch .co-route-choice>.btn[aria-pressed=false]:hover {
+  background-color: var(--night-float);
+}
+@media (forced-colors:active) {
+  :root[data-theme="dark"] .wb-shell .sb-nav-item.n-button.active { text-decoration:underline; }
+  :root[data-theme="dark"]:not(:where([data-pointer-focus])) :is(.composer-main,.co-composer):focus-within { border-color:Highlight; }
+}

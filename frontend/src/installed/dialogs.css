@@ -1,0 +1,28 @@
+.wb-ins-modal.n-card{min-width:0;max-width:94vw;max-height:90vh}
+.wb-ins-modal.n-card>:is(.n-card-header,.n-card__footer){flex:none}
+.wb-ins-modal.n-card>:is(.n-card-content,.n-card__content){min-height:0;overflow:auto;overscroll-behavior:contain}
+.wb-ins-modal .n-card-header__main{min-width:0}
+.wb-ins-modal button:focus-visible{outline:2px solid var(--wb-ink,var(--text-1));outline-offset:-2px}
+.wb-ins-title,.wb-ins-actions,.wb-ins-line{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-2);min-width:0}
+.wb-ins-title>span:first-of-type,.wb-ins-actions>span,.wb-ins-line .n-input,.wb-ins-data{min-width:0;flex:1 1 10em;overflow-wrap:anywhere}
+.wb-ins-title>span:first-of-type{max-height:4.3em;line-height:1.4;overflow:auto}
+.wb-ins-body,.wb-ins-body section,.wb-ins-data{display:grid;gap:var(--sp-3);min-width:0;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.wb-ins-data{gap:var(--sp-1)}
+.wb-ins-body :is(pre,p,ul,dl,dd){margin:0}
+.wb-ins-body :is(p,pre){white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}
+.wb-ins-body :is(pre,dl){background:var(--bg-subtle,var(--print-wash,var(--bg-2)));padding:12px 14px;border-radius:var(--r-md);border:1px solid var(--print-rule,var(--border))}
+.wb-ins-body pre{font-family:var(--font-mono);font-size:12px;color:var(--text-2);max-height:140px;overflow:auto;user-select:text}
+.wb-ins-body dl>div{display:grid;grid-template-columns:5.5em minmax(0,1fr);line-height:1.65;gap:var(--sp-2)}
+.wb-ins-body :is(dt,small,li>span){color:var(--text-2)}
+.wb-ins-body ul{list-style:none;padding:0}
+.wb-ins-body li{padding-block:var(--sp-2)}
+.wb-ins-body li+li{border-top:1px solid var(--print-rule,var(--border))}
+.wb-ins-body .n-pagination{flex-wrap:wrap}
+.wb-ins-catalog li{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-1)}
+.wb-ins-actions{justify-content:flex-end}
+/* plan-ui9fix23：统一弹窗底部操作行，危险操作左置分离，常规与主操作右对齐。 */
+.wb-ins-footer{justify-content:space-between;align-items:center;gap:12px;width:100%}
+.wb-ins-footer-left,.wb-ins-footer-right{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.wb-ins-footer-right{margin-inline-start:auto;justify-content:flex-end}
+@media(prefers-reduced-motion:reduce){.wb-ins-modal :is(button,.n-button__state){transition:none}}
+@media(forced-colors:active){.wb-ins-modal button:focus-visible{outline-color:Highlight}}

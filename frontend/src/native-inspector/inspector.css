@@ -1,0 +1,25 @@
+.ni-frame:not([hidden]) { display:flex; flex-direction:column; min-width:0; min-height:0; height:100%; width:100%; }
+.ni-frame[hidden] { display:none!important; }
+.ni-scroll { overflow:auto; min-height:0; flex:1; padding:12px 14px 20px; line-height:1.55; overflow-wrap:anywhere; contain:layout style; }
+.ni-scroll h3 { margin:12px 0 6px; font-size:var(--fs-body,1rem); font-weight:600; }
+.ni-scroll pre { white-space:pre-wrap; font-size:.92em; overflow-wrap:anywhere; user-select:text; }
+.ni-scroll .ni-rows { padding:0; margin:0; list-style:none; }
+.ni-rows > li { padding:7px 0; border-bottom:1px solid var(--border-subtle,var(--border)); }
+.ni-rows small { display:block; color:var(--text-secondary,var(--text-2)); font-size:.9em; }
+.ni-rows .n-button { height:auto; white-space:normal; text-align:left; line-height:1.5; }
+.ni-rows .n-button__content { min-width:0; white-space:normal; line-height:1.5; }
+.ni-scroll .ni-top { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+.ni-frame .terminal-wrap { flex:1; min-height:0; }
+.ni-summary { display:flex; flex-direction:column; min-height:0; height:100%; }
+.ni-notice { display:flex; flex-wrap:wrap; padding:8px 12px; align-items:center; gap:6px; color:var(--text-2); line-height:1.5; }
+.ni-summary .wb-summary { min-height:0; flex:1; }
+.ni-app { display:flex; flex-direction:column; min-height:0; height:100%; }
+.ni-app .microapp-viewport { position:relative; flex:1; min-height:0; }
+.ni-app-head { display:flex; align-items:center; gap:6px; padding:6px 8px; }
+.ni-app-head strong { flex:1; min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+/* 输入框清除图标由组件库按运行时样式插入，须同宿主免动策略一起生效。 */
+@media (prefers-reduced-motion:reduce) {
+  .wb-shell[data-native-shell=vue] .settings-tex-host :is(.n-base-clear__clear,.n-base-clear__placeholder) {
+    transition:none !important;
+  }
+}

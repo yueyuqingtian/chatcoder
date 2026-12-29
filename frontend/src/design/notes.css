@@ -1,0 +1,103 @@
+/* 印笺 · 正文中的小型记录。保留折叠入口、消息边距和虚拟滚动的外层几何。 */
+.compact-card-body[data-reading=vue] {
+  --note-label:max(12px,calc(var(--ui-font-size) - 2px));
+  --note-body:max(13px,calc(var(--ui-font-size) - 1px));
+  font-size:var(--note-body);
+  line-height:1.6;
+  color:var(--text-1);
+  background:var(--color-card);
+  padding:12px 14px;
+  border:1px solid var(--print-rule,var(--border));
+  border-radius:var(--r-lg);
+  scroll-padding-block:12px;
+  overflow-wrap:anywhere;
+}
+.compact-card-body[data-reading=vue] .markdown-content {font-size:var(--note-body);}
+.compact-card-body[data-reading=vue] :is(.compact-card-loading,.compact-card-restore-btn) {
+  font-size:var(--note-label);
+  line-height:1.55;
+  color:var(--text-2);
+}
+.compact-card-body[data-reading=vue] .compact-card-restore-btn {
+  min-height:26px;
+  padding:3px 9px;
+}
+.compact-card-body[data-reading=vue] .compact-card-restore-btn:hover:enabled {color:var(--text-1);}
+.compact-card-body[data-reading=vue] .compact-card-subtitle {
+  margin-block:12px 5px;
+  color:var(--text-1);
+  font-size:var(--note-body);
+  font-weight:610;
+  text-wrap:balance;
+}
+.compact-card-body .wb-fold-facts {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:7px;
+  color:var(--text-2);
+  font-size:var(--note-label);
+  margin-block-end:8px;
+}
+.wb-fold-facts :is(dl,dt,dd,p) {margin:0;}
+.wb-fold-measures {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 22px;
+  padding-block-end:8px;
+  border-bottom:1px solid var(--print-rule,var(--border));
+}
+.wb-fold-measure {display:grid;line-height:1.5;}
+.wb-fold-measure dd {font-size:var(--note-label);white-space:normal;}
+.wb-fold-measure b {color:var(--text-1);font-size:var(--note-body);font-weight:620;font-variant-numeric:tabular-nums;}
+.wb-fold-index summary {
+  cursor:pointer;
+  color:var(--wb-ink,var(--text-1));
+  width:fit-content;
+  max-width:100%;
+  border-radius:var(--r-sm);
+}
+.wb-fold-index summary:hover {text-decoration:underline;text-underline-offset:3px;}
+.wb-fold-index > div {
+  display:grid;
+  gap:3px;
+  margin-block-start:5px;
+  padding:7px 9px;
+  background:var(--world-quiet);
+  border-radius:var(--r-md);
+}
+.wb-fold-index code {font-family:var(--print-type,monospace);font-size:.97em;color:var(--text-1);}
+.compact-card-body[data-reading=vue] .compact-restored-list {
+  scroll-padding-block:6px;
+  scrollbar-gutter:stable;
+}
+.compact-card-body[data-reading=vue] .compact-restored-msg {
+  font-size:var(--note-label);
+  background:transparent;
+  color:var(--text-1);
+  line-height:1.55;
+  min-width:0;
+}
+.compact-card-body[data-reading=vue] .compact-restored-msg:nth-child(odd) {
+  background:color-mix(in oklab,var(--world-mark) 6%,transparent);
+}
+.compact-card-body[data-reading=vue] .compact-restored-role {
+  color:var(--text-2);
+  min-width:min(4em,28%);
+  max-width:30%;
+  overflow-wrap:anywhere;
+  font-weight:560;
+}
+.compact-card-body[data-reading=vue] .wb-restored-pages {margin-top:6px;}
+.compact-card-body[data-reading=vue] :is(summary,.compact-card-restore-btn,.compact-restored-list):focus-visible {
+  outline:2px solid var(--world-ring);
+  outline-offset:2px;
+}
+.wb-notice.sg-card .sg-step-idx {font-variant-numeric:tabular-nums;color:var(--text-1);background:var(--world-quiet);}
+.wb-notice.sg-card .sg-title {color:var(--text-1);}
+.wb-notice.sg-card .sg-steps-more {color:var(--wb-ink,var(--text-2));}
+.wb-notice.sg-card .sg-steps-more:hover {text-decoration:underline;text-underline-offset:2px;}
+.wb-notice .err-detail {color:var(--text-1);}
+@media(forced-colors:active) {
+  .compact-card-body[data-reading=vue],.wb-fold-index > div {border:1px solid CanvasText;}
+  .wb-fold-index summary,.wb-notice.sg-card .sg-steps-more {text-decoration:underline;}
+}

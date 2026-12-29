@@ -1,0 +1,5 @@
+.wb-iui-options .wb-iui-option-text,.wb-grid-choice .iui-grid-pick-label { white-space:nowrap; max-width:24ch; overflow:hidden; text-overflow:ellipsis; }
+.wb-grid-choice .iui-grid-pick,.wb-grid-choice .iui-grid-pick-label { min-width:0; }
+.wb-iui-options button:focus-visible,.wb-iui-tools button:focus-visible,.wb-grid-choice button:focus-visible { outline:2px solid var(--wb-ink,var(--text-1)); outline-offset:-2px; }
+.wb-grid-choice .md-code-action-btn { flex-shrink:0; }
+.wb-iui-options .iui-variant-pill { max-width:clamp(8em,28vw,24em); flex-shrink:0; }

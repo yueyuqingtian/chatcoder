@@ -1,0 +1,212 @@
+/* plan-20261216-letterpress：先看用量与调用，再读性能。范围按钮与日期筛选为同一个阅读层次。 */
+.wb-shell .wb-usage { font-variant-numeric: tabular-nums; }
+.wb-shell .ua-actions { gap: 8px; }
+.wb-shell .ua-metrics {
+  gap: 1px;
+  background: var(--settings-rule);
+  border: 1px solid var(--settings-rule);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.wb-shell .ua-metric {
+  min-width: 0;
+  padding: 16px var(--print-space);
+  background: var(--wb-surface);
+  border-radius: 0;
+}
+.wb-shell .ua-metric:first-child { background: var(--print-soft); }
+.wb-shell .ua-metric:first-child > strong { color: var(--wb-ink); }
+.wb-shell .ua-metric > span { display: inline-block; max-width: 68%; font-weight: 500; }
+.wb-shell .ua-metric strong {
+  width: fit-content;
+  max-width: 100%;
+  font: 580 clamp(18px, 3.3cqi, 26px)/1.35 var(--print-type);
+  letter-spacing: -.04em;
+  margin: 6px 0;
+  font-variant-numeric: tabular-nums;
+}
+.wb-shell .ua-metric strong[tabindex]:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 2px; }
+.wb-shell .ua-metric svg { top: 18px; width: 24%; opacity: .86; }
+.wb-shell .wb-usage .print-guide { margin-top: 0; }
+.wb-shell .ua-block { border-color: var(--settings-rule); }
+.wb-shell .ua-legend button, .wb-shell .ua-clip th button {
+  min-height: 24px;
+  border-radius: var(--r-md);
+  font-weight: 500;
+  padding: 1px 4px;
+}
+.wb-shell .ua-legend button:hover { background: var(--print-hover); }
+.wb-shell .ua-clip :is(td,th) { border-color: var(--settings-rule); }
+.wb-shell .ua-clip tbody tr:not(.ua-day):hover td { background-color: var(--print-wash); }
+.wb-shell .ua-clip th[aria-sort]:not([aria-sort="none"]) button {
+  background: var(--print-soft);
+  color: var(--wb-ink);
+}
+.wb-shell .ua-heat i { border-radius: var(--r-xs); }
+.wb-shell .ua-readout { color: var(--print-muted); }
+.wb-shell .ua-axis { font: 500 var(--print-label)/1.4 var(--print-type); }
+@container (max-width: 550px) {
+  .wb-shell .ua-metric { padding: 12px; }
+  .wb-shell .ua-legend { gap: 6px 10px; }
+}
+@media (forced-colors: active) {
+  .wb-shell .ua-heat i { forced-color-adjust: none; background: CanvasText; }
+  .wb-shell .ua-metric { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wb-shell .ua-trend g { transition: opacity var(--print-ease); }
+  .wb-shell .ua-clip td { transition: background-color var(--print-ease); }
+}
+
+/* plan-20261216-split-ink：图例兼作明细。给最大读数预留宽度，
+   在相邻日期间移动时标签不重折行，下方分布和表头也不随游标跳动。 */
+.wb-shell .ua-metric-plain > span { max-width: 100%; }
+.wb-shell .ua-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr));
+  align-items: start;
+  min-width: 0;
+}
+.wb-shell .ua-legend .n-button {
+  min-width: 0;
+  height: auto;
+  width: 100%;
+  border-radius: var(--r-sm);
+  color: var(--text-1);
+  text-align: start;
+  line-height: 1.45;
+  white-space: normal;
+}
+.wb-shell .ua-legend .n-button::before { flex: none; }
+.wb-shell .ua-legend .n-button__content {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) fit-content(48%);
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: inherit;
+}
+.wb-shell .ua-legend .n-button[aria-pressed=true] {
+  background-color: var(--print-soft);
+  color: var(--wb-ink);
+}
+.wb-shell .ua-legend strong {
+  font-weight: 600;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.wb-shell .ua-legend strong, .wb-shell .ua-readout { display: grid; min-width: 0; }
+.wb-shell .ua-legend strong::before { content: attr(data-width); visibility: hidden; }
+.wb-shell .ua-readout::before { content: attr(data-hint); visibility: hidden; }
+.wb-shell .ua-readout::after { content: attr(data-maximum); visibility: hidden; }
+.wb-shell :is(.ua-legend strong,.ua-readout) > span,
+.wb-shell :is(.ua-legend strong,.ua-readout)::before,
+.wb-shell .ua-readout::after { grid-area: 1 / 1; min-width: 0; }
+.wb-shell .ua-readout { align-items: start; }
+.wb-shell .ua-distribution .ua-legend { flex: 1; }
+.wb-shell .ua-heat [data-active] {
+  pointer-events: none;
+  outline: 2px solid var(--world-ring);
+  outline-offset: 1px;
+  border-radius: var(--r-xs);
+  z-index: 1;
+}
+.wb-shell :is(.ua-trend,.ua-heat,.ua-legend .n-button,.ua-clip th .n-button):focus-visible {
+  outline: 2px solid var(--world-ring);
+  outline-offset: 2px;
+}
+@container (max-width: 395px) {
+  .wb-shell .ua-distribution { flex-direction: column; gap: var(--sp-3); }
+  .wb-shell .ua-distribution .ua-legend { width: 100%; }
+}
+@media (forced-colors: active) {
+  .wb-shell .ua-heat [data-active], .wb-shell :is(.ua-trend,.ua-heat,.ua-legend .n-button,.ua-clip th .n-button):focus-visible {
+    outline-color: Highlight;
+  }
+  .wb-shell .ua-legend .n-button[aria-pressed=true] { text-decoration: underline; }
+}
+
+/* plan-20261216-split-ink：在窄窗把一行的数据重新排成小网格。
+   只保留一份表、排序和翻页状态，不为每个断点重新挂载 20 条记录。 */
+.wb-shell .ua-clip { container: ledger-table / inline-size; }
+@container ledger-table (max-width: 920px) {
+  .wb-shell .ua-clip table,
+  .wb-shell .ua-clip :is(thead,tbody) { display: block; }
+  .wb-shell .ua-clip tr {
+    display: grid;
+    grid-template-columns: repeat(6,minmax(0,1fr));
+    align-items: start;
+    gap: var(--sp-2) var(--sp-3);
+    padding-block: var(--sp-4);
+    border-block-end: 1px solid var(--settings-rule);
+  }
+  .wb-shell .ua-clip.ua-models tbody tr { grid-template-columns: repeat(5,minmax(0,1fr)); }
+  .wb-shell .ua-clip tr :is(th,td) {
+    min-width: 0;
+    max-width: none;
+    border: 0;
+    padding: 0;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .wb-shell .ua-clip .n-button { height: auto; }
+  .wb-shell .ua-clip .n-button__content { white-space: normal; overflow-wrap: anywhere; }
+  .wb-shell .ua-clip table tbody tr:not(.ua-day):hover td { background: none; }
+  .wb-shell .ua-clip td:has(strong) { grid-column: 1/-1; }
+  .wb-shell .ua-clip td strong { font-weight: 600; }
+  .wb-shell .ua-clip td:not(:has(strong))::before {
+    display: block;
+    color: var(--text-2);
+    content: attr(data-label) / "";
+    font-size: var(--fs-sm);
+  }
+  /* 数值列旁显示字段名，原列头仍给读屏使用。统计表保留可操作的排序按钮。 */
+  .wb-shell .ua-calls thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .wb-shell .ua-calls tbody tr > td:nth-child(2) { grid-column: 2/-1; }
+  .wb-shell .ua-calls tbody tr > td:first-child::before { display: none; }
+  .wb-shell .ua-calls tr.ua-day { display: block; padding-block: var(--sp-2); }
+  .wb-shell .ua-calls tr.ua-day th { display: block; padding: var(--sp-2); border-radius: var(--r-sm); }
+}
+@container ledger-table (max-width: 690px) {
+  .wb-shell .ua-clip table tr,
+  .wb-shell .ua-clip.ua-models tbody tr { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .wb-shell .ua-models tbody tr > td:last-child { grid-column: span 2; }
+}
+@container ledger-table (max-width: 410px) {
+  .wb-shell .ua-clip table tbody tr,
+  .wb-shell .ua-clip.ua-models table tbody tr { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .wb-shell .ua-calls table tbody tr > td:is(:first-child,:nth-child(2)) { grid-column: 1/-1; }
+  .wb-shell .ua-calls table tbody tr > td:first-child { color: var(--text-2); }
+  .wb-shell .ua-clip table thead tr { gap: var(--sp-1); }
+  .wb-shell .ua-clip table th .n-button { max-width: 100%; padding-inline: 2px; }
+}
+
+/* 长时间轴的显示口径始终可见；不随窄窗收起，也不隐去原始值选项。 */
+.wb-shell .ua-curve-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+}
+.wb-shell .ua-curve-switch [role="group"],
+.wb-shell .ua-levels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.wb-shell .ua-levels .n-button { min-block-size: var(--btn-h-sm, 28px); }
+.wb-shell .ua-curve-switch small { min-width: 0; flex: 1 1 280px; }
+.wb-shell :is(.ua-curve-switch,.ua-levels) .n-button:focus-visible {
+  outline: 2px solid var(--world-ring);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .wb-shell :is(.ua-curve-switch,.ua-levels) [aria-pressed="true"] { text-decoration: underline; }
+  .wb-shell :is(.ua-curve-switch,.ua-levels) .n-button:focus-visible { outline-color: Highlight; }
+}

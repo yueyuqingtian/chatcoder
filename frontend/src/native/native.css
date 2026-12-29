@@ -1,0 +1,84 @@
+/* 中心卡片只做裁切；焦点滚动留给会话、设置等实际滚动容器。
+   原 overflow:hidden 会在窄窗聚焦列表项时整体横移几像素。 */
+.app-shell[data-native-shell=vue] > .app-right,
+.app-shell[data-native-shell=vue] .app-right > .app-center {overflow:clip;}
+.app-shell[data-native-shell=vue] .app-right > .app-center {container:native-frame / inline-size;}
+@container native-frame (max-width: 508px) {
+  .app-shell[data-native-shell=vue].sidebar-collapsed .app-center > .titlebar.native-title {
+    height:calc(var(--titlebar-h) + var(--btn-h-lg) + 4px);
+    padding:var(--titlebar-h) var(--sp-3) 4px;
+    min-inline-size:0;
+    transition:none;
+  }
+  .native-title .titlebar-workspace {max-width:none;min-inline-size:0;overflow:hidden;}
+  .native-title .titlebar-workspace > .titlebar-more-btn {min-inline-size:28px;block-size:28px;}
+  .native-title .titlebar-workspace-title {overflow:hidden;text-overflow:ellipsis;min-inline-size:0;}
+  .app-shell[data-native-shell=vue].rp-shown .app-center.wb-tool-covered > .native-title .titlebar-workspace {
+    visibility:hidden;
+  }
+}
+body.panel-dragging [data-native-shell=vue] .app-pane-left > .sidebar {width:100%; min-width:0;}
+.native-chat { display:flex; flex:1 1 auto; flex-direction:column; min-height:0; min-width:0; }
+.app-shell[data-native-shell=vue].rp-shown .app-center.wb-tool-covered > .native-title {
+  padding-inline-end:calc(var(--wc-full-w) + 4px);
+}
+.native-title .titlebar-workspace > .titlebar-more-btn { -webkit-app-region:no-drag; flex:none; }
+@container bar-title (width < 44px) {
+  .native-title > .titlebar-workspace { visibility:hidden; }
+}
+/* plan-tbw-1229：改用 flex: 0 1 auto，避免与 .titlebar-mid（flex: 1 1 auto）对半瓜分剩余宽度。 */
+.native-title .titlebar-workspace {
+  flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  color:var(--text-1); font-size:var(--ui-font-size,14px); font-weight:500;
+}
+.native-composer {
+  display:flex; flex-direction:column; gap:6px; align-self:center;
+  width:min(100%,860px); max-width:100%; min-width:0; box-sizing:border-box; flex:none;
+  padding:8px; background:var(--bg-panel); border-radius:var(--r-lg,12px);
+  box-shadow:0 0 0 1px var(--border); transition:box-shadow var(--dur-2);
+  container:inline-compose / inline-size;
+}
+.native-chat .native-composer {width:min(calc(100% - 28px),860px); margin:10px auto 16px;}
+:where(:root:not([data-pointer-focus])) .native-composer:focus-within {box-shadow:0 0 0 1px var(--world-ring,var(--wb-ink));}
+.native-composer > .n-input {background:transparent; min-width:0; font-size:inherit;}
+.native-composer textarea {max-height:min(32vh,192px);}
+@supports (field-sizing:content) {
+  .native-composer .n-input.n-input--textarea .n-input__textarea-el {
+    field-sizing:content; width:100%; height:auto;
+    min-height:calc(2lh + var(--n-padding-vertical) * 2);
+    max-height:min(32vh,calc(7lh + var(--n-padding-vertical) * 2));
+    overflow:auto; resize:none; overflow-wrap:anywhere;
+  }
+}
+.native-compose-tools {display:flex; align-items:center; gap:6px; min-width:0;}
+.native-compose-tools .n-select {width:clamp(90px,45%,260px); min-width:0;}
+.native-compose-tools .n-button:last-child {margin-inline-start:auto;}
+.native-compose-tools .n-select {flex-shrink:1;}
+.native-compose-tools .composer-queue {margin-inline-start:auto;flex-shrink:0;}
+.native-compose-tools .composer-queue + .composer-stop {margin-inline-start:0;}
+@container inline-compose (max-width:320px) {
+  .native-compose-tools {gap:3px;}
+  .native-compose-tools .n-select {flex:1 1 6em;}
+  .native-compose-tools .composer-queue {padding-inline:6px;}
+}
+.native-stage-note {margin:12px;color:var(--text-2);line-height:1.5;overflow-wrap:anywhere;}
+.native-profile-notice {
+  color:var(--text-2);font-size:0.92em;line-height:1.45;max-height:min(168px,28vh);overflow:auto;
+  overflow-wrap:anywhere;margin-inline:4px;min-width:0;
+}
+.native-profile-notice summary {cursor:pointer;font-weight:500;}
+.native-profile-notice summary:focus-visible {outline:2px solid var(--world-ring,currentColor);outline-offset:-2px;}
+.native-profile-notice[open] summary {color:var(--text-1);margin-bottom:4px;}
+.native-files {display:flex; align-items:center; flex-wrap:wrap; gap:6px; max-height:72px; overflow:auto;}
+.native-files .n-tag {max-width:100%; min-width:0;}
+.native-ref-note {margin-inline:4px;color:var(--text-2);line-height:1.4;overflow-wrap:anywhere;}
+.native-files .n-tag__content {overflow:hidden; text-overflow:ellipsis;}
+.native-undo .n-card__content {max-height:min(64vh,580px); overflow:auto;}
+.native-confirm {display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px;}
+.native-toast {
+  position:absolute; z-index:320; max-width:min(440px,calc(100% - 32px)); bottom:18px;
+  inset-inline-start:50%; transform:translateX(-50%); border-radius:var(--r-md,8px);
+  padding:8px 14px; background:var(--text-1); color:var(--bg-panel);
+  pointer-events:none; overflow-wrap:anywhere; white-space:pre-wrap;
+}
+@media (prefers-reduced-motion:reduce){.native-composer{transition:none;}}

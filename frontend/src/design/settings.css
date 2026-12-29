@@ -1,0 +1,151 @@
+.wb-shell :is(.wb-index,.wb-worktrees,.wb-schedule,.wb-usage,.wb-memory,.wb-archive,.wb-rules,
+  .wb-appearance,.wb-general,[data-native-settings="diagnostics"],.wb-extension) {
+  --settings-rule: var(--print-rule);
+  line-height: 1.55;
+}
+.wb-shell :is(.wb-index,.wb-worktrees,.wb-schedule,.wb-usage,.wb-archive,.wb-rules,
+  .wb-appearance,.wb-general,[data-native-settings="diagnostics"]) h3 {
+  font-size: max(14px, calc(var(--ui-font-size) + 1px));
+  font-weight: 610;
+  line-height: 1.5;
+  letter-spacing: -.01em;
+}
+.wb-shell :is(.wb-index,.wb-worktrees,.wb-schedule,.wb-usage,.wb-memory,.wb-archive,.wb-rules,
+  .wb-appearance,.wb-general,[data-native-settings="diagnostics"],.wb-extension) :is(p,small):not([role]):not(.wa-error):not(.ap-sample p) {
+  font-size: var(--print-label);
+  text-wrap: pretty;
+  line-height: 1.6;
+}
+.wb-shell :is(.wb-general,.wb-appearance,.wb-extension) strong { font-size: var(--ui-font-size); }
+.wb-shell :is(.gen-groups,.wb-appearance) { gap: clamp(26px, 4.6cqi, 38px); }
+.wb-shell :is(.gen-row,.ap-row) {
+  border-color: var(--settings-rule);
+  padding-block: 15px;
+  gap: 12px 20px;
+}
+.wb-shell :is(.gen-row,.ap-row):last-child { padding-bottom: 0; }
+.wb-shell :is(.gen-row,.ap-row) :is(p,small) { color: var(--print-muted); }
+.wb-shell :is(.gen-row,.ap-row) > div:first-child { text-wrap: pretty; }
+.wb-shell :is(.gen-choice,.ap-choice,.wb-choice-list,.mr-scopes,.ua-actions [role="group"]) {
+  border: 0;
+  padding: 3px;
+  gap: 4px;
+  background: var(--print-wash);
+  border-radius: var(--r-lg);
+}
+.wb-shell :is(.gen-keys kbd, .ap-value, .gen-range > span) {
+  font: 500 var(--print-label)/1.55 var(--print-type);
+  color: var(--print-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wb-shell .gen-keys kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--settings-rule);
+  box-shadow: 0 1px 0 var(--settings-rule);
+  border-radius: var(--r-md);
+}
+.wb-shell .gen-receipt {
+  line-height: 1.6;
+  font-size: var(--print-label);
+  color: var(--print-muted);
+}
+.wb-shell .gen-receipt[data-save-state="saved"] { color: var(--wb-ink); }
+.wb-shell .gen-receipt[role="alert"] { color: var(--error); }
+.wb-shell .gen-receipt::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+.wb-shell .gen-receipt:is([data-save-state="saved"],[role="alert"])::before { background: currentColor; }
+.wb-shell .gen-receipt[data-save-state="pending"]::before {
+  background: linear-gradient(to right,currentColor 50%,transparent 50%);
+}
+/* 配色预览保留小伙伴原画；使用真实色样与勾选符，用户不必只凭色差判断。 */
+.wb-shell .ap-worlds { gap: 10px; }
+.wb-shell .ap-world {
+  position: relative;
+  background: color-mix(in oklab, var(--palette) 4%, var(--bg-panel));
+  border-color: var(--settings-rule);
+  padding: 14px 12px;
+  gap: 8px 10px;
+}
+.wb-shell .ap-world:hover {
+  background: color-mix(in oklab, var(--palette) 8%, var(--bg-panel));
+  border-color: color-mix(in oklab, var(--palette) 48%, var(--border));
+}
+.wb-shell .ap-world[aria-checked="true"] {
+  border-color: var(--palette);
+  box-shadow: inset 0 0 0 1px var(--palette);
+}
+.wb-shell .ap-world .print-world-check {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--palette);
+  color: var(--bg-panel);
+  opacity: 0;
+}
+.wb-shell .ap-world[aria-checked="true"] .print-world-check { opacity: 1; }
+.wb-shell .ap-world strong { padding-inline-end: 22px; }
+.wb-shell .ap-swatches { gap: 4px; margin-block-start: 7px; }
+.wb-shell .ap-swatches i { width: 22%; height: 5px; }
+.wb-shell .ap-swatches i:first-child { width: 38%; }
+.wb-shell .ap-sample { padding: 16px; background: var(--print-surface); border: 1px solid var(--settings-rule); }
+.wb-shell .ap-sample p { line-height: inherit; font-size: var(--ui-font-size); }
+.wb-shell .ap-range { gap: 8px; }
+.wb-shell .ap-value { text-wrap: nowrap; }
+.wb-shell .wb-rules { gap: 28px; }
+.wb-shell .wb-rules .wr-source { border-color: var(--settings-rule); }
+.wb-shell .wb-rules code { font-size: var(--print-label); }
+.wb-shell .wb-rules .n-input {
+  margin-top: 10px;
+  background: var(--wb-surface);
+  color: var(--text-1);
+  font-family: var(--print-type);
+}
+.wb-shell .wb-rules .n-input.n-input--disabled { background: var(--print-surface); }
+.wb-shell .wb-extension {
+  padding: var(--print-space);
+  border-color: var(--settings-rule);
+  background: var(--wb-surface);
+  border-radius: var(--r-lg);
+}
+.wb-shell .wb-extension :is(.wb-choice,li) { border-color: var(--settings-rule); }
+.wb-shell .wb-extension .wb-choice-list button[aria-pressed=true] {
+  background: var(--wb-surface);
+  color: var(--wb-ink);
+  box-shadow: 0 1px 2px var(--print-shadow);
+}
+.wb-shell .wb-extension li small { font-family: var(--print-type); }
+.wb-shell .wb-extension [role=status]:not(:empty) { color: var(--wb-ink); }
+@container (max-width: 610px) {
+  .wb-shell :is(.gen-row,.ap-row) { padding-block: 12px; gap: 8px; }
+  .wb-shell .gen-receipt { position: static; flex-wrap: wrap; }
+  .wb-shell .gen-groups .gen-receipt { margin-bottom: -12px; }
+  .wb-shell .ap-worlds { gap: 8px; }
+  .wb-shell .ap-world { gap: 6px; padding: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wb-shell .ui-page-symbol { animation: print-page var(--print-reveal) backwards; }
+  .wb-shell .ap-world .ap-mascot { transition: transform var(--print-reveal); }
+  .wb-shell .ap-world:is(:hover,:focus-visible) .ap-mascot { transform: translateY(-2px); }
+  .wb-shell .ap-world .print-world-check, .wb-shell .gen-receipt::before {
+    transition: opacity var(--print-ease), background-color var(--print-ease);
+  }
+  .wb-shell .ap-world[aria-checked=true] .print-world-check svg {
+    animation: print-page var(--print-reveal) backwards;
+  }
+}
+@keyframes print-page { from { opacity: .75; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+@media (forced-colors: active) {
+  .wb-shell .ap-world[aria-checked=true] { outline: 2px solid Highlight; outline-offset: -3px; }
+  .wb-shell .ap-world .print-world-check { color: ButtonText; }
+}

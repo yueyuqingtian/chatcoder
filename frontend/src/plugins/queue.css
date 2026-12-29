@@ -1,0 +1,55 @@
+.cc-queue .queue-shelf {
+  max-height: min(27vh, 194px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.cc-queue .queue-pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: space-between;
+  font-size: var(--fs-sm, 12px);
+  color: var(--text-2);
+}
+.cc-queue .queue-pages button,
+.cc-queue button.cc-queue-text {
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  margin: 0;
+  border-radius: var(--r-md);
+  text-align: start;
+  cursor: pointer;
+  color: var(--text-1);
+}
+.cc-queue .queue-pages button:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+.cc-queue .queue-shelf .cc-queue-text[aria-expanded="true"] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cc-queue .queue-shelf button:focus-visible,
+.cc-queue .queue-pages button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cc-queue .queue-mode {
+  color: var(--text-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cc-queue .queue-review {
+  color: var(--text-1);
+  padding: 4px 8px;
+  margin: 0;
+  line-height: 1.5;
+  font-size: var(--fs-sm, 12px);
+  overflow-wrap: anywhere;
+  background: var(--bg-hover);
+  border-radius: var(--r-md);
+}
+

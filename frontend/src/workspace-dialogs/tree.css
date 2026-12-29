@@ -1,0 +1,18 @@
+.wb-tree-caption{display:flex;align-items:flex-start;gap:var(--sp-3);padding:var(--sp-3);line-height:1.5}
+.wb-tree-caption svg{flex-shrink:0;margin-top:var(--sp-1)}
+.wb-tree-caption p{margin:var(--sp-1) 0 0;color:var(--text-2)}
+.wb-tree-body :is(.pd-sec,.wtc-error){margin-top:var(--sp-4)}
+.wb-tree-body :is(.wtc-base,.wtc-error,.wtc-hint,.wb-tree-caption){overflow-wrap:anywhere}
+.wb-tree-body .wtc-repo{min-width:0}
+:where(:root:not([data-pointer-focus])) .wb-tree-body .wtc-repo:focus-within{outline:2px solid var(--wb-ink,var(--text-1));outline-offset:-2px}
+.wb-tree-body .wtc-repo:is(:focus-within,:hover) :is(.wtc-repo-path,.wtc-repo-name,.wtc-repo-branch){white-space:normal;overflow-wrap:anywhere}
+.wb-tree-body .wtc-repos{max-height:min(34vh,21em);overflow:auto;scrollbar-gutter:stable}
+.wb-tree-body .wb-source-search{position:sticky;top:0;z-index:1;background:var(--bg-panel)}
+.wb-tree-body .wb-source-pages{position:sticky;bottom:0;background:var(--bg-panel)}
+.wb-tree-body .wtc-repo{scroll-margin-block:3.5em}
+.wb-tree-field{display:flex;flex-direction:column;gap:var(--sp-2);min-width:0;flex:1}
+.wb-tree-field .wtc-error{margin-top:0}
+@media(max-width:580px){
+ .wb-tree-body .wtc-repo{flex-wrap:wrap}
+ .wb-tree-body .wtc-repo-side{flex-basis:100%;align-items:flex-start}
+}

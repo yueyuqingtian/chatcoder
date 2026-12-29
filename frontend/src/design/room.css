@@ -1,0 +1,288 @@
+/* plan-20261216-letterpress / 协作：把软件清单改为可读的交接路径。常规、兼容壳共用。 */
+.co-workspace,.co-setup {
+  --route-ink:var(--wb-ink,color-mix(in oklab,var(--accent) 66%,var(--text-1)));
+  --route-pale:var(--print-soft,color-mix(in oklab,var(--route-ink) 8%,transparent));
+  --route-edge:var(--print-rule,color-mix(in oklab,var(--text-1) 13%,transparent));
+  --route-muted:var(--print-muted,var(--text-2));
+}
+/* 时间和操作共享同一固定槽；短时间文本也不在悬停时使主按钮缩窄。 */
+.sidebar.sb-v2 .sb-session:not(.sb-archived-row)>.sb-session-trail,
+.co-sidebar .sb-session:not(.sb-archived-row)>.sb-session-trail {min-width:42px;transition:none;}
+.sidebar.sb-v2 .sb-session.sb-archived-row>.sb-session-trail,
+.co-sidebar .sb-session.sb-archived-row>.sb-session-trail {min-width:20px;transition:none;}
+.co-sidebar .sb-session .co-row-hit:focus-visible {
+  outline:2px solid var(--world-ring,var(--action-ink));
+  outline-offset:-2px;
+}
+.co-workspace .co-start {
+  padding:clamp(14px,4dvh,44px) clamp(16px,4cqi,44px);
+  scroll-padding-block:16px;
+}
+.co-launch.co-setup {width:min(100%,778px);min-width:0;flex-shrink:0;line-height:1.5;}
+.co-launch .co-setup-hero,.co-launch .co-readiness,.co-launch-tools {
+  display:flex;
+  align-items:center;
+  gap:var(--sp-3);
+  flex-wrap:wrap;
+}
+.co-launch .co-setup-hero {justify-content:space-between;}
+.co-launch .co-readiness {font-size:var(--fs-sm);color:var(--route-muted);font-variant-numeric:tabular-nums;}
+.co-launch .co-setup-hero h1 {font-weight:630;font-size:clamp(20px,4cqi,27px);letter-spacing:-.025em;}
+.co-launch .co-fields {grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:var(--sp-4);}
+.co-launch .co-fields strong {color:var(--route-muted);font-size:var(--fs-label);font-weight:550;}
+.co-launch .co-fields strong small {font-weight:400;}
+.co-launch .co-fields .co-row>.btn {flex:none;}
+.co-route-choice {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:var(--sp-3);
+  margin-block:clamp(16px,3dvh,28px);
+}
+.co-route-choice>.btn {
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:start;
+  gap:var(--sp-2);
+  border-radius:var(--r-lg);
+  border:1px solid var(--route-edge);
+  white-space:normal;
+  height:auto;
+  min-height:88px;
+  padding:clamp(10px,2cqi,16px);
+  background:var(--bg-panel);
+  text-align:start;
+  color:var(--text-1);
+}
+.co-route-choice>.btn:hover {background:var(--print-hover,var(--bg-elevated));}
+.co-launch .co-route-choice>.btn[aria-pressed="true"] {
+  color:var(--route-ink);
+  background:var(--route-pale);
+  border-color:var(--route-ink);
+  box-shadow:inset 0 0 0 .5px var(--route-ink);
+}
+.co-route-label {display:flex;align-items:center;gap:var(--sp-2);font-size:var(--ui-font-size,14px);line-height:1.4;}
+.co-route-label svg {flex:none;color:var(--route-ink);}
+.co-route-label b {font-weight:610;}
+.co-route-label::after {content:"";width:10px;height:10px;border-radius:50%;border:1px solid var(--route-edge);margin-inline-start:auto;}
+.co-route-choice>.btn[aria-pressed="true"] .co-route-label::after {
+  border-color:var(--route-ink);
+  background:var(--route-ink);
+  box-shadow:inset 0 0 0 2px var(--route-pale);
+}
+.co-route-choice>.btn small,.co-launch .co-submit small,.co-launch .co-launch-tools small {
+  color:var(--route-muted);
+  font-weight:400;
+  line-height:1.5;
+  font-size:var(--fs-sm);
+  overflow-wrap:anywhere;
+  text-wrap:pretty;
+}
+.co-launch .co-order {gap:6px 10px;margin:0 0 var(--sp-3);}
+.co-launch .co-order>small:first-child {font-weight:550;color:var(--route-muted);}
+.co-launch .co-order-pill {border-radius:var(--r-md);border-color:var(--route-edge);height:auto;min-height:34px;flex-wrap:wrap;}
+.co-launch .co-order-chip,.co-launch .co-order-pill {max-width:100%;min-width:0;}
+.co-launch .co-order-pill small {overflow-wrap:anywhere;white-space:normal;}
+.co-launch .co-launch-tools {gap:var(--sp-2);}
+.co-launch .co-missing {margin-top:var(--sp-2);flex-wrap:wrap;gap:var(--sp-2);}
+.co-launch .co-missing>span {font-size:var(--fs-sm);color:var(--route-muted);overflow-wrap:anywhere;}
+.co-launch .co-error {overflow-wrap:anywhere;line-height:1.55;}
+.co-launch .co-create-review {
+  display:grid;
+  gap:var(--sp-2);
+  min-width:0;
+  padding:var(--sp-3);
+  margin-top:var(--sp-3);
+  background:var(--route-pale);
+  border:1px solid var(--route-edge);
+  border-radius:var(--r-lg);
+  color:var(--text-1);
+  font-size:var(--fs-sm);
+  overflow-wrap:anywhere;
+}
+.co-create-review .co-row {gap:var(--sp-2);flex-wrap:wrap;}
+.co-create-review .co-row>span {flex:1 1 230px;min-width:0;}
+.co-create-review p {margin:0;}
+.co-create-review small {display:block;font-size:var(--fs-sm);color:var(--route-muted);}
+.co-create-review [role="status"]:empty {display:none;}
+.co-launch .co-launch-tools small {margin-inline-start:auto;}
+.co-launch .co-launch-tools .btn[aria-expanded="true"] {color:var(--route-ink);background:var(--route-pale);}
+.co-launch .co-launch-review {margin-block:var(--sp-3);min-width:0;}
+.co-launch .co-launch-review .co-presets {margin:0 0 var(--sp-3);}
+.co-launch .co-submit {border-color:var(--route-edge);padding-block:var(--sp-4);margin-top:var(--sp-4);}
+.co-launch .co-submit>.co-row {flex-wrap:wrap;flex:1 1 240px;}
+.co-launch .co-submit>.btn-primary {min-width:144px;padding-inline:18px;}
+.co-launch :is(.btn,summary):focus-visible {outline:2px solid var(--route-ink);outline-offset:2px;}
+.co-launch .co-source[data-selected=true] {border-color:var(--route-edge);background:var(--route-pale);}
+.co-launch .co-source .co-source-meta small {white-space:normal;overflow-wrap:anywhere;}
+.co-launch .co-source-err {flex-wrap:wrap;}
+.co-launch .co-source-err .btn {flex:none;}
+.co-workspace .co-head-title {flex:1 1 0; min-width:0;}
+.co-member-menu.ui-menu-content {
+  width:min(284px,calc(100vw - 32px));
+  max-height:min(76dvh,var(--radix-dropdown-menu-content-available-height,76dvh));
+  overflow-y:auto;
+  scroll-padding-block:8px;
+}
+.co-member-menu .co-menu-caption {
+  display:grid;
+  gap:var(--sp-1);
+  min-width:0;
+  padding-block:var(--sp-1);
+  font-size:var(--fs-sm);
+  line-height:1.45;
+  color:var(--text-2);
+  overflow-wrap:anywhere;
+  white-space:normal;
+}
+.co-member-menu .co-menu-caption b {font-size:var(--ui-font-size,14px);font-weight:580;color:var(--text-1);}
+.co-member-menu .ui-menu-label {
+  border-bottom:1px solid var(--border);
+  margin-bottom:var(--sp-1);
+}
+.co-member-menu .co-head-member-info {
+  padding-block:var(--sp-2);
+  gap:var(--sp-1);
+}
+.co-member-menu .co-head-member-info .co-clip {
+  text-overflow:clip;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.co-workspace .co-head-title+.co-grow {display:none;}
+.co-workspace .co-head-title>.co-clip:first-child {flex:0 1 auto;}
+.co-workspace .co-head-title>.co-head-project {flex:0 2 auto;}
+.co-workspace .co-head-title>.btn {flex:none;}
+.co-workspace .co-empty {
+  width:var(--content-col-w);
+  margin-inline:var(--content-col-left) 0;
+  text-align:start;
+  padding-block:clamp(12px,2.4dvh,24px);
+}
+.co-workspace .co-empty h2 {font-size:clamp(18px,3.2cqi,23px);line-height:1.4;}
+.co-workspace .co-empty p {font-size:var(--fs-sm);color:var(--route-muted);margin-top:4px;}
+.co-workspace .co-empty .co-empty-team {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(172px,100%),1fr));
+  gap:var(--sp-3);
+  align-items:stretch;
+  margin-block:16px;
+}
+.co-workspace .co-empty .co-empty-step {display:grid;grid-template-columns:minmax(0,1fr);min-width:0;}
+.co-workspace .co-empty .co-empty-arrow {display:none;}
+.co-workspace .co-empty .co-empty-card {
+  min-width:0;
+  width:100%;
+  height:100%;
+  display:flex;
+  flex-direction:column;
+  flex-wrap:nowrap;
+  align-items:stretch;
+  justify-content:space-between;
+  gap:var(--sp-2);
+  padding:12px;
+  border-color:var(--route-edge);
+  background:var(--bg-panel);
+}
+.co-workspace .co-empty .co-empty-card-meta {min-width:0;overflow-wrap:anywhere;}
+.co-workspace .co-empty .co-role-badge,
+.co-launch .co-role-badge {
+  font-size:max(12px,var(--fs-xs));
+  line-height:1.4;
+  padding:2px var(--sp-2);
+  height:auto;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.co-workspace .co-empty .co-starter-hint {
+  display:block;
+  font-size:var(--fs-sm);
+  color:var(--route-muted);
+  margin-bottom:var(--sp-2);
+}
+.co-workspace .co-empty .co-ms-anchor {margin-inline:0;min-width:0;max-width:100%;}
+.co-workspace .co-empty .co-ms-trigger {min-width:0;max-width:100%;}
+.co-workspace .co-empty .co-ms-trigger>.co-clip {min-width:0;}
+.co-workspace .co-empty .co-starters {gap:var(--sp-2);grid-template-columns:repeat(2,minmax(0,1fr));}
+.co-workspace .co-empty .co-starter-btn {
+  display:flex;
+  flex-direction:row;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:center;
+  height:auto;
+  text-wrap:pretty;
+  border-color:var(--route-edge);
+  box-shadow:none;
+  transform:none;
+  padding:10px 12px;
+  gap:4px 8px;
+}
+.co-workspace .co-empty .co-starter-btn b {font-weight:540;font-size:var(--fs-sm);}
+.co-workspace .co-empty .co-starter-btn small {width:auto;font-size:var(--fs-xs);color:var(--route-muted);}
+.co-workspace .co-empty .co-starter-btn:is(:hover,:focus-visible) {background:var(--route-pale);color:var(--route-ink);}
+.co-workspace .co-empty .btn:focus-visible {outline:2px solid var(--route-ink);outline-offset:2px;}
+.co-launch .co-assign-owners {max-width:100%;row-gap:6px;}
+.co-launch .co-assign-owners .btn[aria-pressed=true] {
+  color:var(--route-ink);
+  background:var(--route-pale);
+  box-shadow:inset 0 0 0 1px var(--route-ink);
+}
+.co-launch .co-assign-role-info {flex-wrap:wrap;}
+.co-launch .co-assign-role-info small {white-space:normal;overflow-wrap:anywhere;color:var(--route-muted);}
+.co-launch .co-assign-role-info .co-role-badge {
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  border-radius:var(--r-sm);
+  height:auto;
+  min-height:24px;
+}
+.co-launch .co-route-choice>.btn {font-weight:400;}
+@container co-room (min-width:490px) and (max-width:720px) {
+  .co-workspace .co-empty .co-empty-team {grid-template-columns:repeat(auto-fit,minmax(min(142px,100%),1fr));gap:var(--sp-2);}
+  .co-workspace .co-empty .co-empty-card {padding:10px;}
+  .co-workspace .co-empty .co-empty-card>.co-row {gap:6px;}
+  .co-workspace .co-empty .co-starter-btn {gap:4px 8px;}
+}
+@container co-room (max-width:489px) {
+  .co-workspace .co-empty .co-empty-team,.co-workspace .co-empty .co-starters {grid-template-columns:minmax(0,1fr);}
+  .co-workspace .co-empty .co-empty-card {flex-direction:row;flex-wrap:wrap;align-items:center;}
+}
+.co-workspace .co-head-title>.co-clip {min-width:0;}
+.co-workspace .co-head .co-head-actions {gap:var(--sp-1);flex-shrink:0;}
+@container (max-width: 790px) {
+  .co-workspace .co-head .co-quota-pill,.co-workspace .co-head .co-head-project {display:none;}
+}
+@container (max-width: 675px) {
+  .co-workspace .co-head .co-head-mode,.co-workspace .co-head>small {display:none;}
+  .co-workspace .co-head {gap:4px;}
+  .co-workspace .co-head .co-head-actions {gap:2px;}
+}
+@container (max-width: 560px) {
+  /* 导航与窗口键各自占据首行两端。让会话整体换行而不是把“更多”、成员和工具压在系统键下。 */
+  .co-workspace header.co-head {
+    height:calc(var(--titlebar-h) + 42px);
+    padding:var(--titlebar-h) 10px 0;
+    transition:none;
+  }
+  .co-workspace .co-head .co-head-title {gap:4px;}
+  .co-workspace .co-head .co-head-members {padding-inline:6px;gap:4px;}
+  .co-route-choice {gap:var(--sp-2);}
+  .co-route-choice>.btn {padding:10px;}
+  .co-route-choice .co-route-label svg {width:28px;}
+}
+@container (max-width: 440px) {
+  .co-route-choice {grid-template-columns:1fr;}
+  .co-route-choice>.btn {min-height:0;flex-direction:row;align-items:center;justify-content:space-between;}
+  .co-route-label {min-width:116px;}
+  .co-launch .co-fields {grid-template-columns:minmax(0,1fr);}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .co-route-choice>.btn[aria-pressed=true] path {animation:co-draw-route var(--dur-3) var(--ease-emphasized-decel) both;}
+  @keyframes co-draw-route {from {stroke-dasharray:1;stroke-dashoffset:.85;} to {stroke-dasharray:1;stroke-dashoffset:0;}}
+}
+@media (forced-colors:active) {
+  .co-route-choice>.btn[aria-pressed=true] {border-color:Highlight;text-decoration:underline;}
+}

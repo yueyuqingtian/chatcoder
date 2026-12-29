@@ -1,0 +1,8 @@
+/* plan-r0108-13：统一 L3 折叠过渡时长与曲线（入场 --dur-3 200ms，退场 160ms），完整接入 --motion-scale。 */
+.wb-fold{display:grid;grid-template-rows:1fr}
+.wb-fold-inner{min-width:0;min-height:0}
+.wb-fold-enter-active{transition:grid-template-rows calc(var(--dur-3,200ms) * var(--motion-scale,1)) var(--ease-emphasized-decel,cubic-bezier(.16,1,.3,1)),opacity calc(var(--dur-3,200ms) * var(--motion-scale,1)) var(--ease-emphasized-decel,cubic-bezier(.16,1,.3,1))}
+.wb-fold-leave-active{transition:grid-template-rows calc(160ms * var(--motion-scale,1)) var(--ease-emphasized-accel,ease-in),opacity calc(140ms * var(--motion-scale,1)) var(--ease-emphasized-accel,ease-in)}
+.wb-fold-enter-active .wb-fold-inner,.wb-fold-leave-active .wb-fold-inner{overflow:hidden}
+.wb-fold-enter-from,.wb-fold-leave-to{grid-template-rows:0fr;opacity:0}
+@media(prefers-reduced-motion:reduce){.wb-fold-enter-active,.wb-fold-leave-active{transition:none}}

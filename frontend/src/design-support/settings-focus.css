@@ -1,0 +1,9 @@
+/* 只给键盘焦点补反馈；主按钮、禁用、指针和选中态沿用原样。
+   拓展页将“市场”投放到 PageActions，限定同级静态页面容器，不遍历列表和消息。 */
+:root[data-world] .wb-shell .wb-appearance .ap-top .ap-choice > .n-button[aria-pressed="false"]:enabled:focus-visible,
+:root[data-world] .wb-shell .wb-schedule .wa-start .n-button--default-type:enabled:focus-visible,
+:root[data-world] .wb-shell .wb-index > section > header > .n-button--default-type:enabled:focus-visible,
+:root[data-world] .wb-shell .ui-page-head:has(+ .ui-page-cards > .inst-page) > .ui-page-head-actions > button.btn-secondary:enabled:focus-visible {
+  outline: 2px solid var(--world-ring);
+  outline-offset: 2px;
+}

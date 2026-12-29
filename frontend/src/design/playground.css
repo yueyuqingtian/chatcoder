@@ -1,0 +1,25 @@
+/* plan-ui05-1 正常宽度使用旧版场景 HUD，只在窄屏允许提示换行。 */
+.wb-shell .pg-card[data-renderer="vue"] {container:game-hud / inline-size}
+@container game-hud (max-width:420px) {
+  .pg-card[data-renderer="vue"] .pg-hint {white-space:normal;line-height:1.5;overflow-wrap:anywhere;height:auto}
+}
+.pg-card[data-renderer="vue"] .pg-fallback {
+  padding: 12px;
+  gap: 12px;
+  background: var(--print-surface);
+  color: var(--text-1);
+  text-align: center;
+  align-content: center;
+}
+.pg-card[data-renderer="vue"] .pg-fallback p { margin-bottom: 12px; line-height: 1.55; text-wrap: balance; }
+.pg-card[data-renderer="vue"] button:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 2px; }
+@container game-hud (max-width: 420px) {
+  .pg-card[data-renderer="vue"] .pg-hud-tl { padding-inline: 8px; gap: 4px; }
+  .pg-card[data-renderer="vue"] .pg-hud-tr { padding-left: 8px; gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pg-card[data-renderer="vue"] :is(.pg-count,.pg-callout,.pg-hint) { animation: none; transition: none; }
+}
+@media (forced-colors: active) {
+  .pg-card[data-renderer="vue"] .pg-hud { background: Canvas; color: CanvasText; border-color: CanvasText; }
+}

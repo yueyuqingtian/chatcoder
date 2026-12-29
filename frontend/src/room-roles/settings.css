@@ -1,0 +1,46 @@
+.wb-role-library, .wb-role-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wb-role-library > .wb-setting-row { border-bottom: 0; padding: 0; }
+.wb-role-library .wb-room-catalog { margin: 0; }
+.wb-role-library .co-role-card > .co-role-card-main { min-width: 0; }
+.wb-role-dialog.n-card {
+  width: min(550px, 94vw);
+  min-width: 0;
+  max-height: min(94vh, 94dvh);
+}
+.wb-role-dialog.n-card > :is(.n-card-header, .n-card__footer) { flex: none; }
+.wb-role-dialog.n-card > :is(.n-card-content, .n-card__content) {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.wb-role-dialog .n-card-header__main,
+.wb-role-dialog .ui-field,
+.wb-role-dialog .ui-field-label { min-width: 0; }
+.wb-role-title { max-height: 3em; line-height: 1.4; overflow: auto; overflow-wrap: anywhere; }
+.wb-role-body p { margin: 0; color: var(--text-2); line-height: 1.6; }
+.wb-role-body .co-acct-err { margin: 0; overflow-wrap: anywhere; }
+.wb-role-body .wb-role-form { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.wb-role-body .co-row .n-switch { flex-shrink: 0; }
+.wb-role-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.wb-role-footer > span { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; }
+.wb-role-dialog button:focus-visible { outline: 2px solid var(--wb-ink, var(--text-1)); outline-offset: -2px; }
+@media (max-width: 480px), (max-height: 510px) {
+  .wb-role-dialog.n-card > :is(.n-card-header, .n-card__content, .n-card__footer) {
+    padding: var(--sp-3);
+  }
+}
+@media (forced-colors: active) {
+  .wb-role-dialog button:focus-visible { outline-color: Highlight; }
+}

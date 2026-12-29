@@ -1,0 +1,6 @@
+.jump-dots-panel:focus-within .jump-pager-btn:not(:disabled) { opacity:1; pointer-events:auto; }
+.jump-dots-panel:focus-within .jump-pager-btn:disabled { opacity:.22; }
+.jump-dots-panel .jump-pager-btn:focus-visible,.jump-tick-btn[data-extra=tick]:focus-visible { outline:2px solid var(--wb-ink,var(--text-1)); outline-offset:0; border-radius:var(--r-sm); }
+@media(prefers-reduced-motion:reduce) {
+  .jump-tick-btn[data-extra=tick] .jump-tick-bar { transition:none; animation:none; }
+}

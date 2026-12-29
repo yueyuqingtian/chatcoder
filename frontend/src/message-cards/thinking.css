@@ -1,0 +1,7 @@
+/* 单行预览的文本可以很长。展开态的 overflow:clip 不会消除网格项默认的
+   最小内容宽度；让折叠容器遵循实际可见列宽，滚动只发生在预览窗口内。 */
+.stream-state-slot .tc-collapse > .tc-collapse-inner { min-inline-size: 0; }
+:root:is([data-motion="reduced"], [data-motion="off"]) .thinking-breath-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .thinking-breath-dot { animation: none; }
+}

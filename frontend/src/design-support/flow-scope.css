@@ -1,0 +1,78 @@
+/* 设置页长表的快跳目录和焦点落点，滚动限制在当前设置主栏。 */
+.wb-flow-settings {
+  --flow-paper: var(--color-card);
+  --flow-space: clamp(12px,2.5cqi,20px);
+}
+.wb-flow-settings dl > div { position: relative; background: var(--flow-paper); }
+.wb-flow-settings dl > div:first-child { background: color-mix(in oklab,var(--wb-ink) 8%,var(--flow-paper)); }
+.wb-flow-settings .flow-capacity {
+  position: absolute;
+  inset: auto var(--print-space) 8px;
+  block-size: 3px;
+  background: var(--print-rule);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.wb-flow-settings .flow-capacity > i {
+  display: block;
+  block-size: 100%;
+  background: var(--wb-ink);
+  transform-origin: left;
+}
+.wb-flow-settings .flow-directory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-inline-size: 0;
+  gap: var(--sp-1);
+  margin-block: var(--sp-2) var(--sp-3);
+}
+.wb-flow-settings .flow-directory .n-button {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  padding-inline: var(--sp-2);
+  min-block-size: var(--ctl-h-md);
+  color: var(--wb-ink);
+}
+.wb-flow-settings .flow-directory .n-button__content { gap: var(--sp-2); }
+.wb-flow-settings > section {
+  margin-block: 0 var(--sp-4);
+  padding: var(--flow-space);
+  background: var(--flow-paper);
+  border: 1px solid var(--print-rule);
+  border-radius: var(--r-lg);
+  scroll-margin-top: var(--sp-3);
+}
+.wb-flow-settings > section > h3 { display: flex; align-items: center; gap: var(--sp-2); }
+.wb-flow-settings > section > h3 { color: var(--wb-ink); }
+.wb-flow-settings > section h3:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 3px; }
+.wb-flow-settings .flow-row { gap: var(--sp-2) var(--sp-3); padding-block: var(--sp-3); }
+.wb-flow-settings .flow-row > div:first-child { flex-basis: min(45%,248px); }
+.wb-flow-settings .flow-row:last-child { padding-bottom: 0; }
+.wb-flow-settings .flow-row strong { font-weight: 570; }
+.wb-flow-settings .flow-row > div > p { margin-block-end: 0; }
+.wb-flow-settings .flow-row:focus-within strong { color: var(--wb-ink); }
+.wb-flow-settings [data-flow-zone=limits] > p[role=status] { margin-top: var(--sp-3); }
+.wb-flow-settings .wb-flow-templates li { padding-inline: var(--sp-5, 20px); }
+@container flow-settings (max-width: 520px) {
+  .wb-flow-settings .flow-directory .n-button { flex: 1 1 30%; }
+  .wb-flow-settings .flow-directory .n-button__content { gap: var(--sp-1); }
+  .wb-flow-settings .flow-row > div:first-child { flex: 1 1 145px; }
+}
+@container flow-settings (max-width: 365px) {
+  .wb-flow-settings .flow-directory { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .wb-flow-settings .flow-directory .n-button { justify-content: flex-start; }
+  .wb-flow-settings .flow-row :is(.n-input,.n-select) { width: 100%; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-flow-settings .flow-capacity > i {
+    transition: transform var(--dur-3) var(--ease-standard);
+  }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-flow-settings .flow-directory .n-button {
+    transition: color var(--print-ease),background-color var(--print-ease);
+  }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-flow-settings > section h3:focus {
+    animation: flow-jump-heading var(--dur-3) var(--ease-emphasized-decel);
+  }
+}
+@keyframes flow-jump-heading { from { opacity: .65; translate: -4px 0; } }

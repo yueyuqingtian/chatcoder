@@ -1,0 +1,134 @@
+/* 21 个设置入口共享同一页眉。容器决定密度，不从表单文字、列表长度或消息流反推宽度。 */
+.wb-shell .settings-tex-host {
+  --print-page-gutter:var(--sp-7,28px);
+  --print-heading-gap:12px;
+  --print-page-gap:var(--sp-6);
+  --print-icon-size:24px;
+  --print-control-type:clamp(13px, calc(var(--ui-font-size) - 1px), 16px);
+  --print-field-type:clamp(14px, var(--ui-font-size), 18px);
+  --print-hit:clamp(28px, calc(var(--ui-font-size) + 16px), 34px);
+  --print-page-title:clamp(21px, calc(var(--ui-font-size) + 8px), 27px);
+  --print-page-radius:var(--r-md);
+  --print-outline:var(--world-ring, var(--wb-ink));
+}
+/* plan-ui02-1 页宽继承老版 PageShell 的三档令牌，切换设置时保留标题和正文起点。 */
+.wb-shell .settings-tex-host .ui-page-inner { gap:var(--sp-6); min-width:0; }
+.wb-shell .settings-tex-host .ui-page-heading { min-width:0; }
+.wb-shell .settings-tex-host .ui-page-symbol { flex:none; display:grid; place-items:center; }
+.wb-shell .settings-tex-host :is(.ui-page-head-actions,.ui-section-actions,.ui-list-row-actions,.ui-toolbar-end) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:4px; min-width:0;
+}
+.wb-shell .settings-tex-host .ui-page-head-actions:empty { display:none; }
+.wb-shell .settings-tex-host :is(.n-button__content,.n-checkbox__label,.n-radio__label) {
+  line-height:1.45; min-width:0;
+}
+.wb-shell .settings-tex-host .n-button__content:has(>svg) { display:inline-flex; align-items:center; gap:6px; }
+.wb-shell :is(.settings-tex-host,.right-panel,.co-shell-workspace,.co-shell-sidebar) :is(.n-button__content,.ui-page-symbol,.rp-tab-ic) > svg {
+  display:block; flex:none; align-self:center;
+}
+.wb-shell :is(.settings-tex-host,.right-panel) :is(.n-input,.n-select,.n-base-selection) { min-width:0; }
+.wb-shell .settings-tex-host :is(.gen-row,.ap-row,.ui-card-row,.ui-list-row) > div { min-width:0; }
+.wb-shell .settings-tex-host :is(.gen-row,.ap-row) strong { font-weight:550; line-height:var(--lh-label); overflow-wrap:anywhere; }
+.wb-shell .settings-tex-host :is(.gen-row,.ap-row) p { margin-block:4px 0; line-height:var(--lh-description); }
+.wb-shell .settings-tex-host :is(.gen-control,.ap-control,.ui-card-row-control) { align-items:center; max-width:100%; }
+.wb-shell .settings-tex-host :is(.n-button,.n-input,.n-base-selection) { border-radius:var(--r-md); }
+@container preferences (max-width:500px) {
+  .wb-shell .settings-tex-host :is(.gen-row,.ap-row):has(.n-input,.n-select,.n-slider) {
+    display:flex; flex-direction:column; align-items:stretch; gap:10px;
+  }
+  .wb-shell .settings-tex-host :is(.gen-control,.ap-control):has(.n-input,.n-select,.n-slider) {
+    display:flex; justify-content:flex-start; width:100%; gap:8px;
+  }
+}
+/* plan-ui02-1 图标底板、字级与标题间距继承老版 PageShell。 */
+.wb-shell .settings-tex-host .ui-page-heading { gap:var(--sp-4); align-items:center; }
+.wb-shell .settings-tex-host .ui-page-head-actions :is(button.btn,button.n-button) {
+  min-height:var(--print-hit);
+  border-radius:var(--print-page-radius);
+}
+.wb-shell .settings-tex-host .ui-page-head-actions button:enabled:focus-visible {
+  outline:2px solid var(--print-outline);
+  outline-offset:2px;
+}
+@container preferences (max-width:540px) {
+  .wb-shell .settings-tex-host .ui-page-head {
+    --print-icon-size:21px;
+    --print-heading-gap:9px;
+    --print-page-title:clamp(20px,calc(var(--ui-font-size) + 6px),24px);
+    row-gap:10px;
+    min-height:0;
+  }
+  /* 保留真实 h1 与副标题。只把无语义的内层盒子展开，使副标题能用完整行宽。 */
+  .wb-shell .settings-tex-host .ui-page-heading {
+    display:grid;
+    grid-template-columns:var(--print-icon-size) minmax(0,1fr);
+    align-items:center;
+    row-gap:4px;
+  }
+  .wb-shell .settings-tex-host .ui-page-heading > div { display:contents; }
+  .wb-shell .settings-tex-host .ui-page-title { grid-column:2; }
+  .wb-shell .settings-tex-host .ui-page-subtitle { grid-column:1/-1; margin-top:0; }
+  /* plan-20261217-kernel：清单和市场共用一行，按设置面板的可用宽度折行。 */
+  .wb-shell .settings-tex-host[data-active-setting="extensions"] .ui-page-head-actions {
+    flex:1 0 100%; margin:0; justify-content:flex-end;
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  /* 只让内容进入一次。旧页同步卸载，不捕获焦点、不额外等待淡出。 */
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .wb-shell .settings-tex-host > .ui-page-transition {
+    animation:print-section-in var(--print-ease) backwards;
+  }
+}
+@keyframes print-section-in {
+  from { opacity:.66; transform:translateX(3px); }
+  to { opacity:1; transform:none; }
+}
+@media (forced-colors:active) {
+  .wb-shell .settings-tex-host .ui-page-head-actions button:enabled:focus-visible { outline-color:Highlight; }
+}
+
+/* plan-ui02-1 空态使用老版设置卡片的表面与留白，避免覆盖文件、侧栏等紧凑提示。 */
+.wb-shell .settings-tex-host :is(.wb-hooks,.wb-archive,.wb-schedule,.wb-memory,.wb-policy-rules,.wb-diagnostics,.wb-worktrees) .ui-empty {
+  background:var(--bg-elevated); border-radius:var(--r-lg); width:100%; min-height:200px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+}
+.wb-shell .settings-tex-host .ui-empty .ui-empty-dada { display:block; flex-shrink:0; }
+.wb-shell .settings-tex-host .wb-memory .mr-options { display:grid; grid-template-columns:minmax(0,1fr); gap:0; background:var(--bg-hover); border-radius:var(--r-lg); }
+.wb-shell .settings-tex-host .wb-memory .mr-setting { background:transparent; border:none; }
+.wb-shell .settings-tex-host .wb-memory .mr-setting + .mr-setting { border-top:1px solid var(--border); }
+.wb-shell .settings-tex-host .wb-models[data-empty=true] { grid-template-columns:minmax(0,1fr); }
+
+/* plan-ui04-1 采用旧卡片的内容宽度与行距，开关保持在标题右侧。 */
+.settings-tex-host :is(.wb-appearance,.wb-general) .ui-card-row-control > :is(.n-input,.n-select) {
+  width:220px; max-width:100%;
+}
+.settings-tex-host .wb-general .ui-card-row-control > .gen-language.n-select { width:76px; }
+.settings-tex-host .wb-general .ui-card-row.is-wide { flex-wrap:wrap; }
+.settings-tex-host .wb-general .is-wide .ui-card-row-control { width:min(100%,260px); }
+.settings-tex-host .wb-appearance.ui-page-cards { gap:var(--sp-6); }
+.settings-tex-host .wb-worktrees .wt-toolbar[hidden] { display:none; }
+.settings-tex-host .ui-card-row-control > .ui-seg { min-width:0; max-width:100%; overflow-x:auto; }
+.settings-tex-host .ui-card-row-control:has(.wf-step-slider) { max-width:100%; }
+.settings-tex-host .ui-card-row-control > .n-switch { flex:none; }
+.settings-tex-host .ui-card-row:has(.ui-card-row-control > .n-switch:only-child) { flex-direction:row; align-items:center; }
+.settings-tex-host .wb-memory > .ui-card { flex-shrink:0; }
+.settings-tex-host .wb-memory .mr-tools .ui-seg { max-width:100%; overflow-x:auto; }
+@container preferences (max-width:500px) {
+  .settings-tex-host .ui-card-row-control:has(.wf-step-slider) { width:100%; overflow-x:auto; }
+  .settings-tex-host .ui-card-row-control > .wf-step-slider { min-width:240px; }
+}
+
+/* plan-ui06-1 标签、输入和滑杆在窄页保留完整操作区域，避免长说明把控件挤出卡片。 */
+.wb-shell .settings-tex-host .ui-card-row-control :is(.ui-seg,.n-input,.n-select) { max-width:100%; }
+.wb-shell .settings-tex-host .ui-card-row-control .ui-seg { overflow-x:auto; scrollbar-width:thin; }
+.wb-shell .settings-tex-host .ui-card-row-control .ui-seg-item { flex:none; }
+.wb-shell .settings-tex-host .ui-card-row-control .n-button:has(>.n-button__content>svg:only-child):not(:has(.n-button__content>span)) { min-width:var(--n-height); }
+@container preferences (max-width:500px) {
+  .wb-shell .settings-tex-host .ui-card-row:has(.ui-card-row-control :is(.ui-seg,.n-input,.n-select,.n-slider)) {
+    flex-direction:column; align-items:stretch; gap:8px;
+  }
+  .wb-shell .settings-tex-host .ui-card-row-control:has(.ui-seg,.n-input,.n-select,.n-slider) {
+    width:100%; justify-content:flex-start; flex-wrap:wrap; gap:8px;
+  }
+  .wb-shell .settings-tex-host .ui-card-row-desc { line-height:1.5; overflow-wrap:anywhere; }
+}

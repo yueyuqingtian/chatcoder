@@ -1,0 +1,25 @@
+.desk-assign .n-card__content{max-height:calc(100vh - 195px);overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
+.desk-assign .desk-tools{justify-content:flex-end}
+.desk-assign .desk-agent-dot{display:inline-flex;align-items:center;justify-content:center;width:1em;color:var(--text-2)}
+.desk-assign .desk-assignment-limit{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);padding-block:var(--sp-2);flex-wrap:wrap}
+.desk-assignment-limit .n-input-number{width:120px}
+@media (max-width:450px){
+  .desk-assign.n-card>.n-card__content,.desk-assign.n-card>.n-card-header,.desk-assign.n-card>.n-card__footer{padding-inline:var(--sp-3)}
+}
+.desk-room-choice{display:grid;gap:var(--sp-3);padding-block:var(--sp-4);border-block:1px solid var(--border)}
+.desk-room-choice pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:auto}
+.desk-log[data-plugin="rooms"]{container-type:inline-size}
+.desk-log[data-plugin="rooms"] :is(.desk-form,.desk-log,.desk-room-choice,section,article){min-width:0}
+.desk-log[data-plugin="rooms"] :is(article,.desk-tools){row-gap:var(--sp-2)}
+.desk-log[data-plugin="rooms"] article>.desk-tools{justify-content:flex-end}
+.desk-log[data-plugin="rooms"] .desk-answer{white-space:pre-wrap;line-height:1.65}
+.desk-log[data-plugin="rooms"] .desk-prompt{font-weight:600;margin-block:var(--sp-3) 0;white-space:pre-wrap}
+.desk-log[data-plugin="rooms"] .desk-targets{display:flex;flex-wrap:wrap;gap:var(--sp-3);padding-block:var(--sp-2)}
+.desk-log[data-plugin="rooms"] .desk-form{gap:var(--sp-2)}
+.desk-log[data-plugin="rooms"] .desk-room-bar{gap:var(--sp-2);margin-block:var(--sp-3)}
+.desk-room-bar>strong{flex:1;min-width:10ch}
+@container (max-width:470px){
+  .desk-log[data-plugin="rooms"] article{flex-wrap:wrap}
+  .desk-log[data-plugin="rooms"] article>.desk-tools{flex:1 0 100%;justify-content:flex-start}
+  .desk-log[data-plugin="rooms"] .desk-form article>.desk-form{width:100%!important}
+}

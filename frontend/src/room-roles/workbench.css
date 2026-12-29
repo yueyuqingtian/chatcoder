@@ -1,0 +1,65 @@
+/* 只扩展协作工作台内的 Naive 控件，不覆盖全局按钮形态。 */
+.co-wb-tabs .co-wb-tab.n-button {
+  min-width: 0;
+  height: max(var(--btn-h-sm), 1.85em);
+  padding-inline: 2px;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  line-height: var(--wb-line);
+}
+.co-wb-tabs .co-wb-tab.n-button.is-active {
+  background: var(--action-tint);
+  color: var(--action-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--action-ink) 13%, transparent);
+}
+.co-wb .co-wb-tab > .n-button__content { gap: 4px; min-width: 0; }
+.co-wb .co-wb-tab > .n-button__content > .ui-badge {
+  max-width: 4ch;
+  overflow: hidden;
+  padding-inline: 4px;
+}
+@container co-workbench (max-width: 510px) {
+  .co-wb .co-wb-tab > .n-button__content > .ui-badge { display: none; }
+}
+@container co-workbench (max-width: 360px) {
+  .co-wb .co-wb-tab > .n-button__content > svg { display: none; }
+}
+.co-wb .co-wb-query .n-input { min-width: 0; flex: 1; }
+.co-wb .co-wb-query .n-button { flex: none; padding-inline: var(--sp-2); }
+.co-wb .co-hist-row.n-button {
+  height: auto;
+  padding: 8px var(--wb-row-pad);
+  color: var(--text-1);
+  font-size: var(--fs-label);
+  font-weight: inherit;
+  line-height: var(--wb-line);
+  text-align: start;
+  white-space: normal;
+}
+.co-wb .co-hist-row.n-button .n-button__content { width: 100%; min-width: 0; line-height: inherit; }
+.co-wb .co-hist-row.n-button .co-grow { min-width: 0; width: 100%; }
+.co-wb .co-hist-row.n-button small { white-space: nowrap; }
+.co-wb .co-hist-row.n-button .co-hist-meta { color: var(--text-2); }
+.co-wb .co-hist-row.n-button .co-hist-title { text-align: start; }
+.co-wb .co-filter-row .n-button {
+  flex: 1;
+  min-width: 0;
+  height: max(var(--btn-h-sm), 1.8em);
+  padding-inline: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+}
+.co-wb .co-filter-row .n-button[aria-pressed="true"] {
+  color: var(--action-ink);
+  background: var(--action-tint);
+  font-weight: 600;
+}
+.co-wb .co-filter-agents .n-button { flex: 1 1 auto; }
+.co-wb .co-filter-agents .n-button__content { gap: 4px; min-width: 0; }
+.co-wb .co-filter-agents .wb-filter-name { overflow: hidden; text-overflow: ellipsis; }
+@container co-workbench (max-width: 510px) {
+  .co-wb .co-filter-agents .n-button:not(:first-child) { flex: 1 1 0; }
+  .co-wb .co-filter-agents .n-button:first-child { flex: none; padding-inline: 8px; }
+  .co-wb .co-filter-agents .wb-filter-name { display: none; }
+}

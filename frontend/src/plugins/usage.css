@@ -1,0 +1,146 @@
+.wb-usage {
+  container-type:inline-size;
+  color:var(--text-1);
+  font-size:var(--fs-label,13px);
+  line-height:1.55;
+  font-variant-numeric:tabular-nums;
+}
+.wb-usage,.ua-main,.ua-block { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; min-width:0; }
+.ua-block { min-width:0; gap:12px; padding:18px 0 0; border-top:1px solid var(--border); }
+.ua-block > * { min-width:0; }
+.wb-usage h3 { font-size:var(--fs-body,14px); font-weight:600; margin:0; }
+.wb-usage p { margin:0; }
+.wb-usage small, .ua-block header > span, .ua-axis, .ua-block output {
+  display:block;
+  font-size:var(--fs-sm,12px);
+  color:var(--text-2);
+  overflow-wrap:anywhere;
+}
+.wb-usage [role=alert] {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px 12px;
+  flex-wrap:wrap;
+  padding:12px 14px;
+  border-radius:var(--r-lg);
+  border:1px solid var(--border);
+  background:var(--print-surface,var(--bg-panel));
+  color:var(--error);
+  line-height:1.5;
+}
+.wb-usage [role=alert] > span { flex:1 1 220px; min-width:0; overflow-wrap:anywhere; }
+.ua-block header, .ua-actions, .ua-axis, .ua-legend {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.ua-actions [role=group] { margin-right:auto; display:flex; gap:4px; }
+.ua-actions .ua-period { width:110px; }
+.ua-actions .ua-provider { width:176px; }
+.ua-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.ua-metric { position:relative; padding:14px; background:var(--wb-tint); border-radius:var(--r-lg); overflow-wrap:anywhere; }
+.ua-metric > span { font-size:var(--fs-sm,12px); color:var(--text-2); }
+.ua-metric strong { display:block; margin:4px 0 2px; font-size:clamp(17px,3.2cqi,24px); font-weight:620; }
+.ua-metric svg { position:absolute; inset:13px 12px auto auto; width:28%; color:var(--wb-ink); opacity:.65; }
+.ua-legend { justify-content:flex-start; gap:6px 15px; }
+.ua-legend button, .ua-clip th button {
+  appearance:none;
+  background:transparent;
+  border:0;
+  padding:0;
+  font:inherit;
+  color:inherit;
+  cursor:pointer;
+  overflow-wrap:anywhere;
+}
+.ua-legend button { font-size:var(--fs-sm,12px); }
+.ua-legend button::before {
+  display:inline-block;
+  content:"";
+  width:8px;
+  height:8px;
+  background:var(--swatch);
+  margin-inline-end:6px;
+  border-radius:999px;
+}
+.ua-trend { width:100%; height:176px; overflow:visible; cursor:crosshair; }
+.ua-legend button:hover, .ua-clip th button:hover { color:var(--wb-ink); }
+.ua-axis { margin-top:-12px; }
+.ua-readout { min-height:38px; }
+.ua-distribution { display:flex; align-items:center; gap:22px; }
+.ua-donut { flex:none; width:132px; height:132px; }
+.ua-clip { overflow:auto; overscroll-behavior-x:contain; }
+.ua-clip table { width:100%; border-collapse:collapse; font-size:var(--fs-sm,12px); }
+.ua-clip th,.ua-clip td {
+  text-align:right;
+  white-space:nowrap;
+  border-bottom:1px solid var(--border);
+  padding:9px 8px;
+}
+.ua-clip th { color:var(--text-2); font-weight:500; }
+.ua-clip th:first-child,.ua-clip td:first-child { text-align:left; }
+.ua-clip td strong { font-weight:500; }
+.ua-clip td:has(strong) { text-align:left; white-space:normal; min-width:136px; max-width:280px; overflow-wrap:anywhere; }
+.ua-clip .ua-day th { background:var(--wb-tint); color:var(--wb-ink); }
+.ua-clip th[aria-sort=ascending], .ua-clip th[aria-sort=descending] { color:var(--wb-ink); }
+.ua-heat { display:grid; grid-template-columns:repeat(53,minmax(0,1fr)); gap:clamp(1px,.32cqi,3px); }
+.ua-heat i { aspect-ratio:1; background:var(--wb-ink); border-radius:2px; }
+.ua-heat.weekly i { aspect-ratio:auto; height:48px; }
+.wb-usage .n-pagination { justify-content:flex-end; }
+@container (max-width:550px) {
+  .ua-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .ua-metric { padding:10px; }
+  .ua-actions [role=group] { flex-basis:100%; }
+  .ua-actions .ua-provider { flex:1; min-width:114px; }
+  .ua-donut { width:108px; height:108px; }
+  .ua-distribution { gap:12px; }
+}
+
+/* Naive 的日期浮层挂在 body，而非 .wb-usage 之下。只改变该实例的 portal。
+   窄窗保留两个可选月份；短窗让月份滚动，确认与清除固定可见。 */
+@media (max-width: 639px), (max-height: 689px) {
+  .wb-usage-dates > .v-binder-follower-content {
+    --ua-safe-top: calc(var(--titlebar-h) + var(--shell-gap) + var(--win-inset-top, 0px));
+    position: fixed;
+    inset: var(--ua-safe-top) 0 var(--shell-gap);
+    display: grid;
+    place-items: center;
+    /* 仅在当前媒体条件下覆盖定位器的内联坐标；点击外部仍由原浮层收起。 */
+    transform: none !important;
+    pointer-events: none;
+  }
+  .wb-usage-dates .n-date-panel--daterange {
+    max-block-size: calc(100dvh - var(--ua-safe-top) - 2 * var(--shell-gap));
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block-end: 48px;
+    scrollbar-width: thin;
+  }
+  .wb-usage-dates .n-date-panel--daterange .n-date-panel-actions {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+    background: var(--n-panel-color, var(--bg-panel));
+  }
+  .wb-usage-dates .n-date-panel-actions .n-button {
+    min-block-size: var(--btn-h-xs);
+    min-inline-size: 44px;
+  }
+}
+@media (max-width: 639px) {
+  .wb-usage-dates .n-date-panel--daterange {
+    grid-template-columns: 1fr;
+    grid-template-areas: "left-calendar" "right-calendar" "footer" "action";
+    grid-template-rows: max-content max-content max-content max-content;
+  }
+  .wb-usage-dates .n-date-panel--daterange .n-date-panel__vertical-divider { display: none; }
+  .wb-usage-dates .n-date-panel--daterange .n-date-panel-calendar--end {
+    border-block-start: 1px solid var(--border);
+  }
+}
+@media (forced-colors: active) {
+  .wb-usage-dates .n-date-panel--daterange { outline: 1px solid CanvasText; }
+}

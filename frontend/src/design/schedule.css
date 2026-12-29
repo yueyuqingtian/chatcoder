@@ -1,0 +1,69 @@
+/* plan-20261216-letterpress：管理和模板入口的任务行使用相同语法，时间刻度与正文分层。 */
+.wb-shell .wb-schedule { gap: 28px; }
+.wb-shell .wa-start { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.wb-shell .wa-grid { gap: 12px; margin-top: 12px; }
+.wb-shell .wa-card {
+  min-width: 0;
+  align-items: stretch;
+  gap: 7px;
+  padding: var(--print-space);
+  background: var(--wb-surface);
+  border-color: var(--settings-rule);
+  line-height: 1.5;
+}
+.wb-shell .wa-card:is(:hover,:focus-visible) {
+  background: var(--print-hover);
+  border-color: var(--wb-rule);
+}
+.wb-shell .wa-card strong, .wb-shell .wa-card span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.wb-shell .wa-card strong {
+  justify-content: space-between;
+  font-size: var(--ui-font-size);
+  font-weight: 600;
+  text-wrap: balance;
+}
+.wb-shell .wa-card strong .print-glyph { order: 1; color: var(--print-muted); }
+.wb-shell .wa-card p { margin-block: 0 9px; }
+.wb-shell .wa-card span { color: var(--wb-ink); font-size: var(--print-label); line-height: 1.5; }
+.wb-shell .wa-task { border-color: var(--settings-rule); gap: 12px 16px; }
+.wb-shell .wa-task strong { font-size: var(--ui-font-size); font-weight: 600; }
+.wb-shell .wa-commands { gap: 4px; }
+.wb-shell .wa-preview ol {
+  display: flex;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  margin: 0;
+  list-style-position: inside;
+  padding: 12px;
+  background: var(--print-surface);
+  border-radius: var(--r-md);
+}
+.wb-shell .wa-preview li, .wb-shell .wa-times {
+  font-family: var(--print-type);
+  font-size: var(--print-label);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+}
+.wb-shell .wa-status.wa-skipped, .wb-shell .wa-status.wa-cancelled { color: var(--print-muted); }
+.wb-shell .wa-status.wa-orphaned { color: var(--error); }
+.wb-shell .wa-status { font-weight: 550; }
+.wb-shell .wa-awake { padding-block: 4px; }
+.wa-form.n-card .wa-fields { gap: 14px; }
+.wa-form.n-card .wa-fields :is(label, .wa-select) { gap: 6px; }
+.wa-form.n-card .wa-fields [role="status"] { line-height: 1.55; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .wb-shell .wa-card strong .print-glyph { transition: transform var(--print-reveal), color var(--print-ease); }
+  .wb-shell .wa-card:is(:hover,:focus-visible) strong .print-glyph {
+    color: var(--wb-ink);
+    transform: translateX(2px);
+  }
+  .wb-shell .wa-card:active strong .print-glyph { transform: translateX(0); }
+}
+@media (forced-colors: active) {
+  .wb-shell .wa-card:focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
+}

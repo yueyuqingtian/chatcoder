@@ -1,0 +1,22 @@
+.native-ref-sheet.n-card {
+  width:min(448px,calc(100vw - 24px));max-height:calc(100dvh - 24px);
+}
+.native-ref-sheet .n-card__content {display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px;overflow:auto;}
+.native-ref-results {overflow:auto;min-height:0;max-height:min(360px,50dvh);overscroll-behavior:contain;}
+.native-ref-results [role=option] {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:8px 10px;line-height:1.45;cursor:pointer;border-radius:var(--r-sm);
+}
+.native-ref-results [role=option] span {overflow-wrap:anywhere;min-width:0;}
+.native-ref-results [role=option] small {color:var(--text-2);font-variant-numeric:tabular-nums;}
+.native-ref-results [role=option][aria-selected=true] {
+  background:var(--bg-hover);outline:1px solid var(--world-ring, currentColor);outline-offset:-1px;
+}
+.native-refer.n-button .n-button__content {font-size:16px;line-height:1;}
+@container inline-compose (max-width:350px){
+  .native-compose-tools .native-refer.n-button,.native-compose-tools .native-attach.n-button {width:28px;height:28px;}
+  .native-compose-tools .native-set-model.n-button {max-width:90px;min-width:0;overflow:hidden;}
+  .native-compose-tools .native-set-model .n-button__content {overflow:hidden;text-overflow:ellipsis;display:block;}
+  .native-compose-tools:has(.composer-queue) {flex-wrap:wrap;row-gap:4px;}
+  .native-compose-tools:has(.composer-queue) .n-select {flex:1 1 50px;}
+}

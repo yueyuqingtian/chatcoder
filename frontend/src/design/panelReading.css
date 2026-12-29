@@ -1,0 +1,67 @@
+/* plan-20261216-letterpress：右栏作为检索目录，不给每个入口再套一张卡。 */
+.wb-shell .wb-browse-tabs .bp-tab[aria-selected="true"] { color: var(--wb-ink); font-weight: 580; }
+.wb-shell .wb-browse-tabs .bp-tab:focus-visible,
+.wb-shell .browser-start-page .bp-start-shortcut:focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: -2px;
+}
+.wb-shell .browser-start-page {
+  container: browser-start / inline-size;
+  gap: var(--sp-4);
+  padding-block: var(--sp-4);
+}
+.wb-shell .browser-start-page:has(.bp-start-section) .browser-start-dada { margin-block-start: clamp(0px,3vh,28px); }
+.wb-shell .bp-start-section h3 { font-size: max(var(--fs-label),13px); margin-block-end: var(--sp-1); }
+.wb-shell .bp-start-section .bp-start-shortcuts { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2px var(--sp-2); }
+.wb-shell .bp-start-section .bp-start-shortcut.btn {
+  min-block-size: 30px;
+  font-size: max(12px,var(--print-label));
+  padding-inline: var(--sp-2);
+  background: transparent;
+  border-color: transparent;
+}
+.wb-shell .bp-start-section .bp-start-shortcut.btn:is(:hover,:focus-visible) { background: var(--print-hover); }
+.wb-shell .browser-start-hint { text-wrap: balance; color: var(--print-muted); line-height: 1.6; }
+@container browser-start (max-width: 340px) {
+  .bp-start-section .bp-start-shortcut:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@container browser-start (max-width: 220px) {
+  .wb-shell .bp-start-section .bp-start-shortcuts { grid-template-columns: minmax(0,1fr); }
+}
+
+.wb-shell .wb-flow-list .wf-run-foot { font-size: max(12px,var(--print-label)); font-variant-numeric: tabular-nums; }
+.wb-shell .wb-flow-list .wf-run-time { white-space: nowrap; }
+.wb-shell .wb-flow-list .wf-run-meta { text-wrap: pretty; overflow-wrap: anywhere; }
+.wb-shell .wb-flow-list .wf-run-title { font-size: max(13px,var(--ui-font-size)); }
+.wb-shell .wb-flow-list .wf-run:focus-visible { outline-offset: -2px; }
+
+/* 多行作业按命令列对齐，停止作业按键的位置与命中框不变。 */
+.wb-shell [data-diagnostics="vue"] .dbgp-card-meta { font-size: max(12px,var(--print-label)); }
+.wb-shell [data-diagnostics="vue"] .dbgp-jobs { gap: 0; }
+.wb-shell [data-diagnostics="vue"] .dbgp-job {
+  background: transparent;
+  border-radius: 0;
+  padding: var(--sp-2) var(--sp-1);
+}
+.wb-shell [data-diagnostics="vue"] .dbgp-job + .dbgp-job { border-block-start: 1px solid var(--print-rule); }
+.wb-shell [data-diagnostics="vue"] .dbgp-job:is(:hover,:focus-within) { background: var(--print-hover); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .wb-shell :is(
+    .wb-browse-tabs .bp-tab,.bp-start-section .bp-start-shortcut.btn,.wb-summary .ts-index .btn-summary-tab,
+    .wb-summary .ts-shortcuts .btn-summary-shortcut,.wb-flow-list .wf-run,[data-diagnostics="vue"] .dbgp-job
+  ) { transition: background-color var(--print-ease),color var(--print-ease),border-color var(--print-ease); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-shell :is(.wb-browse-tabs .bp-tab,.bp-start-section .bp-start-shortcut.btn,.wb-flow-list .wf-run) { transition: none; }
+}
+@media (forced-colors: active) {
+  .wb-shell :is(.wb-browse-tabs .bp-tab,.wb-summary .btn-summary-tab)[aria-selected="true"] {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .wb-shell :is(.wb-browse-tabs .bp-tab,.bp-start-section .bp-start-shortcut.btn,.wb-summary button,.wb-flow-list .wf-run):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

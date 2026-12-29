@@ -1,0 +1,448 @@
+/* plan-20261219-composer-parity：主输入卡 1:1 复刻旧版 ComposerCore / PlusMenu / WorkspaceChip，
+ * 仅作用于输入区与 teleport 出去的对应浮层，不改动全局 CSS 文件。 */
+
+.writing-surface { min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; flex: none; align-self: center; }
+.native-chat .writing-surface {
+  width: var(--column-outer); margin: 8px auto 7px;
+  position: relative; right: calc(var(--column-gutter, 0px) / 2);
+  box-sizing: border-box;
+}
+
+/* 排队抽屉：移至输入卡外上方，复用旧版 .cc-queue 抽屉语言（底边压在输入卡顶边下 1px）。 */
+.writing-surface > .nq {
+  position: relative; z-index: 0; margin: 0 12px -1px; padding: 5px 8px 7px;
+  max-height: min(170px, 25dvh); border: 1px solid var(--border); border-bottom: none;
+  border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--surface-tray, var(--bg-panel));
+  overflow: auto; overscroll-behavior: contain;
+}
+
+/* 输入卡本体：圆角 --r-lg（12px）、纯底、轻阴影；拖拽态高亮由卡片自身承载。 */
+.writing-surface .native-composer.composer-main {
+  position: relative; z-index: 1; display: flex; flex-direction: column;
+  width: 100%; margin: 0; padding: var(--sp-4); gap: 0;
+  border: 1px solid color-mix(in oklab, var(--text-1) 14%, transparent);
+  border-radius: var(--r-lg); background: var(--graphite-center-composer, var(--color-input, var(--bg-panel)));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, calc(0.03 * var(--shadow-strength, 1))),
+    0 6px 20px -8px rgba(0, 0, 0, calc(0.08 * var(--shadow-strength, 1)));
+  transition: border-color var(--dur-2, 160ms) var(--ease-standard, ease),
+    box-shadow var(--dur-3, 220ms) var(--ease-standard, ease),
+    background-color var(--dur-2, 160ms) var(--ease-standard, ease);
+}
+.writing-surface .native-composer.composer-main:focus-within {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, calc(0.03 * var(--shadow-strength, 1))),
+    0 6px 20px -8px rgba(0, 0, 0, calc(0.08 * var(--shadow-strength, 1)));
+}
+.writing-surface .native-composer.composer-main.is-drag-over {
+  border-color: var(--text-2);
+  background: color-mix(in oklab, var(--bg-hover) 70%, var(--color-input, var(--bg-panel)));
+}
+.writing-surface .composer-drop-hint {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 4px 0 2px; color: var(--text-2); font-size: 12px; line-height: 1.4;
+}
+
+.writing-surface .composer-browser-refs {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;
+}
+.writing-surface .composer-browser-ref-card {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 32px;
+  padding: 0 6px 0 6px; border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--surface-inset, var(--bg-elevated)); color: var(--text-1);
+  font-size: 12px; line-height: 1.4; cursor: pointer; box-sizing: border-box;
+  transition: background-color var(--dur-fast), border-color var(--dur-fast);
+}
+.writing-surface .composer-browser-ref-card:hover {
+  background: var(--bg-hover); border-color: var(--color-border-hover, var(--border));
+}
+.writing-surface .composer-browser-ref-card:focus-visible {
+  outline: 2px solid var(--world-ring, var(--text-2)); outline-offset: -1px;
+}
+.writing-surface .composer-ref-chip-thumb {
+  width: 20px; height: 20px; border-radius: var(--r-sm, 4px); object-fit: cover; flex: none;
+  border: 1px solid var(--border);
+}
+.writing-surface .composer-browser-ref-kind {
+  flex: none; padding: 1px 5px; border-radius: 999px;
+  background: var(--bg-active, var(--color-tag)); color: var(--text-2);
+  font-size: 11px; font-weight: 500;
+}
+.writing-surface .composer-browser-ref-title {
+  max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500;
+}
+.writing-surface .composer-browser-ref-note {
+  max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3);
+}
+.writing-surface .input-stack {
+  display: flex; flex-direction: column; min-width: 0;
+  max-height: min(40dvh, 420px); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+}
+.writing-surface .input-stack > * { flex: none; }
+.writing-surface .draft-context { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin-bottom: 4px; }
+.writing-surface .draft-context:empty { display: none; }
+.writing-surface .input-stack:has(.draft-context:not(:empty)) { max-height: min(46dvh, 420px); }
+
+/* 附件 / 引用 chips */
+.writing-surface .composer-attachments,
+.writing-surface .composer-refs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  max-height: 84px; padding: 0 0 2px; overflow-y: auto; scrollbar-width: thin;
+}
+.writing-surface .composer-attach-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 26px;
+  max-width: min(260px, 100%); padding: 0 4px 0 8px; border: none;
+  border-radius: var(--r-md); background: var(--bg-hover); color: var(--text-2);
+  font-size: 12px; line-height: 1.3; cursor: default;
+}
+.writing-surface .composer-attach-chip .attach-chip-name {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 180px; cursor: default;
+}
+.writing-surface .composer-attach-chip .attach-chip-name:hover { text-decoration: none; }
+.writing-surface .composer-attach-chip .attach-chip-name span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.writing-surface .composer-ref-chip {
+  --ref-c: var(--text-2); display: inline-flex; align-items: center; gap: 4px;
+  height: 24px; max-width: min(260px, 100%); padding: 0 4px 0 8px; border: none;
+  border-radius: var(--r-pill); background: color-mix(in oklab, var(--ref-c) 11%, transparent);
+  color: var(--ref-c); font-size: 12px; line-height: 1.3;
+}
+.writing-surface .composer-ref-file { --ref-c: var(--pc-blue, var(--info)); }
+.writing-surface .composer-ref-session { --ref-c: var(--pc-violet, var(--accent)); }
+.writing-surface .composer-ref-dir { --ref-c: var(--pc-teal, var(--info)); }
+.writing-surface .composer-ref-microapp { --ref-c: var(--pc-cyan, var(--info)); }
+.writing-surface .composer-ref-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.writing-surface .composer-chip-remove {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border: none; border-radius: var(--r-pill);
+  background: transparent; color: inherit; opacity: 0.65; flex-shrink: 0; cursor: pointer;
+  transition: opacity var(--dur-2, 160ms) var(--ease-standard, ease),
+    background-color var(--dur-2, 160ms) var(--ease-standard, ease);
+}
+.writing-surface .composer-chip-remove:hover { opacity: 1; background: color-mix(in oklab, currentColor 14%, transparent); }
+.writing-surface .composer-chip-remove:focus-visible { opacity: 1; outline: 2px solid var(--world-ring, var(--accent)); outline-offset: -1px; }
+.writing-surface .composer-inline-note {
+  margin-inline: 4px; color: var(--text-3); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere;
+}
+.writing-surface .composer-inline-note.is-warn { color: var(--error); }
+
+.writing-surface .input-stack .n-input,
+.writing-surface .input-stack .n-input-wrapper { background: transparent; font-size: inherit; padding: 0; }
+.writing-surface .input-stack .n-input__state-border,
+.writing-surface .input-stack .n-input__border { display: none; }
+.writing-surface .input-stack .n-input { --n-font-size:var(--fs-md); --n-line-height:1.6; }
+.writing-surface .input-stack :is(.composer-input,.n-input__textarea-mirror,.n-input__placeholder) {
+  padding:3px 4px 6px; font-size:var(--fs-md); line-height:1.6; font-family:var(--font-sans);
+}
+.writing-surface .input-stack .composer-input { min-height:52px; caret-color:var(--accent); }
+@media (max-height:600px) { .writing-surface .input-stack .composer-input { min-height:36px; } }
+
+.writing-surface .composer-txt-option { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.writing-surface .composer-txt-option button {
+  font: inherit; font-size: 12px; line-height: 1.3; color: var(--text-1);
+  background: transparent; border: 1px solid var(--border); border-radius: var(--r-md);
+  padding: 3px 8px; cursor: pointer;
+  transition: background-color var(--dur-2, 160ms) var(--ease-standard, ease);
+}
+.writing-surface .composer-txt-option button:hover:not(:disabled) { background: var(--bg-hover); }
+.writing-surface .composer-txt-option button:disabled { cursor: wait; opacity: 0.6; }
+
+/* ── 工具条：左「圆形 + · 回形针 · 执行模式 · 权限锁 · @」，右「用量环 · 模型/深度 · 固定槽位发送/排队/停止」 ── */
+.writing-surface .native-compose-tools.cc-toolbar {
+  display: flex; flex-wrap: nowrap !important; align-items: center; justify-content: flex-start;
+  gap: 4px; min-width: 0; padding-top: 4px; overflow: hidden;
+}
+.writing-surface .native-compose-tools.cc-toolbar > * { flex-shrink: 0; }
+@container composer (max-width: 440px) {
+  .writing-surface .native-compose-tools.cc-toolbar { gap: 2px; }
+  .writing-surface .cc-toolbar .cc-mode-chip,
+  .writing-surface .cc-toolbar .cc-approval-chip { padding: 0 5px; font-size: 12px; }
+  .writing-surface .cc-toolbar .cc-model-chip { max-width: min(140px, 34cqi); padding: 0 5px; }
+  .writing-surface .cc-toolbar .cc-toolbar-spacer { min-width: 0; }
+}
+
+/* 用 order 对齐旧版左右组顺序，同时保持 TurnOptions 原 fragment 契约与 props 不变。 */
+.writing-surface .cc-toolbar .cc-plus-slot { order: 1; display: inline-flex; align-items: center; flex-shrink: 0; }
+.writing-surface .cc-toolbar .cc-plus {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  flex-shrink: 0; border-radius: var(--r-pill); border: 1px solid var(--border);
+  background: transparent; color: var(--text-2); padding: 0; cursor: pointer;
+  transition: background-color var(--dur-2, 160ms) var(--ease-standard, ease),
+    color var(--dur-2, 160ms) var(--ease-standard, ease),
+    border-color var(--dur-2, 160ms) var(--ease-standard, ease);
+}
+.writing-surface .cc-toolbar .cc-plus:hover:not(:disabled) {
+  background: var(--bg-hover); color: var(--text-1); border-color: var(--control-hover, var(--border));
+}
+.writing-surface .cc-toolbar .cc-plus.is-open { background: var(--bg-active); color: var(--text-1); border-color: transparent; }
+
+.writing-surface .cc-toolbar .cc-attach-slot { order: 2; display: inline-flex; align-items: center; flex-shrink: 0; }
+.writing-surface .cc-toolbar .cc-attach-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  padding: 0; border: none; border-radius: var(--r-md); background: transparent; color: var(--text-2); cursor: pointer;
+  transition: background-color var(--dur-2, 160ms) var(--ease-standard, ease),
+    color var(--dur-2, 160ms) var(--ease-standard, ease);
+}
+.writing-surface .cc-toolbar .cc-attach-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+.writing-surface .cc-toolbar .cc-attach-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.writing-surface .cc-toolbar :is(.cc-attach-btn, .cc-plus, .cc-send):focus-visible {
+  outline: 2px solid var(--world-ring, var(--accent)); outline-offset: -1px;
+}
+
+.writing-surface .cc-toolbar .cc-chip { font-size:var(--fs-sm,13px); font-weight:500; }
+.writing-surface .cc-toolbar .cc-chip-caret { opacity:.6; transition: transform var(--dur-2); }
+.writing-surface .cc-toolbar .cc-chip.is-open .cc-chip-caret { transform:rotate(180deg); }
+.writing-surface .cc-toolbar .cc-chip.is-open { background:var(--bg-active); }
+.writing-surface .cc-toolbar .cc-mode-chip { order: 3; height: 28px; padding: 0 8px; border-radius: var(--r-md); margin-inline-start: 0; }
+.writing-surface .cc-toolbar[data-mode="plan"] .cc-mode-chip,
+.writing-surface .cc-toolbar[data-mode="workflow"] .cc-mode-chip { color: var(--info); background: var(--info-soft); }
+.writing-surface .cc-toolbar[data-mode="plan"] .cc-mode-chip:hover:not(:disabled),
+.writing-surface .cc-toolbar[data-mode="workflow"] .cc-mode-chip:hover:not(:disabled) { background: var(--bg-hover); color: var(--info); }
+.writing-surface .cc-toolbar[data-mode="readonly"] .cc-mode-chip { color: var(--text-3); }
+
+.writing-surface .cc-toolbar .cc-approval-chip { order: 4; height: 28px; padding: 0 8px; border-radius: var(--r-md); margin-inline-start: 0; }
+.writing-surface .cc-toolbar .cc-toolbar-spacer { order: 6; flex: 1 1 auto; min-width: 4px; }
+.writing-surface .cc-toolbar .native-usage-trigger { order: 7; display: inline-flex; align-items: center; flex-shrink: 0; }
+.writing-surface .cc-toolbar .native-usage-ring { width: 28px; height: 28px; border-radius: var(--r-md); }
+.writing-surface .cc-toolbar .cc-model-chip {
+  order: 8; height: 28px; padding: 0 8px; border-radius: var(--r-md);
+  margin-inline-start: 0; flex: 0 1 auto; min-width: 0; max-width: min(260px, 42cqi);
+}
+/* plan-r0108-3：语音输入按钮紧贴消息发送按钮左侧（位于模型选择器与发送按钮之间）。 */
+.writing-surface .cc-toolbar .cc-voice-slot {
+  order: 9; display: inline-flex; align-items: center; flex-shrink: 0;
+}
+.writing-surface .cc-toolbar .cc-send-slot {
+  order: 10; display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 32px; width: 32px; height: 32px; margin-inline-start: 2px;
+}
+/* 覆盖 native.css 的 `.native-compose-tools .n-button:last-child { margin-inline-start: auto }`，防止右组错位。 */
+.writing-surface .native-compose-tools.cc-toolbar > .n-button:last-child { margin-inline-start: 0; }
+
+/* 单一固定槽位 发送 / 排队 / 停止 按钮（32×32px 零布局抖动）。 */
+.writing-surface .cc-toolbar .cc-send {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; flex: 0 0 32px; margin: 0; padding: 0; border: none;
+  border-radius: var(--r-md); background: var(--accent); color: var(--accent-contrast); cursor: pointer;
+  transition: background-color var(--dur-2, 160ms) var(--ease-standard, ease),
+    color var(--dur-2, 160ms) var(--ease-standard, ease),
+    transform var(--dur-spring, 260ms) var(--spring-bouncy, ease);
+}
+.writing-surface .cc-toolbar .cc-send:hover:not(:disabled) { background: var(--accent-hover); }
+.writing-surface .cc-toolbar .cc-send:active:not(:disabled) { transform: scale(0.96); }
+.writing-surface .cc-toolbar .cc-send:disabled { background: var(--bg-active); color: var(--text-3); cursor: not-allowed; }
+.writing-surface .cc-toolbar .cc-send.is-stop:not(:disabled) { background: var(--bg-active); color: var(--text-1); }
+.writing-surface .cc-toolbar .cc-send.is-stop:hover:not(:disabled) { background: var(--error-soft); color: var(--error); }
+.writing-surface .cc-btn-spinner {
+  display: inline-block; width: 14px; height: 14px;
+  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor; border-radius: var(--r-pill); animation: cc-spin 0.75s linear infinite;
+}
+@keyframes cc-spin { to { transform: rotate(360deg); } }
+
+/* ── 输入卡下方：左工作区 chip / 右非阻塞状态徽标 ── */
+.writing-surface .cc-under {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 6px 12px; min-height: 26px; margin-top: 6px; padding: 0 2px; container-type: inline-size;
+}
+.writing-surface .cc-under-left { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.writing-surface .cc-under-right {
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px;
+  min-width: 0; max-width: 100%; margin-inline-start: auto;
+}
+.writing-surface .cc-under .desk-project-picker {
+  height: 26px; max-width: min(320px, 100%); min-width: 0; padding: 0 8px;
+  border-radius: var(--r-md); color: var(--text-2); font-size: 12.5px; line-height: 1.3;
+}
+.writing-surface .cc-under .desk-project-picker:hover { background: var(--bg-hover); color: var(--text-1); }
+.writing-surface .cc-under .cc-ws.is-locked {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px;
+  max-width: min(360px, 100%); min-width: 0; padding: 0 8px; border-radius: var(--r-md);
+  background: transparent; color: var(--text-3); font-size: 12.5px; line-height: 1.3;
+  cursor: default; user-select: none;
+}
+.writing-surface .cc-under .cc-ws.is-locked:hover,
+.writing-surface .cc-under .cc-ws.is-locked:focus-visible { color: var(--text-2); background: transparent; outline: none; }
+.writing-surface .cc-under .cc-ws.is-locked:focus-visible { outline: 2px solid var(--world-ring, var(--accent)); outline-offset: -1px; }
+.writing-surface .cc-under .cc-ws-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.writing-surface .cc-under .cc-ws-branch {
+  display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px;
+  border-radius: var(--r-pill); background: var(--bg-hover); color: var(--text-3);
+  font-size: 11px; line-height: 1; flex-shrink: 0;
+}
+.writing-surface .cc-under .cc-ws-lock {
+  opacity: 0.55; flex-shrink: 0; transition: opacity var(--dur-2, 160ms) var(--ease-standard, ease);
+}
+.writing-surface .cc-under .cc-ws.is-locked:hover .cc-ws-lock,
+.writing-surface .cc-under .cc-ws.is-locked:focus-visible .cc-ws-lock { opacity: 0.85; }
+
+/* 受管本机模型紧凑状态栏（位于输入卡外下方，不占输入卡内部高度） */
+.writing-surface .native-local-bar {
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px;
+  min-width: 0; max-width: 100%; color: var(--text-2); font-size: 11.5px;
+  line-height: 1.4; overflow-wrap: anywhere;
+}
+.writing-surface .native-local-bar .n-button { min-height: 22px; padding-inline: 6px; }
+
+/* ── 「+」统一菜单浮层（teleport 至 body，纯色不透明底） ── */
+.cc-plus-pop-card {
+  width: min(304px, calc(100vw - 24px)); padding: 6px; border: 1px solid var(--border);
+  border-radius: var(--r-pop); background: var(--bg-panel); box-shadow: var(--shadow-md);
+  color: var(--text-1); line-height: 1.35; overflow: visible;
+}
+.cc-plus-pop-card .pop-label { padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--text-3); user-select: none; }
+.cc-plus-pop-card .pop-sep { height: 1px; margin: 6px 0; background: var(--border); }
+.cc-plus-pop-card .pop-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px;
+  padding: 6px 8px; border: none; border-radius: var(--r-md); background: transparent;
+  color: var(--text-1); font: inherit; font-size: 12.5px; line-height: 1.35;
+  text-align: start; cursor: pointer;
+  transition: background-color var(--dur-2, 160ms) var(--ease-standard, ease);
+}
+.cc-plus-pop-card .pop-item.cc-mode-item { min-height: 42px; }
+.cc-plus-pop-card .pop-item:hover:not(:disabled),
+.cc-plus-pop-card .pop-item:focus-visible:not(:disabled) { background: var(--bg-hover); outline: none; }
+.cc-plus-pop-card .pop-item.is-selected { background: var(--bg-active); }
+.cc-plus-pop-card .pop-item:disabled { opacity: 0.48; cursor: not-allowed; }
+.cc-plus-pop-card .pop-item-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; flex-shrink: 0; color: var(--text-2);
+}
+.cc-plus-pop-card .pop-item-main { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.cc-plus-pop-card .pop-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.cc-plus-pop-card .pop-item-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-3); }
+.cc-plus-pop-card .pop-item-end { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; color: var(--text-3); }
+.cc-plus-pop-card .pop-item-check { display: inline-flex; align-items: center; color: var(--text-1); }
+.cc-plus-pop-card .pop-kbd {
+  padding: 1px 5px; border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--bg-elevated, var(--bg-panel)); color: var(--text-3);
+  font-size: 10.5px; font-family: inherit; line-height: 1.3;
+}
+.cc-plus-pop-card .cc-plus-guard { padding: 2px 8px 4px; color: var(--text-3); font-size: 11px; line-height: 1.4; }
+
+/* plan-1223-subagent-pop-1：二级拓展浮窗已迁移至 FloatingPanel（body 固定定位 + right-end 自动翻转/限高）。 */
+.cc-plus-pop-card .cc-ext-row-wrap { position: relative; }
+.cc-plus-pop-card .cc-ext-row-wrap > .cc-ext-row { position: relative; z-index: 1; }
+.cc-ext-pop-card {
+  width: min(286px, calc(100vw - 24px));
+  display: flex; flex-direction: column; gap: 7px; padding: 8px;
+  border: 1px solid var(--border); border-radius: var(--r-pop);
+  background: var(--bg-panel); box-shadow: var(--shadow-md); color: var(--text-1);
+  line-height: 1.45; overflow: hidden;
+}
+.cc-ext-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 3px; flex: none; }
+.cc-ext-pop-head strong { font-size: 12.5px; font-weight: 600; }
+.cc-ext-pop-state { color: var(--text-3); font-size: 11px; }
+.cc-ext-pop-list { display: grid; gap: 2px; flex: 1 1 auto; min-height: 0; max-height: 230px; overflow: auto; overscroll-behavior: contain; }
+.cc-ext-choice {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 8px;
+  border: none; border-radius: var(--r-md); background: transparent; color: var(--text-1);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.cc-ext-choice:hover, .cc-ext-choice:focus-visible { background: var(--bg-hover); outline: none; }
+.cc-ext-choice > svg { flex: none; color: var(--text-3); }
+.cc-ext-choice-main { display: grid; flex: 1 1 auto; min-width: 0; gap: 1px; }
+.cc-ext-choice-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; }
+.cc-ext-choice-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 11px; line-height: 1.35; }
+.cc-ext-empty { margin: 4px 6px; color: var(--text-3); font-size: 11.5px; line-height: 1.45; }
+.cc-ext-pop-actions { display: flex; justify-content: flex-end; gap: 4px; padding-top: 2px; border-top: 1px solid var(--border); }
+.cc-ext-manage {
+  padding: 4px 7px; border: none; border-radius: var(--r-md); background: transparent;
+  color: var(--text-2); font: inherit; font-size: 11.5px; cursor: pointer;
+}
+.cc-ext-manage:hover, .cc-ext-manage:focus-visible { background: var(--bg-hover); color: var(--text-1); outline: none; }
+.cc-ext-row-wrap.is-open > .cc-ext-row,
+.cc-ext-row-wrap:has(.cc-ext-pop-card) > .cc-ext-row { background: var(--bg-hover); }
+
+/* ── 独立工作区紧凑徽标与不透明详情浮层（teleport 至 body） ── */
+.native-profile-pill {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px;
+  max-width: min(320px, 100%); min-width: 0; padding: 0 8px; border: 1px solid transparent;
+  border-radius: var(--r-pill); background: transparent; color: var(--text-3);
+  font: inherit; font-size: 11.5px; line-height: 1.2; white-space: nowrap; cursor: pointer;
+  transition: background-color var(--dur-2, 160ms) var(--ease-standard, ease),
+    color var(--dur-2, 160ms) var(--ease-standard, ease),
+    border-color var(--dur-2, 160ms) var(--ease-standard, ease);
+}
+.native-profile-pill:hover,
+.native-profile-pill[aria-expanded="true"] { background: var(--bg-hover); color: var(--text-1); }
+.native-profile-pill:focus-visible { outline: 2px solid var(--world-ring, var(--accent)); outline-offset: -1px; }
+.native-profile-pill.is-warn { color: var(--error); background: var(--error-soft); }
+.native-profile-pill.is-warn:hover,
+.native-profile-pill.is-warn[aria-expanded="true"] { border-color: color-mix(in oklab, var(--error) 35%, transparent); }
+.native-profile-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.native-profile-pop {
+  width: min(320px, calc(100vw - 24px)); padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: var(--r-pop); background: var(--bg-panel); box-shadow: var(--shadow-md);
+  color: var(--text-2); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.native-profile-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.native-profile-pop-head strong { color: var(--text-1); font-size: 12.5px; font-weight: 600; }
+.native-profile-pop-close {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0; border: none; border-radius: var(--r-md);
+  background: transparent; color: var(--text-3); cursor: pointer;
+}
+.native-profile-pop-close:hover { background: var(--bg-hover); color: var(--text-1); }
+.native-profile-pop-body { display: flex; flex-direction: column; gap: 6px; }
+.native-profile-pop-row {
+  display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px;
+  border-radius: var(--r-md); background: var(--bg-hover); color: var(--text-2);
+}
+.native-profile-pop-row.is-error { background: var(--error-soft); color: var(--error); }
+.native-profile-pop-actions { display: flex; justify-content: flex-end; gap: 4px; margin-top: 2px; }
+
+/* ── 窄宽度与矮视口响应（保左右工具边界、零叠字） ── */
+@container inline-compose (max-width: 420px) {
+  .writing-surface .native-compose-tools.cc-toolbar { flex-wrap: wrap; row-gap: 4px; }
+  .writing-surface .cc-toolbar .cc-model-chip { max-width: 46cqi; }
+}
+@container inline-compose (max-width: 340px) {
+  .writing-surface .native-compose-tools.cc-toolbar { gap: 2px; }
+  .writing-surface .cc-toolbar :is(.cc-mode-chip, .cc-approval-chip, .cc-model-chip) { padding-inline: 5px; }
+}
+@media (max-height: 460px) {
+  .native-chat .writing-surface { margin-block: 4px; }
+  .writing-surface .native-composer.composer-main { padding: 6px 8px; }
+  .writing-surface .input-stack { max-height: 26dvh; }
+}
+@container chat-viewport (max-height: 446px) {
+  /* plan-20261217-stream：先留足正文和工具，超过编辑预算的草稿在文本框内部滚动，光标不会被外层截掉。 */
+  .native-chat .writing-surface { margin-block: 4px; --draft-budget: clamp(44px, 100cqh - 216px, 26dvh); }
+  .writing-surface .native-composer.composer-main { padding: 6px 8px; }
+  .writing-surface .input-stack { max-height: var(--draft-budget); }
+  .writing-surface .input-stack:has(.draft-context:not(:empty)) { max-height: clamp(94px, 100cqh - 164px, 42dvh); }
+  .writing-surface .input-stack .n-input.n-input--textarea .n-input__textarea-el {
+    min-height: min(calc(2lh + var(--n-padding-vertical) * 2), var(--draft-budget));
+    max-height: min(calc(7lh + var(--n-padding-vertical) * 2), var(--draft-budget));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .writing-surface .native-composer.composer-main,
+  .writing-surface .cc-toolbar :is(.cc-send, .cc-attach-btn),
+  .writing-surface .cc-btn-spinner,
+  .native-profile-pill { transition: none; animation: none; }
+}
+
+@media (min-height:640px) {
+  .native-chat .writing-surface .input-stack .n-input.n-input--textarea .n-input__textarea-el {
+    min-height:max(52px,2lh);
+  }
+}
+
+/* 与旧工作台一致，由列框而非输入卡提供上下内距；短窗内部滚动保留光标。
+ * plan-r0108-4：改用 100% 替代 100cqw，避免提问卡替换输入框时命中 Chromium size-container 过期宽度缓存导致异常变宽。 */
+.native-chat.chat-panel .writing-surface{
+  width:min(calc(100% - var(--parity-gutter) - 32px),max(560px,var(--content-max-w,860px)));
+  max-width:100%;min-width:0;box-sizing:border-box;
+  margin-inline:auto;right:calc(var(--parity-gutter) / 2);
+  padding-block:4px;margin-block:0 7px;
+}
+/* plan-r0108-13：旧底部另起一行 .cc-voice-preview 已由 ComposerInput 内联光标镜像层取代。 */
+
+@container chat-viewport (max-height:446px){
+  .native-chat.chat-panel .writing-surface .native-composer.composer-main{padding:var(--sp-4)}
+  .native-chat.chat-panel .writing-surface .input-stack .n-input.n-input--textarea .n-input__textarea-el{
+    min-height:min(36px,var(--draft-budget));
+  }
+}

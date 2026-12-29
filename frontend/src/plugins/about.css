@@ -1,0 +1,125 @@
+/* plan-20261216-letterpress：关于页是一张版本签。当前版本与可更新版本并排可辨，故障有文字，不靠悬浮。 */
+.wb-about {
+  min-width: 0;
+  color: var(--text-1);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  container: about / inline-size;
+}
+.wb-about > section {
+  margin-top: clamp(24px,4.6cqi,34px);
+  padding-top: clamp(18px,3.4cqi,26px);
+  border-top: 1px solid var(--print-rule);
+  min-width: 0;
+}
+.wb-about > header,.wb-about > section > header,.wb-about > section > footer,
+.wb-update-actions,.wb-about article > button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px 14px;
+}
+.wb-about > header { flex-wrap: wrap; }
+.wb-about > header > div:nth-child(2),.wb-about > section > header > div:first-child {
+  min-width: 0;
+  flex: 1 1 190px;
+}
+.wb-about > header > strong {
+  padding: 5px 10px;
+  border-radius: var(--r-md);
+  border: 1px dashed var(--wb-rule);
+  font: 550 var(--fs-label,13px)/1.5 var(--print-type);
+  background: var(--print-wash);
+  color: var(--wb-ink);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.wb-about h2,.wb-about h3,.wb-about p { margin: 0; }
+.wb-about h2 { font-size: max(20px,1.4em); letter-spacing: -.035em; }
+.wb-about h3 { font-size: max(14px,calc(var(--ui-font-size) + 1px)); font-weight: 610; }
+.wb-about p,.wb-about small {
+  color: var(--print-muted);
+  font-size: var(--print-label);
+  margin: 3px 0;
+  text-wrap: pretty;
+}
+.wb-about [role="alert"],.wb-about [data-state="error"] p { color: var(--error); }
+.wb-about > section > header,.wb-about > section > footer { justify-content: space-between; flex-wrap: wrap; }
+.wb-about > section > footer { margin: 12px 0 22px; }
+.wb-about > section[data-state] {
+  padding: 16px var(--print-space);
+  border: 1px solid var(--print-rule);
+  border-radius: var(--r-lg);
+  background: var(--print-surface);
+}
+.wb-about > section[data-state="downloaded"] { background: var(--print-soft); }
+.wb-about > section[data-state="error"] { background: var(--error-soft); }
+.wb-about [data-state="error"] p { color: color-mix(in oklab,var(--error) 58%,var(--text-1)); }
+.wb-about .wb-update-actions .n-button--default-type:enabled:is(:hover,:focus-visible) { color: var(--wb-ink); }
+.wb-update-actions { flex-wrap: wrap; gap: 8px; }
+.wb-lanes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin-top: 14px; }
+.wb-lanes > button,.wb-about article > button {
+  position: relative;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--r-md);
+}
+.wb-lanes > button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: start;
+  padding: 12px;
+  border: 1px solid var(--print-rule);
+  font-variant-numeric: tabular-nums;
+}
+.wb-lanes > button > strong { display: inline-block; max-width: calc(100% - 20px); }
+.wb-lanes > button > span,.wb-about article > button > span:not([aria-hidden]) {
+  padding-inline: 6px;
+  font-size: var(--print-label);
+  color: var(--wb-ink);
+}
+.wb-lanes > button > .print-glyph { position: absolute; inset: 14px 10px auto auto; color: var(--wb-ink); }
+.wb-lanes small { display: block; flex: 0 0 100%; min-width: 0; }
+.wb-lanes .wb-channel-reason { color: var(--text-1); margin-top: 6px; }
+.wb-lanes > button:disabled { cursor: progress; }
+.wb-lanes > button:enabled:hover,.wb-about article > button:hover { background: var(--print-hover); }
+.wb-lanes > button[aria-pressed="true"] { border-color: var(--wb-ink); background: var(--print-soft); }
+.wb-about article > button {
+  width: 100%;
+  padding: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.wb-about article > button[aria-expanded="true"] { color: var(--wb-ink); background: var(--print-wash); }
+.wb-about article > button > small { margin-inline-start: auto; }
+.wb-about article > button > span[aria-hidden] { font: 500 17px/1 var(--print-type); }
+.wb-about article { padding-block: 4px; }
+.wb-about article + article { border-top: 1px solid var(--print-rule); }
+.wb-about .wb-update-notes { padding: 12px; }
+.wb-about .wb-update-progress { margin-block: 12px; }
+.wb-about button:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 2px; }
+@container about (max-width: 550px) {
+  .wb-lanes { grid-template-columns: minmax(0,1fr); }
+  .wb-lanes > button { padding-block: 10px; }
+  .wb-lanes > button > .print-glyph { inset-block-start: 12px; }
+  .wb-about [data-state] > header { align-items: stretch; flex-direction: column; }
+  .wb-about [data-state] > header > div:first-child { flex: initial; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wb-lanes > button,.wb-about article > button {
+    transition: background-color var(--print-ease),border-color var(--print-ease),color var(--print-ease);
+  }
+}
+@media (forced-colors: active) {
+  .wb-about button:focus-visible { outline-color: Highlight; }
+  .wb-lanes > button[aria-pressed="true"] { border: 1px solid ButtonText; text-decoration: underline; }
+}

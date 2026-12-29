@@ -1,0 +1,80 @@
+/* 目录只做本页定位。显示设置在前，目录和导入靠近本地清单，社区搜索与本机搜索分开。 */
+.wb-shell .wb-pets.pref-book { gap: clamp(18px, 2.5cqi, 26px); }
+.wb-shell .wb-pets .pet-readonly {
+  display: flex;
+  align-items: start;
+  gap: 14px;
+  padding-block: 20px;
+  border-block: 1px solid var(--print-rule);
+}
+.pet-readonly svg { flex-shrink: 0; color: var(--wb-ink); }
+.pet-readonly h3 { margin: 0 0 6px; font-size: max(16px, 1.18em); }
+.pet-readonly p { margin: 4px 0; max-width: 38em; font-size: var(--fs-label); line-height: 1.6; color: var(--text-2); }
+.wb-shell .wb-pets.pref-book section + section { border-top: 0; padding-top: 0; }
+.wb-pets .pet-mode { color: var(--wb-ink); font-size: var(--pref-body); font-weight: 560; }
+.wb-pets .wb-pet-desc strong { font-weight: 590; }
+.wb-pets .wb-pet-row { padding-block: 12px; }
+/* plan-r0108-15：外框圆角与边框由 section 统一承担；避免 NCollapseTransition 内的中间行命中 :last-child 画出弧形底框。 */
+.wb-pets :is(.pet-overview,.pet-preferences) .wb-pet-row {
+  padding-inline: var(--pref-pad);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.wb-pets .pref-head + .wb-pet-row {
+  border-top: 1px solid var(--border-light, var(--border));
+}
+.wb-pets :is(.pet-overview,.pet-preferences) > .n-collapse-transition {
+  padding: 0;
+  margin: 0;
+}
+.wb-pets :is(.pet-overview,.pet-preferences) .wb-pet-row + .wb-pet-row,
+.wb-pets :is(.pet-overview,.pet-preferences) > .n-collapse-transition .wb-pet-row,
+.wb-pets :is(.pet-overview,.pet-preferences) > .n-collapse-transition + .wb-pet-row {
+  border-top: 1px solid var(--border-light, var(--border));
+}
+/* plan-errmsg23：与 settingsReview.css 保持同一套 0 外边距卡片容器规则，不再覆写 padding-inline:0 导致负外边距裁切。 */
+.wb-pets :is(.pet-installed,.pet-discover) {
+  background: var(--pref-face, var(--bg-panel));
+  border: 1px solid var(--print-rule, var(--border));
+  border-radius: var(--r-lg);
+  padding: 0;
+  overflow: hidden;
+}
+.wb-pets .pet-installed > p[role="status"],
+.wb-pets .pet-discover > p[role="status"],
+.wb-pets .pet-discover > p[role="alert"] {
+  padding: 12px 18px;
+  margin: 0;
+  border-top: 1px solid var(--print-rule, var(--border));
+}
+.wb-pets .pet-discover > .pets-gallery {
+  padding: 16px 18px;
+  gap: 14px;
+  border-top: 1px solid var(--print-rule, var(--border));
+}
+.wb-pets .pet-discover > .wb-pet-row:last-child {
+  margin-top: 0;
+  border-top: 1px solid var(--print-rule, var(--border));
+}
+.wb-pets .pet-location .wb-pet-row {
+  border: 0;
+  background: transparent;
+  padding-inline: var(--pref-pad);
+}
+.pet-location .wb-pet-desc p { font-family: var(--font-mono); user-select: text; }
+.wb-pets [data-installed][data-active="true"] { background: var(--print-soft); }
+.wb-pets [data-installed][data-broken="true"] .wb-pet-desc p { color: color-mix(in oklab, var(--error) 65%, var(--text-1)); }
+.wb-pets .pets-card { border-radius: var(--r-lg); padding: 12px; gap: 8px; }
+.wb-pets .pets-card > .n-button { width: 100%; }
+.wb-pets .pets-card.is-installed { border-color: var(--wb-rule); background: var(--print-soft); }
+@container pet-list (max-width: 480px) {
+  .wb-pets .wb-pet-actions:has(.n-slider),.wb-pets .wb-pet-actions:has(.n-input) { width: 100%; }
+  .wb-pets .wb-pet-actions .n-input { flex: 1 1 125px; min-width: 0; }
+  .wb-pets .wb-pet-actions output { font-size: var(--fs-label); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion="off"]):not([data-motion="reduced"]) .wb-pets [data-installed] {
+    transition: background-color var(--print-ease);
+  }
+}

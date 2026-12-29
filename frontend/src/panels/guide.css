@@ -1,0 +1,23 @@
+.wb-shell .rp-launch-head:has(.wb-guide-control){
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  column-gap:var(--sp-2)
+}
+.wb-shell .rp-launch-head:has(.wb-guide-control) .rp-launch-sub{grid-column:1/-1}
+.wb-guide-control{justify-self:end}
+.wb-guide-control .n-button{color:var(--print-muted)}
+.wb-guide-panel {min-inline-size:0;padding-inline:var(--sp-1)}
+.wb-guide-list {display:flex;flex-direction:column;gap:var(--sp-1)}
+.wb-guide-row {
+  display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;
+  gap:var(--sp-1);padding-block:2px
+}
+.wb-guide-panel .wb-guide-open.n-button{height:auto;min-height:var(--btn-h-md);padding:var(--sp-2);justify-content:flex-start}
+.wb-guide-panel .wb-guide-open .n-button__content{white-space:normal;overflow-wrap:anywhere;line-height:1.4;text-align:start}
+.wb-guide-pin[aria-pressed=true]{color:var(--wb-ink)}
+.wb-guide-pin .n-button__content{gap:var(--sp-1)}
+.wb-guide-end{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-2);
+  margin-top:var(--sp-2);padding-block:var(--sp-2);border-block-start:1px solid var(--print-rule)}
+.wb-guide-end p,.wb-guide-receipt{margin:0;color:var(--print-muted);font-size:var(--fs-sm);line-height:1.5;overflow-wrap:anywhere}
+.wb-guide-receipt:empty{display:none}
+.wb-guide-end p{flex:1 1 160px}

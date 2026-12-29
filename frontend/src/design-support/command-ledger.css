@@ -1,0 +1,95 @@
+/* 位置反馈留在输入行，不占结果的可视高度；当前项移动不套淡出动画。 */
+.wb-command-port .cmd-center-input-wrap {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto auto;
+  min-height: 48px;
+  padding: var(--sp-3) var(--sp-4);
+  gap: var(--sp-2);
+}
+.wb-command-port .cmd-center-input { min-width: 0; width: 100%; }
+.wb-command-port .cmd-erase { grid-column: 4; padding: 0; width: 28px; height: 28px; }
+.wb-command-port .cmd-position {
+  color: var(--print-muted,var(--text-2));
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.wb-command-port .cmd-center-tabs { gap: var(--sp-1); padding-block-end: var(--sp-2); }
+.wb-command-port .cmd-center-list { padding: var(--sp-2); scrollbar-gutter: stable; }
+.wb-command-port .cmd-center-group-title { margin-inline: var(--sp-1); padding-inline: var(--sp-2); }
+.wb-command-port .cmd-center-group + .cmd-center-group {
+  margin-top: var(--sp-1);
+  border-top: 1px solid var(--cmd-rule);
+}
+.wb-command-port .cmd-center-item {
+  padding: var(--sp-2) var(--sp-3);
+  min-height: 34px;
+  gap: var(--sp-2);
+  font-size: var(--ui-font-size);
+}
+.wb-command-port .cmd-center-item.active {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab,var(--cmd-ink) 21%,transparent);
+}
+.wb-command-port .cmd-center-file-dir {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+.wb-command-port .cmd-center-footer { gap: var(--sp-4); padding-block: var(--sp-2); }
+.wb-command-port .cmd-center-footer > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: max(11px,calc(var(--ui-font-size) - 3px));
+}
+.wb-command-port .cmd-center-footer kbd {
+  border: 1px solid var(--cmd-rule);
+  padding-inline: var(--sp-1);
+  border-radius: var(--r-sm);
+  font: inherit;
+  line-height: 1.45;
+  background: var(--bg-elevated);
+}
+.wb-command-peek .cmd-file-peek {
+  font-family: var(--font-mono);
+  padding: var(--sp-3);
+  border: 1px solid var(--print-rule);
+  border-radius: var(--r-md);
+  tab-size: 4;
+  font-variant-ligatures: none;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+.wb-command-peek .cmd-file-peek:focus-visible, .wb-command-port .cmd-erase:focus-visible {
+  outline: 2px solid var(--world-ring,var(--action-ink));
+  outline-offset: -2px;
+}
+@media (max-width: 619px) {
+  .wb-command-port .cmd-center-footer > .cmd-paging { display: none; }
+}
+@media (max-width: 500px) {
+  .wb-command-port .cmd-center-input-wrap { padding-inline: var(--sp-3); gap: var(--sp-1); }
+  .wb-command-port .cmd-center-item { padding-inline: var(--sp-2); }
+  .wb-command-port .cmd-center-list { scrollbar-gutter: auto; }
+  .wb-command-port .cmd-center-footer {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: var(--sp-1);
+    padding-inline: var(--sp-2);
+  }
+  .wb-command-port .cmd-center-footer > span { font-size: max(11px,min(3.7vw,13px)); white-space: nowrap; }
+  .wb-command-port .cmd-center-footer kbd { padding-inline: 2px; }
+}
+@media (max-height: 440px) {
+  .wb-command-port .cmd-center-footer { display: none; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-command-port .cmd-center-tab.n-button {
+    transition: background-color var(--print-ease),color var(--print-ease);
+  }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-command-peek .cmd-file-peek {
+    animation: command-preview-in var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes command-preview-in { from { opacity: .72; transform: translateY(2px); } }

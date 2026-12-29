@@ -1,0 +1,53 @@
+/* 固定按钮沿用窗口的既有物理槽宽度，不把工具按钮挤入系统按钮区域。 */
+.wb-nav-cluster .sb-nav-arrow.n-button,.wb-win-cluster .wc-btn.n-button{
+  padding:0;
+  color:var(--text-2);
+  min-inline-size:0;
+  border:0;
+  border-radius:var(--r-md);
+  -webkit-app-region:no-drag;
+}
+.wb-nav-cluster .sb-nav-arrow.n-button:not([aria-expanded]){width:24px;height:24px}
+.wb-nav-cluster .sb-nav-arrow.n-button:disabled,.wb-win-cluster .wc-btn.n-button:disabled{
+  cursor:default;pointer-events:auto
+}
+.wb-nav-cluster .sb-nav-arrow.n-button:enabled:hover,.wb-win-cluster .wc-btn.n-button:enabled:hover{
+  color:var(--text-1);background:var(--bg-hover)
+}
+.wb-win-cluster .wc-close.n-button:enabled:hover{color:var(--text-inverse,white);background:var(--error)}
+/* plan-20261216-letterpress：NPopover 传送到 body，不能单独依赖 .wb-shell 的 --wb-ink。 */
+.wb-nav-cluster button:focus-visible,
+.wb-win-cluster button:focus-visible,
+.wb-mode-popup.mode-switch-menu button.mode-switch-option:focus-visible {
+  outline: 2px solid var(--world-ring,var(--wb-ink,currentColor));
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .wb-nav-cluster button:focus-visible,
+  .wb-win-cluster button:focus-visible,
+  .wb-mode-popup.mode-switch-menu button.mode-switch-option:focus-visible {
+    outline-color: Highlight;
+  }
+  .wb-mode-popup .mode-switch-option[aria-checked="true"] strong { text-decoration: underline; }
+}
+/* plan-errmsg23：raw 浮层外框清零已收敛到 native-parity.css，此处仅保留菜单自身尺寸约束。 */
+.wb-mode-popup.mode-switch-menu{
+  inline-size:clamp(220px,calc(94px + 9 * var(--ui-font-size,14px)),272px);
+  max-inline-size:calc(100vw - 24px);min-inline-size:0;
+  max-block-size:calc(100dvh - var(--titlebar-h) - 24px);
+  overflow:auto;overscroll-behavior:contain;
+}
+.wb-mode-popup .mode-switch-option{width:100%;text-align:start}
+.wb-mode-popup .mode-switch-option:hover{background-color:var(--bg-hover)}
+.wb-mode-popup .mode-switch-copy{flex-wrap:wrap;gap:2px var(--sp-2)}
+@media (prefers-reduced-motion:reduce){
+  .wb-nav-cluster button,.wb-win-cluster button,.wb-mode-popup button{transition:none}
+}
+
+/* 保留旧模式触发器的自然宽度；超窄窗继续压缩并给系统按钮留出命中空间。 */
+@media (min-width: 438px) {
+  .app-shell.wb-shell .wb-nav-cluster > .wb-mode-switch {
+    padding-inline: var(--btn-px-sm);
+    gap: var(--sp-2);
+  }
+}

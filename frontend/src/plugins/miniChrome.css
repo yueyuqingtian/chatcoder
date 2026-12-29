@@ -1,0 +1,24 @@
+/* 标题和拖动命中框与主窗相同；可点击区不随排版缩小。 */
+.mini-chat-head[data-mini-heading] {gap:6px;}
+.mini-chat-head[data-mini-heading] .print-glyph {flex:none;}
+.mini-chat-head[data-mini-heading] .mini-chat-title {margin-inline-start:2px;}
+.mini-chat-head[data-mini-heading] .mini-chat-state:empty {display:none;}
+.mini-chat-head[data-mini-heading] .mini-chat-btn.n-button {
+  width:28px; height:28px; padding:0; flex:none; border-radius:var(--r-md);
+  color:var(--text-2);
+}
+.mini-chat-head[data-mini-heading] .mini-chat-btn.n-button:hover {
+  background:var(--bg-hover); color:var(--text-1);
+}
+.mini-chat-head[data-mini-heading] .mini-chat-btn.n-button.is-on {
+  background:var(--accent-soft); color:var(--accent);
+}
+.mini-chat-head[data-mini-heading] .mini-chat-btn.n-button:focus-visible,
+.mini-chat-pill[data-mini-entry]:focus-visible {
+  outline:2px solid var(--world-ring); outline-offset:-2px;
+}
+@media(forced-colors:active){
+  .mini-chat-head[data-mini-heading] .mini-chat-btn[aria-pressed=true]{border:1px solid Highlight;}
+  .mini-chat-head[data-mini-heading] .mini-chat-btn.n-button:focus-visible,
+  .mini-chat-pill[data-mini-entry]:focus-visible{outline:2px solid Highlight;}
+}

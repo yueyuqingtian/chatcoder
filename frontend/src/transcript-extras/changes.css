@@ -1,0 +1,26 @@
+.wb-change-list { container-type:inline-size; min-width:0; }
+.wb-change-filter,.wb-change-list .tcc-more { display:flex; align-items:center; justify-content:space-between; gap:var(--sp-2); flex-wrap:wrap; padding:var(--sp-1) var(--sp-2); }
+.wb-change-filter .n-input { flex:1 1 10em; min-width:0; }
+.wb-change-filter [role=status],.wb-change-none { color:var(--text-2); font-size:var(--fs-sm); }
+.wb-change-none { display:block; padding:var(--sp-3); }
+.wb-changed-rows { max-height:min(24em,50vh); overflow:auto; overscroll-behavior:auto; padding-inline:var(--sp-1); }
+.wb-change-list .tcc-path { font:inherit; background:none; border:0; cursor:pointer; text-align:start; padding:var(--sp-1) 0; }
+.wb-change-list .tcc-row-ops { gap:var(--sp-1); }
+.wb-change-list .tcc-split>.n-button { border-start-end-radius:0; border-end-end-radius:0; }
+.wb-change-list .tcc-path:focus-visible { outline:2px solid var(--wb-ink,var(--text-1)); outline-offset:1px; border-radius:var(--r-md); }
+.wb-change-list .tcc-name:only-child { max-width:100%; }
+.wb-change-list .tcc-row.is-readonly, .wb-change-list .tcc-path:disabled { cursor:default; }
+.wb-change-list .tcc-path.btn { min-width:0; border:0; justify-content:flex-start; }
+.wb-change-list .tcc-path.btn:disabled { opacity:1; }
+.wb-change-list [data-change]:not(.is-deleted) .tcc-tag { background:var(--bg-hover); color:var(--text-2); }
+.wb-change-list [data-change="added"]:not(.is-deleted) .tcc-tag { background:var(--success-soft); color:var(--success); }
+.wb-change-list .file-ic { display:inline-flex; flex-shrink:0; }
+.wb-change-list .tcc-more { height:auto; }
+.wb-change-list .n-pagination { max-width:100%; overflow-x:auto; }
+@container (max-width:420px) {
+  .wb-changed-rows .tcc-row { gap:var(--sp-1); flex-wrap:wrap; padding-block:var(--sp-1); }
+  .wb-changed-rows .tcc-row:not([data-change]) .tcc-path { flex-basis:calc(100% - 4em); }
+  .wb-changed-rows .tcc-row[data-change] .tcc-path { flex:1 1 6em; }
+  .wb-changed-rows .tcc-row-ops { margin-left:auto; }
+  .wb-changed-rows .tcc-tag { padding-inline:var(--sp-1); }
+}

@@ -1,0 +1,65 @@
+.wb-desktop,.wb-desktop-basic,.wb-recipes,.wb-recipe-form {
+  min-width:0;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--sp-4);
+}
+.wb-desktop {container:desktop / inline-size;}
+.wb-desktop-basic .n-input {width:104px;}
+.wb-desktop-basic [aria-disabled="true"] {opacity:.55;}
+.wb-recipes form .n-input {flex:1 1 140px;}
+.wb-recipes p,.wb-recipe-form p,.wb-recipes small {
+  margin:0;
+  color:var(--print-muted);
+  font-size:max(12px,var(--print-label));
+  line-height:1.55;
+  overflow-wrap:anywhere;
+}
+.wb-recipes>p {text-wrap:pretty;}
+.wb-recipes>div.wb-setting-actions {padding-block:var(--sp-1);}
+.wb-recipes>div.wb-setting-actions small {font-variant-numeric:tabular-nums;}
+.wb-recipes ul {list-style:none;margin:0;padding:0;}
+.wb-recipes li {
+  display:flex;
+  gap:var(--sp-3);
+  align-items:center;
+  padding:var(--sp-3);
+  border-bottom:1px solid var(--print-rule);
+  transition:background-color var(--print-ease);
+}
+.wb-recipe-text {
+  text-align:start;
+  cursor:pointer;
+  flex:1;
+  overflow-wrap:anywhere;
+  min-width:0;
+  color:inherit;
+  background:none;
+  border:0;
+  padding:var(--sp-2);
+  border-radius:var(--r-md);
+}
+.wb-recipe-text p {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.wb-recipes li:hover {background:var(--print-hover);}
+.wb-recipes li[data-selected] {background:var(--print-soft);}
+.wb-recipes li[data-selected] .wb-recipe-text strong {color:var(--wb-ink);}
+.wb-recipe-text strong {
+  display:block;
+  font-size:max(14px,var(--ui-font-size));
+  font-weight:600;
+  line-height:1.45;
+  margin-block-end:var(--sp-1);
+}
+.wb-recipe-text small {display:block;margin-top:var(--sp-1);font-variant-numeric:tabular-nums;}
+.wb-recipe-text:focus-visible {outline:2px solid var(--wb-ink);outline-offset:2px;}
+.wb-recipe-text {scroll-margin-block:12px;}
+@media(prefers-reduced-motion:reduce) {
+  .wb-recipes li {transition:none;}
+}
+@media(forced-colors:active) {
+  .wb-recipes li[data-selected] {outline:1px solid Highlight;outline-offset:-1px;}
+}
+
+.wb-desktop [role="alert"],.wb-recipe-form [role="alert"] {color:var(--color-danger);}
+.wb-recipe-form {max-height:min(61dvh,670px);overflow:auto;overscroll-behavior:contain;padding-inline-end:var(--sp-2);}
+.wb-recipe-form p {margin:var(--sp-1) 0 var(--sp-2);}

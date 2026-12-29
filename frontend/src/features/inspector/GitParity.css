@@ -1,0 +1,234 @@
+/* 同尺寸截图测量：文件图标起点 20px、文件名 44px、状态字母跟随右边界。
+   只复原 Git 工具，不覆盖通用文件树或其他面板。 */
+.wb-shell .wb-git .gp-row-main { gap:8px; border-radius:0; }
+.wb-shell .wb-git .gp-row-main .gp-state {
+  order:0; flex:0 0 16px; width:16px; height:16px; margin-inline:2px 0; padding:0;
+  background:none; border-radius:0; color:var(--gp-muted);
+  font:600 11px/16px var(--font-mono);
+}
+.wb-shell .wb-git .gp-row-main .gp-state.is-m {color:var(--warning)}
+.wb-shell .wb-git .gp-row-main .gp-state.is-a {color:var(--success)}
+.wb-shell .wb-git .gp-row-main .gp-state.is-d {color:var(--error)}
+.wb-shell .wb-git .gp-row-main .gp-state:is(.is-r,.is-c) {color:var(--info)}
+.wb-shell .wb-git .gp-views .ui-seg-item {display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.wb-shell .wb-git .gp-commit .n-input {
+  height:64px; min-height:64px; background:var(--bg-panel); color:var(--text-1); border-radius:var(--r-md);
+  --n-color:var(--bg-panel);--n-color-focus:var(--bg-panel);--n-text-color:var(--text-1);
+}
+.wb-shell .wb-git .gp-commit .n-input :is(.n-input__textarea-el,.n-input__textarea-mirror) { padding:8px 0; }
+.wb-shell .wb-git .gp-commit .n-input textarea { resize:none; }
+.wb-shell .wb-git .gp-commit .n-input__textarea {resize:none}
+.wb-shell .wb-git .gp-commit .n-input .n-input__border {border-color:var(--border)}
+.wb-shell .wb-git .gp-commit .n-input .n-input__state-border {border-color:transparent}
+.wb-shell .wb-git .gp-commit .n-input:focus-within .n-input__state-border {border-color:var(--border-strong)}
+.wb-shell .wb-git .gp-commit-actions { display:inline-flex; align-items:center; gap:4px; flex:none; }
+.wb-shell .wb-git .gp-commit-actions > .n-button:not(.gp-more-btn) {height:28px; padding-inline:12px}
+.wb-shell .wb-git .gp-commit-actions > .gp-more-btn {
+  width:28px; height:28px; padding:0; border-radius:var(--r-md);
+  box-shadow:inset 0 0 0 1px var(--border); color:var(--text-2); background:var(--bg-panel);
+}
+.wb-shell .wb-git .gp-commit-actions > .gp-more-btn:hover:not(:disabled) {
+  background:var(--bg-hover); color:var(--text-1);
+}
+.wb-shell .wb-git .gp-commit-guidance .n-button,
+.wb-shell .wb-git .gp-commit-actions>.n-button--default-type:not(.gp-more-btn) {
+  box-shadow:inset 0 0 0 1px var(--border);color:var(--text-1);
+}
+@media (forced-colors:active){.wb-shell .wb-git .gp-row-main .gp-state {color:CanvasText}}
+
+/* 常规模式按旧版显示文件头、行号和代码；并排与跳转留作按需操作。 */
+.wb-shell .wb-git .gp-diff-actions {justify-content:flex-start; padding:4px; gap:4px; background:var(--bg-panel)}
+.wb-shell .wb-git .gp-diff-actions .n-button {margin-inline-start:0; padding-inline:8px; flex:0 0 auto; height:24px; box-shadow:inset 0 0 0 1px var(--border)}
+.wb-git .wb-git-diff .gp-diff.ni-compare {padding:0; position:relative; background:var(--bg-panel)}
+.wb-git .gp-diff .git-diff-tools {position:absolute; top:2px; right:4px; z-index:2}
+.wb-git .gp-diff .git-diff-tools summary {cursor:pointer; display:block; padding:1px 5px; border-radius:var(--r-md); background:var(--bg-panel); opacity:0.72; line-height:16px; transition:opacity var(--dur-1);}
+.wb-git .gp-diff :is(.git-diff-tools[open],.git-diff-tools:focus-within) summary,
+.wb-git .gp-diff:hover .git-diff-tools summary {opacity:1}
+.wb-git .gp-diff .git-diff-tools[open] {border:1px solid var(--border); background:var(--bg-panel); border-radius:var(--r-lg); box-shadow:0 2px 8px rgb(0 0 0 / 8%);}
+.wb-git .gp-diff .ni-diff-nav {position:static; padding:3px; gap:4px}
+.wb-git .gp-diff .ni-diff-text {display:block; font:inherit}
+.wb-git .gp-diff .ni-hunk {padding:0 8px; border-radius:0; background:var(--gp-surface-sunken); }
+.wb-git .gp-diff .ni-hunk button {min-height:0; height:22px; padding-inline:8px; box-shadow:inset 0 0 0 1px var(--border)}
+.wb-git .gp-diff .git-diff-headers>.gp-diff-line {min-height:0;}
+.wb-git .gp-diff .gp-diff-number{font-variant-numeric:tabular-nums}
+/* 优化 Git 面板各标签页（变更、分支、历史、储藏）内部卡片与列表层次 */
+/* plan-r0108-13：.gp-section 改用 overflow: clip（保圆角且不破坏 .gp-section-head position:sticky 吸顶）；
+ * 吸顶头改为纯色不透明 var(--bg-panel)；.gp-section-body 归零左侧历史 32px 缩进释放 42px 文件名宽度。 */
+.wb-shell .wb-git .gp-section { margin:8px 10px; border:1px solid var(--border); border-radius:var(--r-lg); background:var(--bg-panel); overflow:clip; }
+.wb-shell .wb-git .gp-section-head { position:sticky; top:0; z-index:2; padding:7px 10px; background:var(--bg-panel); border-bottom:0; font-size:12px; font-weight:600; line-height:1.45; color:var(--text-2); display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.wb-shell .wb-git .gp-section-head:has(.gp-section-title[aria-expanded="true"]) { border-bottom:1px solid var(--border); }
+.wb-shell .wb-git .gp-section-body { padding:0; }
+.wb-shell .wb-git .gp-section-actions { display:inline-flex; align-items:center; gap:4px; flex:none; }
+.wb-shell .wb-git .gp-more-btn { width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; padding:0; border-radius:var(--r-md); color:var(--text-2); }
+.wb-shell .wb-git .gp-row { padding:6px 10px; border-radius:0; line-height:1.45; transition:background var(--dur-1, 80ms) var(--ease-standard, ease); }
+.wb-shell .wb-git .gp-row-wrap + .gp-row-wrap > .gp-row { border-top:1px solid color-mix(in oklab, var(--border) 60%, transparent); }
+.wb-shell .wb-git .gp-row:hover { background:var(--bg-hover); }
+.wb-shell .wb-git .gp-subview-scroll,
+.wb-shell .wb-git .gp-history { padding:0 10px 8px; margin-top:8px; display:flex; flex-direction:column; gap:8px; }
+.wb-shell .wb-git .gp-cv { padding:0; flex:none; display:flex; flex-direction:column; gap:10px; min-width:0; }
+.wb-shell .wb-git .gp-cv-nav {
+  position:sticky; top:0; z-index:4; display:flex; align-items:center; gap:8px;
+  padding:6px 2px 8px; background:var(--bg-panel); border-bottom:1px solid var(--border);
+}
+.wb-shell .wb-git .gp-cv-nav-sha {
+  font-family:var(--font-mono); font-size:11px; color:var(--text-2);
+  background:var(--bg-subtle, var(--print-wash)); padding:2px 6px; border-radius:var(--r-sm);
+}
+.wb-shell .wb-git .gp-cv-content { display:flex; flex-direction:column; gap:10px; min-width:0; }
+.wb-shell .wb-git .gp-cv-card {
+  padding:12px 14px; border:1px solid var(--border); border-radius:var(--r-lg);
+  background:var(--bg-panel); display:flex; flex-direction:column; gap:8px;
+}
+.wb-shell .wb-git .gp-cv-subject { font-size:14px; font-weight:600; line-height:1.45; color:var(--text-1); overflow-wrap:anywhere; }
+.wb-shell .wb-git .gp-cv-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; font-size:12px; color:var(--text-2); line-height:1.5; }
+.wb-shell .wb-git .gp-cv-body {
+  margin:2px 0 0; padding:8px 10px; border-radius:var(--r-md);
+  background:var(--bg-subtle, var(--print-wash)); font:12px/1.55 var(--font-mono);
+  white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text-2); max-height:180px; overflow:auto;
+}
+.wb-shell .wb-git .gp-cv-stat {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:2px 4px; font-size:12px; font-weight:600; color:var(--text-2);
+}
+.wb-shell .wb-git .gp-cv-files {
+  list-style:none; margin:0; padding:0; border:1px solid var(--border);
+  border-radius:var(--r-lg); background:var(--bg-panel); overflow:clip;
+}
+.wb-shell .wb-git :is(.gp-cv-files,.gp-stash-files) > li { display:flex; flex-direction:column; width:100%; min-width:0; }
+.wb-shell .wb-git :is(.gp-cv-files,.gp-stash-files) > li + li { border-top:1px solid color-mix(in oklab, var(--border) 60%, transparent); }
+/* plan-fix19-24：历史详情文件行铺满整宽，长路径自动省略而非被容器硬切。 */
+.wb-shell .wb-git .gp-cv-file {
+  display:flex; align-items:center; gap:8px; width:100%; max-width:100%; min-width:0; scroll-margin-block:46px 164px;
+  box-sizing:border-box; padding:8px 10px; border:0; border-radius:0;
+  background:transparent; color:inherit; font:inherit; line-height:1.5; text-align:left; cursor:pointer;
+  transition:background var(--dur-1, 140ms) ease;
+}
+.wb-shell .wb-git .gp-cv-file:hover { background:var(--bg-hover); }
+.wb-shell .wb-git .gp-cv-file.is-active { background:var(--action-tint, var(--bg-hover)); color:var(--action-ink, var(--text-1)); }
+.wb-shell .wb-git .gp-cv-file .gp-file-ic { flex:none; display:inline-flex; align-items:center; }
+.wb-shell .wb-git .gp-cv-file .gp-name { flex:0 1 auto; max-width:56%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.wb-shell .wb-git .gp-cv-file .gp-dir { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-3); font-size:11.5px; }
+.wb-shell .wb-git .gp-cv-file :is(.gp-state,.gp-cv-count) { flex:none; }
+
+/* plan-fix19-24：分支/标签徽章统一采用清爽圆角胶囊，去掉老版 monospace 灰块违和感。 */
+.wb-shell .wb-git .gp-ref {
+  display:inline-flex; align-items:center; flex:none; max-width:160px; height:18px;
+  padding:0 7px; border-radius:999px; border:1px solid var(--border);
+  background:color-mix(in oklab, var(--text-1) 5%, transparent); color:var(--text-2);
+  font-family:var(--font-sans); font-size:11px; font-weight:500; line-height:1;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.wb-shell .wb-git .gp-ref.is-branch {
+  color:var(--success);
+  background:color-mix(in oklab, var(--success) 11%, transparent);
+  border-color:color-mix(in oklab, var(--success) 24%, transparent);
+}
+.wb-shell .wb-git .gp-ref.is-head {
+  color:var(--accent);
+  background:color-mix(in oklab, var(--accent) 11%, transparent);
+  border-color:color-mix(in oklab, var(--accent) 24%, transparent);
+}
+.wb-shell .wb-git .gp-ref.is-remote {
+  color:var(--info);
+  background:color-mix(in oklab, var(--info) 11%, transparent);
+  border-color:color-mix(in oklab, var(--info) 24%, transparent);
+}
+.wb-shell .wb-git .gp-ref.is-tag {
+  color:var(--warning);
+  background:color-mix(in oklab, var(--warning) 11%, transparent);
+  border-color:color-mix(in oklab, var(--warning) 24%, transparent);
+}
+
+/* plan-fix19-24：分支列表卡片增加清晰呼吸间距，当前分支柔和高亮。 */
+.wb-shell .wb-git .gp-list { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
+.wb-shell .wb-git .gp-list-row,
+.wb-shell .wb-git .gp-hist-row,
+.wb-shell .wb-git .gp-stash-card {
+  padding:9px 11px;
+  border:1px solid var(--border);
+  border-radius:var(--r-md);
+  background:var(--bg-panel);
+  transition:background var(--dur-1, 140ms) ease, border-color var(--dur-1, 140ms) ease;
+}
+.wb-shell .wb-git .gp-list-row.is-current {
+  background:color-mix(in oklab, var(--success) 6%, var(--bg-panel));
+  border-color:color-mix(in oklab, var(--success) 26%, var(--border));
+}
+.wb-shell .wb-git .gp-list-row:hover,
+.wb-shell .wb-git .gp-hist-row:hover,
+.wb-shell .wb-git .gp-stash-card:hover {
+  background:var(--bg-hover);
+  border-color:var(--border-strong, var(--border));
+}
+.wb-shell .wb-git .gp-list-title { display:flex; align-items:center; gap:6px; min-width:0; }
+.wb-shell .wb-git .gp-list-title .gp-mono-ellipsis { font-weight:550; font-size:13px; color:var(--text-1); }
+.wb-shell .wb-git .gp-list-meta { display:flex; align-items:center; gap:6px; min-width:0; margin-top:2px; font-size:11.5px; color:var(--text-3); }
+
+/* plan-fix19-24：重写贮藏卡片布局，箭头与文字同行居中对齐、消息作主标题、ref/分支/时间整齐成次行。 */
+.wb-shell .wb-git .gp-stash-list { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.wb-shell .wb-git .gp-stash-item {
+  border:1px solid var(--border); border-radius:var(--r-lg); background:var(--bg-panel);
+  overflow:clip; transition:border-color var(--dur-1, 140ms) ease, background var(--dur-1, 140ms) ease;
+}
+.wb-shell .wb-git .gp-stash-item:hover { border-color:var(--border-strong, var(--border)); }
+.wb-shell .wb-git .gp-stash-item.is-open { background:var(--bg-panel); border-color:var(--border-strong, var(--border)); }
+.wb-shell .wb-git .gp-stash-head {
+  display:flex; align-items:center; gap:8px; padding:10px 10px 10px 12px; min-width:0;
+}
+.wb-shell .wb-git .gp-stash-head:hover { background:var(--bg-hover); }
+.wb-shell .wb-git .gp-stash-toggle {
+  display:flex; align-items:center; gap:8px; flex:1 1 auto; min-width:0;
+  padding:0; border:0; background:transparent; color:inherit; font:inherit;
+  text-align:left; cursor:pointer;
+}
+.wb-shell .wb-git .gp-stash-caret {
+  flex:none; display:inline-flex; align-items:center; justify-content:center;
+  width:16px; height:16px; color:var(--text-3);
+  transition:transform var(--dur-2, 160ms) var(--ease-standard, ease);
+}
+.wb-shell .wb-git .gp-stash-caret.is-open { transform:rotate(90deg); color:var(--text-1); }
+.wb-shell .wb-git .gp-stash-info { display:grid; gap:4px; flex:1 1 auto; min-width:0; text-align:left; }
+.wb-shell .wb-git .gp-stash-msg {
+  display:block; font-size:13px; font-weight:550; line-height:1.4; color:var(--text-1);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.wb-shell .wb-git .gp-stash-top {
+  display:flex; align-items:center; flex-wrap:wrap; gap:4px 6px; min-width:0;
+  font-size:11px; color:var(--text-3); line-height:1.35;
+}
+.wb-shell .wb-git .gp-stash-ref {
+  font-family:var(--font-mono); font-size:11px; color:var(--text-2); flex:none;
+}
+.wb-shell .wb-git .gp-stash-ops { display:inline-flex; align-items:center; gap:2px; flex:none; }
+.wb-shell .wb-git .gp-stash-detail {
+  padding:8px 12px 10px; border-top:1px solid var(--border-light, var(--border));
+  background:color-mix(in oklab, var(--text-1) 1.5%, var(--bg-panel));
+}
+.wb-shell .wb-git .gp-commit {
+  margin:8px 10px;
+  padding:10px 12px;
+  border:1px solid var(--border);
+  border-radius:var(--r-lg);
+  background:var(--bg-panel);
+}
+@media (hover:none) {.wb-git .gp-diff .git-diff-tools summary {opacity:1}}
+
+/* plan-core4-1228：间距留在滚动区外，窄栏防止列表收缩与吸顶头露底。 */
+.wb-shell .wb-git .gp-subview-scroll > * { flex:none; min-width:0; }
+.wb-shell .wb-git .gp-group-head { margin:0; background:var(--bg-panel); }
+.wb-shell .wb-git .gp-stash-list { grid-template-columns:minmax(0,1fr); }
+.wb-shell .wb-git .gp-stash-stat,
+.wb-shell .wb-git .gp-diff-note { display:flex; align-items:center; flex-wrap:wrap; gap:8px; line-height:1.55; overflow-wrap:anywhere; }
+.wb-shell .wb-git .gp-stash-stat { justify-content:space-between; }
+.wb-shell .wb-git .gp-cv-file .gp-cv-count { margin-inline-start:auto; }
+.wb-shell .wb-git .gp-diff-inline { min-width:0; }
+.wb-shell .wb-git .gp-diff-actions { flex-wrap:wrap; }
+.wb-shell .wb-git .gp-diff .ni-diff-nav { flex-wrap:wrap; }
+.wb-shell .wb-git .gp-diff .git-diff-tools { max-width:calc(100% - 8px); }
+
+/* plan-core4-1228：浏览器会跟随旧差异节点锚定滚动，把新选中的文件推到吸顶栏背后。 */
+.wb-shell .wb-git :is(.gp-history,.gp-subview-scroll,.gp-body) { overflow-anchor:none; }
+.wb-shell .wb-git .git-diff-headers > .gp-diff-line:first-child { padding-inline-end:34px; }
+.wb-shell .wb-git .gp-row-wrap:has(> .gp-row:not(.is-active)) .gp-diff-inline,
+.wb-shell .wb-git li:has(> .gp-cv-file:not(.is-active)) .gp-diff-inline { pointer-events:none; }
+.wb-shell .wb-git .gp-row { scroll-margin-block:46px 144px; }

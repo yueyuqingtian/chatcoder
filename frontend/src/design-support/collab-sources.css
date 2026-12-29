@@ -1,0 +1,142 @@
+/* 接入页：一处比较三个来源，一处说明三种分工。真实路径可折行，不靠悬浮提示才能读完。 */
+/* plan-r0108-15：接入页与协作页卡片边框、标题均改用中性令牌，避免整页随主题色变绿。 */
+.wb-collaboration {
+  --cc-page-rule: var(--border-hover, var(--border));
+  --cc-page-choice: var(--bg-hover);
+}
+.wb-collaboration .cc-source-list {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  margin: var(--sp-2) 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+  border-block: 1px solid var(--border-light, var(--border));
+}
+.wb-collaboration .cc-source-list li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-3);
+  overflow-wrap: anywhere;
+}
+.wb-collaboration .cc-source-list li + li { border-inline-start: 1px solid var(--border-light, var(--border)); }
+.wb-collaboration .cc-source-heading {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  justify-content: space-between;
+  align-items: center;
+}
+.wb-collaboration .cc-source-heading strong { font-size: var(--ui-font-size); font-weight: 620; color: var(--text-1); }
+.wb-collaboration .cc-source-list li[data-ready=true] .cc-source-heading strong { color: var(--text-1); }
+.wb-collaboration :is(.cc-source-list,.cc-starting-mode) p,
+.wb-collaboration .cc-mode-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: max(12px,var(--print-label));
+  line-height: 1.55;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.wb-collaboration .cc-custom-cli { margin-top: var(--sp-2); }
+.wb-collaboration .cc-starting-choices {
+  display: grid;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+  margin-block-start: var(--sp-3);
+  grid-template-columns: repeat(3,minmax(0,1fr));
+}
+.wb-collaboration .cc-starting-option.n-button {
+  height: auto;
+  min-width: 0;
+  padding: var(--sp-3);
+  justify-content: start;
+  align-items: start;
+  color: var(--text-1);
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: var(--r-md);
+}
+.wb-collaboration .cc-starting-option .n-button__content {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  min-width: 0;
+  width: 100%;
+  text-align: start;
+  line-height: 1.55;
+  gap: var(--sp-1);
+}
+.wb-collaboration .cc-mode-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  font-size: var(--ui-font-size);
+  line-height: 1.45;
+  font-weight: 570;
+  white-space: normal;
+}
+.wb-collaboration .cc-starting-option[aria-pressed=true] {
+  background: var(--cc-page-choice);
+  border-color: var(--cc-page-rule);
+}
+.wb-collaboration [aria-pressed=true] .cc-mode-title { color: var(--text-1); font-weight: 640; }
+.wb-collaboration [aria-pressed=true] .cc-mode-title::after {
+  content: "";
+  width: 5px;
+  height: 10px;
+  margin-inline-start: auto;
+  margin-inline-end: var(--sp-1);
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  transform: translateY(-1px) rotate(42deg);
+}
+.wb-collaboration :is(.cc-custom-toggle,.cc-starting-option):focus-visible {
+  outline: 2px solid var(--wb-ink);
+  outline-offset: 2px;
+}
+/* 顶部六个入口按实际列宽对齐。过窄时降至两列，不藏最后两项或改变 Tab 顺序。 */
+@container collaboration (max-width: 462px) {
+  .wb-collaboration > .wb-setting-actions > [role=group] {
+    display: grid;
+    flex: 1 1 100%;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    grid-auto-rows: minmax(32px,auto);
+    gap: var(--sp-1);
+  }
+  .wb-collaboration > .wb-setting-actions > [role=group] .n-button {
+    min-width: 0;
+    min-height: 32px;
+    padding-inline: 2px;
+    font-size: clamp(12px,5.6cqi,var(--ui-font-size));
+  }
+}
+@container collaboration (max-width: 220px) {
+  .wb-collaboration > .wb-setting-actions > [role=group] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container collaboration (max-width: 610px) {
+  .wb-collaboration .cc-source-list,.wb-collaboration .cc-starting-choices {
+    grid-template-columns: minmax(0,1fr);
+  }
+  .wb-collaboration .cc-source-list li { flex-direction: row; flex-wrap: wrap; padding-inline: 0; align-items: center; }
+  .wb-collaboration .cc-source-list li p { flex: 1 1 116px; margin: 0; }
+  .wb-collaboration .cc-source-list li + li { border-inline-start: none; border-block-start: 1px solid var(--border-light, var(--border)); }
+  .wb-collaboration .cc-custom-cli .wb-setting-row .wb-setting-actions { width: 100%; }
+  .wb-collaboration .cc-custom-cli .wb-setting-row .n-input { width: 100%; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-collaboration .cc-starting-option {
+    transition: background-color var(--print-ease),border-color var(--print-ease);
+  }
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-collaboration .cc-custom-cli,
+  :root:not([data-motion=off],[data-motion=reduced]) .wb-collaboration .wb-collab-section {
+    animation: cc-collab-entry var(--dur-2) var(--ease-standard);
+  }
+}
+@keyframes cc-collab-entry { from { opacity: .76; translate: 0 3px; } }
+@media (forced-colors:active) {
+  .wb-collaboration .cc-starting-option[aria-pressed=true] { border-color: Highlight; }
+}

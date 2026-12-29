@@ -1,0 +1,64 @@
+/* 协作成员是对话正文而非设置日志，只在成员列表屏蔽 .desk-log article 的通用样式。 */
+.co-shell-workspace .co-replies > .co-job-card.co-article-body {
+  padding-block:0;
+  border-block-end:0;
+}
+.co-shell-workspace .co-replies > .co-job-card + .co-job-card {
+  padding-block-start:18px;
+  border-block-start:1px solid var(--border-light);
+}
+.co-shell-workspace .co-replies .co-error-card {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:10px; padding:8px 12px; border-radius:var(--r-md);
+  background:var(--error-soft); color:var(--error);
+  font-size:12.5px; line-height:1.55;
+}
+.co-shell-workspace .co-replies .co-failure-copy {
+  flex:1 1 16em; min-inline-size:0; white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.co-shell-workspace .co-replies .co-failure-copy > strong {
+  display:block; font-weight:600;
+}
+.co-shell-workspace .co-replies .co-error-card .n-button {
+  font-size:var(--fs-xs);
+}
+.co-shell-workspace .co-replies .co-meta .co-foot-key {
+  min-block-size:24px;
+}
+
+/* 失败且没有已呈现回复时，沿用旧身份行至告警的双间距，无需渲染空正文。 */
+.co-shell-workspace .co-replies .co-byline + .co-error-card {
+  margin-block-start:var(--co-rhythm,10px);
+}
+
+/* 已完成协作正文沿用用户的会话行高；不改右侧历史、思考、工具结果或普通消息流。 */
+.co-shell-workspace .co-replies .co-job-card[data-state="done"] .turn-agent-text > .co-md-body.ntr-markup {
+  line-height:var(--chat-line-height,1.62);
+}
+
+/* 只校正房间默认写作面；带附件/引用或正在拖放时保留原资源区网格。 */
+.co-shell-workspace .co-shell-composer.co-bottom {
+  background:transparent;
+  row-gap:6px;
+}
+.co-shell-workspace .co-shell-composer-inner.co-composer:not(:has(> :is(.co-staged-resources,.co-forward-quote,.composer-drop-hint))) {
+  row-gap:0;
+}
+/* 旧协作页由成员阅读面提供石墨底；透明 footer 不再露出通用中性灰。 */
+:root[data-theme="dark"]:is([data-world="graphite"],:not([data-world])) .co-shell-workspace .co-shell-main.is-room {
+  background-color:var(--graphite-center-canvas);
+}
+
+/* 只对齐发言者与本轮资源：旧消息列留 12px 滚动槽及两侧各一线。
+ * 随实际滚动槽、当前列宽上限缩放；不移动回复、手柄、编辑区或只读恢复视图。 */
+.co-shell-workspace .co-flow .co-shell-round > .co-mine {
+  --room-reserved-scroll:max(var(--scrollbar-gutter-w,12px),var(--column-gutter,0px));
+  --room-frame-edges:calc(2 * 1px);
+  --room-column-reserve:calc(var(--room-reserved-scroll) - var(--column-gutter,0px) + var(--room-frame-edges));
+  --room-column-cap:var(--content-max-w,860px);
+  --room-visible-column:calc(100cqi - 32px);
+  --room-column-before:min(var(--room-visible-column),var(--room-column-cap));
+  --room-column-after:min(calc(var(--room-visible-column) - var(--room-column-reserve)),var(--room-column-cap));
+  padding-inline-end:calc((var(--room-column-reserve) + var(--room-column-before) - var(--room-column-after)) / 2);
+  grid-template-columns:minmax(0,1fr); min-inline-size:0; row-gap:3px;
+}

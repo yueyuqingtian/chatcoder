@@ -1,0 +1,52 @@
+/* plan-core4-1228：卡片独立反馈刷新状态，固定图标槽位。超过两列宽度也优先将成对的窗口放在同一行。 */
+.wb-acct-v2.co-acct-wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;line-height:1.6;min-width:0;overflow-wrap:anywhere;color:var(--text-1);container:quota-area/inline-size}
+.wb-acct-v2 :is(small,.co-acct-empty){font-size:12px;line-height:1.6;color:var(--text-3)}
+.wb-acct-v2 .co-acct-head,.wb-acct-v2 .co-quota-section>header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.wb-acct-v2 .co-quota-section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.wb-acct-v2 .co-quota-section h2{margin:0;font-size:16px;line-height:1.5;color:var(--text-1);font-weight:600}
+.wb-acct-v2 .co-quota-section>header .co2-row{flex-wrap:wrap}
+.wb-acct-v2 .co-quota-section>header .co2-row:last-child{gap:4px}
+.wb-acct-v2 .co-acct-empty{margin:0;padding:16px;border:1px solid var(--border);border-radius:var(--r-lg)}
+.wb-acct-v2 .co-acct-list.wb-quota-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;padding:0}
+.wb-acct-v2 .co-acct-card{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);padding:16px 18px;gap:10px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--bg-panel);line-height:1.55;container:account-card/inline-size}
+.wb-acct-v2 :is(.co-acct-card-head,.co-acct-ident,.co-acct-ident-row,.co-acct-rename,.co-acct-ops,.co-quota-state,.co-acct-err,.co-quota-credits){display:flex;align-items:center;min-width:0;gap:8px}
+.wb-acct-v2 .co-acct-card-head{flex-wrap:wrap;justify-content:space-between}
+.wb-acct-v2 .co-acct-ident{flex:1 1 210px;gap:10px}
+.wb-acct-v2 .co-account-avatar{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:999px;background:color-mix(in oklab,var(--accent) 10%,var(--bg-elevated));font-size:15px;font-weight:600}
+.wb-acct-v2 .co-acct-ident-text{flex:1;min-width:0}
+.wb-acct-v2 .co-acct-ident-row{gap:2px;flex-wrap:nowrap}
+.wb-acct-v2 .co-acct-ident-row strong{font-size:14px;overflow-wrap:anywhere;font-weight:600;line-height:1.5}
+.wb-acct-v2 .co-acct-ident-text small{display:block;overflow-wrap:anywhere;white-space:normal}
+.wb-acct-v2 .co-acct-ops{gap:2px;flex:none;margin-inline-start:auto}
+.wb-acct-v2 .co-acct-rename{gap:4px;flex-wrap:nowrap}
+.wb-acct-v2 .co-acct-rename .n-input{min-width:0}
+.wb-acct-v2 .co-quota-state,.wb-acct-v2 .co-quota-credits{flex-wrap:wrap;gap:6px;font-size:12px}
+.wb-acct-v2 .co-quota-state>span,.wb-acct-v2 .co-quota-credits>span{background:var(--bg-hover);border-radius:999px;padding:2px 8px;line-height:1.55;color:var(--text-2)}
+.wb-acct-v2 .co-quota-state>small{margin-inline-start:auto}
+.wb-acct-v2 .co-quota-state [data-state="正常"]{color:var(--success,#168463);background:color-mix(in oklab,var(--success,#168463) 9%,var(--bg-panel))}
+.wb-acct-v2 .co-quota-state [data-state="偏低"]{color:var(--warning,#b26c13)}
+.wb-acct-v2 .co-quota-state :is([data-state="耗尽"],[data-state="未授权"],[data-state="刷新失败"]),.wb-acct-v2 [role=alert],.wb-acct-v2 .co-quota-credits .is-limited{color:var(--error)}
+.wb-acct-v2 .co-acct-err{justify-content:space-between;font-size:12px;line-height:1.6}
+.wb-acct-v2 .co-quota-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.wb-acct-v2 .co-quota-window{display:grid;align-content:start;gap:8px;min-width:0;padding:12px 14px;border-radius:var(--r-lg);background:color-mix(in oklab,var(--text-1) 3.5%,var(--bg-panel));font-size:13px;line-height:1.6}
+.wb-acct-v2 .co-quota-window>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;justify-content:space-between}
+.wb-acct-v2 .co-quota-window strong{font-size:20px;font-variant-numeric:tabular-nums;line-height:1.3;font-weight:600}
+.wb-acct-v2 .co-quota-bar{height:6px;overflow:hidden;background:color-mix(in oklab,var(--text-1) 9%,var(--bg-panel));border-radius:999px}
+.wb-acct-v2 .co-quota-bar span{display:block;height:100%;background:var(--success,#22966e);border-radius:inherit;transition:width var(--dur-3),background var(--dur-2)}
+.wb-acct-v2 [data-tone=warn] .co-quota-bar span{background:var(--warning,#d18a23)}
+.wb-acct-v2 [data-tone=danger] .co-quota-bar span{background:var(--error)}
+.wb-acct-v2 .is-detail{margin-block:8px}
+.wb-acct-v2 .is-detail .co-quota-window{padding:8px 10px;gap:5px;font-size:12px}
+.wb-acct-v2 .is-detail strong{font-size:14px}
+.wb-acct-v2 .co-quota-more>.btn{font-size:12px}
+.wb-acct-v2 .btn-ghost{background:transparent;box-shadow:none;border-color:transparent}
+.wb-acct-v2 .btn-ghost:hover{background:var(--bg-hover)}
+@container account-card (max-width:405px){
+  .wb-acct-v2 .co-quota-grid{grid-template-columns:minmax(0,1fr);gap:8px}
+  .wb-acct-v2 .co-quota-state>small{margin-inline-start:0;width:100%}
+  .wb-acct-v2 .co-quota-window{padding:10px;gap:6px}
+}
+@container quota-area (max-width:500px){
+  .wb-acct-v2 .co-acct-card{padding:12px}
+  .wb-acct-v2 .co-quota-section>header .co2-row:last-child{width:100%;justify-content:flex-end}
+}
