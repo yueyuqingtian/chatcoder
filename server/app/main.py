@@ -53,6 +53,7 @@ from app.gateway.routers import (
     workspace,
 )
 from app.gateway.ws import ws_router
+from app.persistence.desktop_boot import take_startup_watch
 
 
 def repair_stale_rows(s) -> tuple[int, int]:
@@ -106,17 +107,20 @@ def repair_stale_rows(s) -> tuple[int, int]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logging(debug=settings.debug)
-    # 初始化数据库 + 幂等种子
+    # 桌面已完成首轮；只有同一进程、同一次启动且只读观察值未变才省去重复步骤。
+    watch = take_startup_watch(app)
     try:
         from app.persistence.database import init_db, async_session_factory
         from app.persistence.migrations import run_migrations
         from app.persistence.seed import seed
 
-        await init_db()
+        if watch.repeat():
+            await init_db()
         await collaboration.runtime.recover()
         # 幂等补列(与打包入口 run_server.py 保持一致)
         async with async_session_factory() as db:
-            await run_migrations(db)
+            if watch.repeat():
+                await run_migrations(db)
             from sqlalchemy import select
             from app.persistence.models.turn import Turn
             from app.persistence.models.task import Task
@@ -171,7 +175,9 @@ async def lifespan(app: FastAPI):
                 import logging as _lg2
 
                 _lg2.getLogger(__name__).warning("启动修复：残留行收尾失败（不阻塞启动）", exc_info=True)
-        await seed()
+        if watch.repeat():
+            await seed()
+        watch.close()
         # plan-20261106-ta3-080：远端登录态校验不占用应用启动关键路径。
         from app.auth.ta3.session import validate_sessions
         import asyncio
@@ -186,9 +192,10 @@ async def lifespan(app: FastAPI):
             from app.services import skill_service
             from app.services import project_service
 
-            _projects = await project_service.list_projects(db)
-            _ws = (getattr(_projects[0], "path", None) or None) if _projects else None
-            _res = await skill_service.sync_scanned_skills(db, _ws)
+            async with async_session_factory() as scan_db:
+                _projects = await project_service.list_projects(scan_db)
+                _ws = (getattr(_projects[0], "path", None) or None) if _projects else None
+                _res = await skill_service.sync_scanned_skills(scan_db, _ws)
             logging.getLogger(__name__).info("启动技能扫描完成: %s", _res)
         except Exception:  # noqa: BLE001
             import logging
@@ -203,7 +210,8 @@ async def lifespan(app: FastAPI):
 
             from app.services import worktree_service
 
-            _res = await worktree_service.cleanup_stale_worktrees(db)
+            async with async_session_factory() as cleanup_db:
+                _res = await worktree_service.cleanup_stale_worktrees(cleanup_db)
             if _res.get("cleaned"):
                 logging.getLogger(__name__).info("启动工作树自愈完成: %s", _res)
         except Exception:  # noqa: BLE001
@@ -251,6 +259,8 @@ async def lifespan(app: FastAPI):
         import logging
 
         logging.getLogger(__name__).exception("数据库初始化失败: %s", e)
+    finally:
+        watch.close()
     yield
     await collaboration.runtime.shutdown()
     if "ta3_validation" in locals():
@@ -318,6 +328,11 @@ async def lifespan(app: FastAPI):
     except Exception:
         logging.getLogger(__name__).debug("shutdown desktop core failed", exc_info=True)
 
+    from app.persistence.database import engine, io_engine
+    if io_engine is not engine:
+        await io_engine.dispose()
+    await engine.dispose()
+
 
 def create_app() -> FastAPI:
     app = FastAPI(
@@ -328,6 +343,8 @@ def create_app() -> FastAPI:
         debug=settings.debug,
     )
 
+    from app.core.http_stats import HttpStats
+    app.add_middleware(HttpStats)
     if settings.cors_allow_all:
         app.add_middleware(
             CORSMiddleware,
@@ -378,60 +395,61 @@ def create_app() -> FastAPI:
         )
 
     # 路由
+    from app.gateway.api_groups import include_api
+    # First hits have no preceding API groups to eliminate.
     app.include_router(projects.router, prefix="/api", tags=["projects"])
-    app.include_router(sessions.router, prefix="/api", tags=["sessions"])
+    include_api(app, sessions.router, tags=["sessions"])
     # plan-156-619 S10：后续任务建议（消息流底部卡片）
-    app.include_router(suggestions.router, prefix="/api", tags=["suggestions"])
-    app.include_router(git.router, prefix="/api", tags=["git"])
+    include_api(app, suggestions.router, tags=["suggestions"])
+    include_api(app, git.router, tags=["git"])
     # plan-20261014-fix4：归档页批量永久删除（项目 / 会话及全部关联数据，一次请求完成）
-    app.include_router(archive.router, prefix="/api", tags=["archive"])
-    app.include_router(turns.router, prefix="/api", tags=["turns"])
-    app.include_router(models.router, prefix="/api", tags=["models"])
-    app.include_router(providers.router, prefix="/api", tags=["providers"])
-    app.include_router(scheduled.router, prefix="/api", tags=["scheduled"])
-    app.include_router(profiles.router, prefix="/api", tags=["profiles"])
-    app.include_router(permission_profiles.router, prefix="/api", tags=["permission-profiles"])
-    app.include_router(exec_policy.router, prefix="/api", tags=["exec-policy"])
-    app.include_router(hooks.router, prefix="/api", tags=["hooks"])
-    app.include_router(memories.router, prefix="/api", tags=["memories"])
-    app.include_router(plugins.router, prefix="/api", tags=["plugins"])
+    include_api(app, archive.router, tags=["archive"])
+    include_api(app, turns.router, tags=["turns"])
+    include_api(app, models.router, tags=["models"])
+    include_api(app, providers.router, tags=["providers"])
+    include_api(app, scheduled.router, tags=["scheduled"])
+    include_api(app, profiles.router, tags=["profiles"])
+    include_api(app, permission_profiles.router, tags=["permission-profiles"])
+    include_api(app, exec_policy.router, tags=["exec-policy"])
+    include_api(app, hooks.router, tags=["hooks"])
+    include_api(app, memories.router, tags=["memories"])
+    include_api(app, plugins.router, tags=["plugins"])
     # plan-41-198：拓展页市场目录（内置精选 + 本机真实项）/ 已安装聚合计数
-    app.include_router(market.router, prefix="/api", tags=["market"])
+    include_api(app, market.router, tags=["market"])
     # plan-693-2868 §6.5 / §7 P5：社区微应用（只读索引 + 下载安装；发布与撤回走 Electron IPC）
-    app.include_router(community.router, prefix="/api", tags=["community"])
+    include_api(app, community.router, tags=["community"])
     # plan-693-2868 §6.5 / §7 P4：本机微应用库管理（list / detail / validate / remove / import）
-    app.include_router(microapps.router, prefix="/api", tags=["microapps"])
+    include_api(app, microapps.router, tags=["microapps"])
     # protocol 13-external-microapps §2：外置微应用只读接入（生进程与端口归 Electron 主进程）
-    app.include_router(microapps_ext.router, prefix="/api", tags=["microapps-ext"])
-    # plan-282-1441（#7/#8）：内置 MCP 的状态宿主端点（调试会话 + 数据库连接配置）
-    app.include_router(debug.router, prefix="/api", tags=["debug"])
-    app.include_router(debug.db_router, prefix="/api", tags=["db"])
+    include_api(app, microapps_ext.router, tags=["microapps-ext"])
+    # 调试路由已下线；仅保留数据库连接配置路由。
+    include_api(app, debug.db_router, tags=["db"])
     # plan-334-1661：电脑操控（操作路线管理 + 内核状态）
-    app.include_router(desktop.router, prefix="/api", tags=["desktop"])
+    include_api(app, desktop.router, tags=["desktop"])
     # plan-771-3177：内置浏览器书签与历史（跨会话全局共享）
-    app.include_router(browser_data.router, prefix="/api", tags=["browser"])
-    app.include_router(skills_mcp.router, prefix="/api", tags=["skills-mcp"])
-    app.include_router(settings_routes.router, prefix="/api", tags=["settings"])
-    app.include_router(usage.router, prefix="/api", tags=["usage"])
+    include_api(app, browser_data.router, tags=["browser"])
+    include_api(app, skills_mcp.router, tags=["skills-mcp"])
+    include_api(app, settings_routes.router, tags=["settings"])
+    include_api(app, usage.router, tags=["usage"])
     # plan-522-2209：当前未决的审批 / 提问摘要——前端建全局连接后据此重建跨会话等待索引
-    app.include_router(approvals.router, prefix="/api", tags=["approvals"])
-    app.include_router(subagents.router, prefix="/api", tags=["subagents"])
+    include_api(app, approvals.router, tags=["approvals"])
+    include_api(app, subagents.router, tags=["subagents"])
     # plan-474-2105：运行时并发上限只读接口（/api/runtime/limits）
-    app.include_router(subagents.limits_router, prefix="/api", tags=["runtime"])
-    app.include_router(workflows.router, prefix="/api", tags=["workflows"])
-    app.include_router(workflows.session_router, prefix="/api", tags=["workflows"])
-    app.include_router(ta3_auth.router, prefix="/api", tags=["ta3"])
-    app.include_router(workbuddy_auth.router, prefix="/api", tags=["workbuddy"])
-    app.include_router(trae_auth.router, prefix="/api", tags=["trae"])
-    app.include_router(kiro_auth.router, prefix="/api", tags=["kiro"])
-    app.include_router(antigravity_auth.router, prefix="/api", tags=["antigravity"])
-    app.include_router(collaboration.router, prefix="/api", tags=["collaboration"])
-    app.include_router(upload.router, prefix="/api", tags=["upload"])
-    app.include_router(diagnostics.router, prefix="/api", tags=["diagnostics"])
+    include_api(app, subagents.limits_router, tags=["runtime"])
+    include_api(app, workflows.router, tags=["workflows"])
+    include_api(app, workflows.session_router, tags=["workflows"])
+    include_api(app, ta3_auth.router, tags=["ta3"])
+    include_api(app, workbuddy_auth.router, tags=["workbuddy"])
+    include_api(app, trae_auth.router, tags=["trae"])
+    include_api(app, kiro_auth.router, tags=["kiro"])
+    include_api(app, antigravity_auth.router, tags=["antigravity"])
+    include_api(app, collaboration.router, tags=["collaboration"])
+    include_api(app, upload.router, tags=["upload"])
+    include_api(app, diagnostics.router, tags=["diagnostics"])
     # plan-248-1258 M3.2: 代码符号索引管理（索引库页面）
-    app.include_router(symbol_index.router, prefix="/api", tags=["symbol-index"])
+    include_api(app, symbol_index.router, tags=["symbol-index"])
     # plan-20261009-ui U1: 目录浏览 / 拖入文件夹定位（新建项目弹窗在无系统选择器的调试环境用）
-    app.include_router(workspace.router, prefix="/api", tags=["utils"])
+    include_api(app, workspace.router, tags=["utils"])
     app.include_router(ws_router, tags=["websocket"])
 
     # 健康检查

@@ -14,7 +14,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.persistence.models.memory import MemoryEntry
@@ -485,14 +485,7 @@ def _active(entries: list[MemoryEntry]) -> list[MemoryEntry]:
     return [e for e in entries if not _is_expired(e)]
 
 
-async def list_memories(db: AsyncSession, session_id: int | None = None,
-                        scope: str | None = None, project_id: int | None = None,
-                        include_candidate: bool = True, q: str | None = None,
-                        limit: int = 500) -> list[MemoryEntry]:
-    """列出记忆（管理面板用）。可按 scope/project 过滤；默认含候选区。
-
-    plan-memory-fix：列表有条数上限，关键词搜索放到服务端做，
-    否则上限之外的记忆永远搜不到。"""
+def _memory_panel_query(session_id, scope, project_id, include_candidate, q, limit):
     stmt = select(MemoryEntry).order_by(MemoryEntry.usage_count.desc(), MemoryEntry.generated_at.desc())
     if q and q.strip():
         stmt = stmt.where(MemoryEntry.text.contains(q.strip()))
@@ -504,8 +497,32 @@ async def list_memories(db: AsyncSession, session_id: int | None = None,
         stmt = stmt.where(MemoryEntry.project_id == project_id)
     if not include_candidate:
         stmt = stmt.where(MemoryEntry.candidate.is_(False))
-    res = await db.execute(stmt.limit(max(1, min(limit, 2000))))
-    return list(res.scalars().all())
+    return stmt.limit(max(1, min(limit, 2000)))
+
+
+async def list_memories(db: AsyncSession, session_id: int | None = None,
+                        scope: str | None = None, project_id: int | None = None,
+                        include_candidate: bool = True, q: str | None = None,
+                        limit: int = 500) -> list[MemoryEntry]:
+    """列出记忆（管理面板用）。可按 scope/project 过滤；默认含候选区。
+
+    plan-memory-fix：列表有条数上限，关键词搜索放到服务端做，
+    否则上限之外的记忆永远搜不到。"""
+    stmt = _memory_panel_query(session_id, scope, project_id, include_candidate, q, limit)
+    return list((await db.scalars(stmt)).all())
+
+
+async def list_memory_cards(db: AsyncSession, session_id: int | None = None, *,
+                            scope: str | None = None, project_id: int | None = None,
+                            include_candidate: bool = True, q: str | None = None):
+    """仅管理面板；整合、更新与检索保留完整模型，不让列表读取关键词和写入来源。"""
+    m = MemoryEntry
+    stmt = _memory_panel_query(session_id, scope, project_id, include_candidate, q, 500)
+    stmt = stmt.with_only_columns(
+        m.id, m.session_id, m.turn_id, m.text, m.kind, m.usage_count, m.last_usage_at,
+        m.generated_at, m.scope, m.project_id, m.candidate, m.expires_at, m.superseded_by,
+    )
+    return (await db.execute(stmt)).mappings().all()
 
 
 async def count_memories(db: AsyncSession, include_candidate: bool = True) -> dict[str, int]:
@@ -513,16 +530,17 @@ async def count_memories(db: AsyncSession, include_candidate: bool = True) -> di
 
     作用域页签的计数必须与当前筛选无关；此前前端用"当前已加载列表"现算，
     切换页签后其它作用域的计数会变成 0，且全部视图受列表上限截断。"""
-    stmt = select(MemoryEntry.scope, func.count()).group_by(MemoryEntry.scope)
+    # 单次累计：免 GROUP BY 临时树，未知或空作用域与旧列表一致，并入 session。
+    stmt = select(
+        func.count(),
+        func.count(case((MemoryEntry.scope == "global", 1))),
+        func.count(case((MemoryEntry.scope == "project", 1))),
+    ).select_from(MemoryEntry)
     if not include_candidate:
         stmt = stmt.where(MemoryEntry.candidate.is_(False))
-    res = await db.execute(stmt)
-    out = {"global": 0, "project": 0, "session": 0}
-    for scope, n in res.all():
-        key = scope if scope in out else "session"
-        out[key] += int(n)
-    out["all"] = out["global"] + out["project"] + out["session"]
-    return out
+    total, global_n, project_n = (await db.execute(stmt)).one()
+    return {"global": global_n, "project": project_n,
+            "session": total - global_n - project_n, "all": total}
 
 
 async def delete_memory(db: AsyncSession, memory_id: int) -> bool:

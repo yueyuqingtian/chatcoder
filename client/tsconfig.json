@@ -18,11 +18,23 @@
     "noFallthroughCasesInSwitch": true,
     "baseUrl": ".",
     "paths": {
+      "unified": ["node_modules/unified"],
+      "katex": ["node_modules/katex"],
+      "remark-parse": ["node_modules/remark-parse"],
+      "remark-gfm": ["node_modules/remark-gfm"],
+      "remark-math": ["node_modules/remark-math"],
+      "remark-rehype": ["node_modules/remark-rehype"],
+      "highlight.js": ["node_modules/highlight.js"],
+      "highlight.js/*": ["node_modules/highlight.js/*"],
+      "@xterm/*": ["node_modules/@xterm/*"],
+      "zustand/vanilla": ["node_modules/zustand/vanilla"],
+      "vue": ["node_modules/vue"],
+      "naive-ui": ["node_modules/naive-ui"],
       "@/*": ["src/*"],
       "@chatcoder/shared": ["../packages/shared/src/index.ts"],
       "@chatcoder/shared/*": ["../packages/shared/src/*"]
     }
   },
-  "include": ["src"],
+  "include": ["src", "../frontend/src"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

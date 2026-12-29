@@ -46,7 +46,16 @@ async def _git(cwd: str, *args: str, extra_env: dict | None = None) -> tuple[int
             "git", *args, cwd=cwd, env=env,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=_TIMEOUT)
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=_TIMEOUT)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            await proc.communicate()
+            raise
         return (proc.returncode,
                 stdout.decode("utf-8", errors="surrogateescape"),
                 stderr.decode("utf-8", errors="surrogateescape"))
@@ -84,11 +93,14 @@ async def detect(repo: str, ours_rev: str, theirs_rev: str) -> dict:
     if rc > 1:
         raise GitMergeUnavailable(f"git merge-tree 不可用（rc={rc}）: {(err or out)[:200]}")
 
-    parts = [p for p in out.split("\0") if p]
-    tree_oid = parts[0] if parts else ""
-    conflicted = [p for p in parts[1:] if "/" in p or "." in p]
-    # -z 输出里除首行 tree OID 外，冲突路径在最前面；后续信息段含空格描述（如 "CONFLICT (content)"）
-    conflicted = [p.replace("\\", "/") for p in conflicted if not p.startswith("CONFLICT") and " " not in p]
+    # --name-only -z 冲突路径可包含空格、可无扩展名。空字段才是机器记录与提示之间的分界。
+    parts = out.split("\0")
+    tree_oid = parts[0]
+    conflicted = []
+    for path in parts[1:]:
+        if not path:
+            break
+        conflicted.append(path)
     return {
         "clean": rc == 0,
         "exit_code": rc,
@@ -111,8 +123,14 @@ async def diff_files(repo: str, ours_rev: str, theirs_rev: str) -> list[dict]:
         i += 1
         if i >= len(toks):
             break
-        path = toks[i].replace("\\", "/")
+        path = toks[i]
         i += 1
+        # -z 模式下重命名、复制有两个路径；不消费第二个会错位解析后续全部记录。
+        if status.startswith(("R", "C")):
+            if i >= len(toks):
+                raise GitMergeUnavailable("重命名记录不完整")
+            path = toks[i]
+            i += 1
         files.append({"path": path, "status": status[:1]})
     return files
 
@@ -136,8 +154,8 @@ async def merge_file(ours: str | None, base: str | None, theirs: str | None) -> 
 
     返回码语义（这是本模块的关键修复点）：
       0 → 干净合并（content 可直接采用）
-      1 → 真冲突（content 是 git 生成的 diff3 标记）
-      >1 → git 无法处理（如二进制/参数问题）→ **不阻断**：降级为采用来源侧并记 reason
+      1–127 → 冲突块数量（content 是 git 生成的 diff3 标记）
+      其他异常返回仅供旧预览降级，写入预览必须拒绝不能确认的内容。
     """
     if theirs is None:
         return {"clean": True, "content": None, "deleted": True, "returncode": 0, "reason": ""}
@@ -161,9 +179,9 @@ async def merge_file(ours: str | None, base: str | None, theirs: str | None) -> 
 
     if rc == 0:
         return {"clean": True, "content": out, "deleted": False, "returncode": 0, "reason": ""}
-    if rc == 1:
-        return {"clean": False, "content": out, "deleted": False, "returncode": 1, "reason": "git 判定为真冲突"}
-    # rc > 1：git 自己处理不了（多为二进制）；不当作冲突阻断，采用来源侧并说明原因
+    if 1 <= rc <= 127 and ("<<<<<<<" in out or rc == 1):
+        return {"clean": False, "content": out, "deleted": False, "returncode": rc, "reason": "git 判定为真冲突"}
+    # 保留旧只读预览的异常回退信息；签发阶段明确拒绝。
     return {"clean": True, "content": theirs, "deleted": False, "returncode": rc,
             "reason": f"git merge-file 无法处理（rc={rc}），已自动采用来源侧: {(err or '')[:120]}"}
 
@@ -172,7 +190,7 @@ async def merge_file(ours: str | None, base: str | None, theirs: str | None) -> 
 # 3) 工作区快照（临时索引，含未提交改动，不碰用户索引）
 # ───────────────────────────────────────────────────────────────
 
-async def snapshot_dirty(repo: str) -> str | None:
+async def snapshot_dirty(repo: str, *, strict: bool = False) -> str | None:
     """把工作区当前内容（含未跟踪、尊重 .gitignore）固化成 commit OID；无改动返回 None。
 
     实现用**临时索引**（GIT_INDEX_FILE）：read-tree HEAD → add -A → write-tree → commit-tree。
@@ -183,23 +201,29 @@ async def snapshot_dirty(repo: str) -> str | None:
     try:
         rc, out, err = await _git(repo, "read-tree", "HEAD", extra_env=env)
         if rc != 0:
-            return None
+            raise GitMergeUnavailable("无法完整读取工作区快照")
         rc, out, err = await _git(repo, "add", "-A", extra_env=env)
         if rc != 0:
-            return None
+            raise GitMergeUnavailable("无法完整读取工作区快照")
         rc, tree, err = await _git(repo, "write-tree", extra_env=env)
         if rc != 0 or not tree.strip():
-            return None
+            raise GitMergeUnavailable("无法完整读取工作区快照")
         _rc2, head, _ = await _git(repo, "rev-parse", "HEAD")
-        if head.strip() and tree.strip() == (await _head_tree(repo, head.strip())):
+        if _rc2 or not head.strip():
+            raise GitMergeUnavailable("工作区没有可用的提交")
+        if tree.strip() == (await _head_tree(repo, head.strip())):
             return None  # 与 HEAD 一致 → 无改动
         rc, commit, err = await _git(
             repo, "-c", "user.name=chatcoder", "-c", "user.email=chatcoder@local",
             "commit-tree", tree.strip(), "-p", head.strip() or "HEAD",
             "-m", "chatcoder: merge snapshot", extra_env=env,
         )
-        return commit.strip() if rc == 0 and commit.strip() else None
+        if rc or not commit.strip():
+            raise GitMergeUnavailable("无法完整创建工作区快照")
+        return commit.strip()
     except GitMergeUnavailable:
+        if strict:
+            raise
         return None
     finally:
         shutil.rmtree(tmp_index.parent, ignore_errors=True)

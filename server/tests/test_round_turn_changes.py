@@ -20,7 +20,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models.message import Message, Session
 from app.persistence.models.rollback import RollbackWrite, TurnSnapshot
 from app.persistence.models.turn import Turn
@@ -31,10 +31,9 @@ PATH = "src/a.py"
 
 @pytest.fixture
 async def db(monkeypatch, tmp_path):
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/rb_round.db"
+    db_path = empty_database(tmp_path, "rb_round.db")
+    db_url = f"sqlite+aiosqlite:///{db_path}"
     engine = create_async_engine(db_url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr("app.persistence.database.async_session_factory", factory)
     from app.persistence import write_engine as _we

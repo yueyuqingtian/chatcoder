@@ -49,30 +49,41 @@ export function bgTaskElapsedSec(task: BgTask, nowMs: number): number {
 }
 
 /** 每个会话只认最新一次快照响应：切会话 / 并发刷新时旧响应作废。 */
-const loadSeq = new Map<number, number>();
+// plan-20261216：快照飞行期间只保存受事件影响的行。加载中的新增不丢失，退出行不会被旧快照复活；
+// 未改动行仍从快照补齐。请求结束即释放，不让历史会话永久积累序号。
+const loading = new Map<number, Map<string, BgTask | null>>();
 
 export const useBgTaskStore = create<BgTaskState>((set, get) => ({
   bySession: {},
 
   load: async (sessionId) => {
-    const mine = (loadSeq.get(sessionId) ?? 0) + 1;
-    loadSeq.set(sessionId, mine);
+    const mine = new Map<string, BgTask | null>();
+    loading.set(sessionId, mine);
     let rows: BgProcessOut[];
     try {
       rows = (await api.listBgProcesses(sessionId)).items ?? [];
     } catch {
+      if (loading.get(sessionId) === mine) loading.delete(sessionId);
       return; // 旧后端没有这个接口 / 暂时取不到：保持现状，栏目不出现
     }
-    if (loadSeq.get(sessionId) !== mine) return;
+    if (loading.get(sessionId) !== mine) return;
+    loading.delete(sessionId);
     const now = Date.now();
     set((s) => {
       const prev = s.bySession[sessionId] ?? [];
-      const next = rows.map((r) => {
-        const t = taskOf(r, now);
-        const old = prev.find((x) => x.shellId === t.shellId);
-        return old?.stopping ? { ...t, stopping: true } : t;
-      });
-      if (next.length === 0 && prev.length === 0) return {};
+      const old = new Map(prev.map(t => [t.shellId,t]));
+      const tasks = new Map<string, BgTask>();
+      for (const r of rows) {
+        const task = taskOf(r, now);
+        if (old.get(task.shellId)?.stopping) task.stopping = true;
+        tasks.set(task.shellId,task);
+      }
+      for (const [id,item] of mine) {
+        if (item) tasks.set(id,old.get(id) ?? item);
+        else tasks.delete(id);
+      }
+      const next = Array.from(tasks.values());
+      if (next.length === 0 && prev.length === 0) return s;
       return { bySession: { ...s.bySession, [sessionId]: next } };
     });
   },
@@ -84,25 +95,30 @@ export const useBgTaskStore = create<BgTaskState>((set, get) => ({
     if (event === "bg.process.started") {
       set((s) => {
         const list = s.bySession[sid] ?? [];
-        if (list.some((t) => t.shellId === shellId)) return {};
+        const known = list.find(t => t.shellId === shellId);
+        if (known) { loading.get(sid)?.set(shellId, known); return s; }
         const row = taskOf({
           shell_id: shellId,
           command: typeof payload.command === "string" ? payload.command : "",
           cwd: typeof payload.cwd === "string" ? payload.cwd : "",
           elapsed: Number(payload.elapsed ?? 0),
         }, Date.now());
+        loading.get(sid)?.set(shellId,row);
         return { bySession: { ...s.bySession, [sid]: [...list, row] } };
       });
     } else if (event === "bg.process.exited") {
+      loading.get(sid)?.set(shellId,null);
       set((s) => {
         const list = s.bySession[sid];
-        if (!list || !list.some((t) => t.shellId === shellId)) return {};
+        if (!list || !list.some((t) => t.shellId === shellId)) return s;
         return { bySession: { ...s.bySession, [sid]: list.filter((t) => t.shellId !== shellId) } };
       });
     }
   },
 
   stop: async (sessionId, shellId) => {
+    const task = get().bySession[sessionId]?.find(t => t.shellId === shellId);
+    if (!task || task.stopping) return;
     const mark = (stopping: boolean) => set((s) => {
       const list = s.bySession[sessionId];
       if (!list) return {};
@@ -110,16 +126,18 @@ export const useBgTaskStore = create<BgTaskState>((set, get) => ({
     });
     mark(true);
     try {
-      await api.stopBgProcess(sessionId, shellId);
+      const receipt = await api.stopBgProcess(sessionId, shellId);
+      if (receipt?.ok !== true) throw new Error("停止请求未得到确认");
     } catch {
       // 404 = 已经自己结束了；其它失败也以服务端现状为准重新拉取，不留下假的「运行中」
       mark(false);
       await get().load(sessionId);
       return;
     }
+    loading.get(sessionId)?.set(shellId,null);
     set((s) => {
       const list = s.bySession[sessionId];
-      if (!list) return {};
+      if (!list) return s;
       return { bySession: { ...s.bySession, [sessionId]: list.filter((t) => t.shellId !== shellId) } };
     });
   },

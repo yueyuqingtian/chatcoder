@@ -80,6 +80,8 @@ export interface FloatingProps {
   gap?: number;
   className?: string;
   role?: string;
+  /** 仅主动弹出的菜单指定；锚点失焦或关闭不能反抢输入框。 */
+  initialFocus?: string;
   "aria-label"?: string;
   /** 点外部关闭（默认 true） */
   closeOnOutside?: boolean;
@@ -96,7 +98,7 @@ export interface FloatingProps {
 export function Floating({
   open, anchorRef, edgeRef, onClose, side = "bottom", align = "start", gap = 8,
   className = "", role = "dialog", closeOnOutside = true, ignoreRefs, closeOnEscape = true,
-  onMouseEnter, onMouseLeave, onKeyDown, children, ...rest
+  initialFocus, onMouseEnter, onMouseLeave, onKeyDown, children, ...rest
 }: FloatingProps) {
   const presence = usePresence(open, 140);
   const ref = useRef<HTMLDivElement>(null);
@@ -126,6 +128,17 @@ export function Floating({
     if (!open || !presence.mounted) return;
     reposition();
   }, [open, presence.mounted, reposition, children]);
+
+  useLayoutEffect(() => {
+    if (!open || !presence.mounted || !initialFocus) return;
+    const frame = requestAnimationFrame(() => {
+      const owner = anchorRef.current;
+      if (!owner?.isConnected || (document.activeElement !== document.body && document.activeElement !== owner)) return;
+      if (ref.current?.dataset.state === "open")
+        ref.current.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, presence.mounted, initialFocus, anchorRef]);
 
   // 打开期间：跟随锚点移动；浮层自身尺寸变化（列表筛选）也重新落位
   useEffect(() => {
@@ -167,7 +180,7 @@ export function Floating({
       closeRef.current?.();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !closeOnEscape) return;
+      if (e.key !== "Escape" || !closeOnEscape || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
       if (!isTopLayer(id)) return;
       e.stopPropagation();
       closeRef.current?.();

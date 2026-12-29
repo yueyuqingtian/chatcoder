@@ -9,7 +9,11 @@ import { action, icon } from "./Common";
 import { projectFile, type PreviewRequest } from "./operations";
 import { reviewPatch, reviewPaths } from "./fileReview";
 
-const FileTreePanel = lazy(() => import("../panel/FileTreePanel").then(m => ({ default: m.FileTreePanel })));
+// 和常规右栏共用 Vue 树、预览工具栏及创建表单；只注入房间自己的选择/引用/变更适配。
+const legacyFiles = typeof location === "undefined" || new URLSearchParams(location.search).get("legacy") === "1";
+const FileTreePanel = lazy(() => legacyFiles
+  ? import("../panel/FileTreePanel").then(m => ({ default: m.FileTreePanel }))
+  : import("../../plugins/panels/Files").then(m => ({ default: m.FileTreePanel })));
 
 type Props = {
   roomId: number; projectId: number; root: string; workspace: ReturnType<typeof useWorkspaceChanges>;

@@ -7,11 +7,14 @@
  *   不与上方思考行互相抑制（plan-282-1421 第4项：三点光标已移除，由本行统一承担）。
  */
 import { ToolGlyph } from "../iconkit/ToolGlyphs";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { rewriteDsmlForStream } from "./dsmlStream";
 import { IconChevronRight } from "../icons";
 import { StreamingMarkdown } from "./StreamingMarkdown";
-import { isBusy } from "../../perf/bus";
+import { liveClock } from "../../../../frontend/src/core/live";
+import { watchMotion } from "../../../../frontend/src/core/motion";
+import { workDuration } from "../../../../frontend/src/core/workDuration";
+import { browserClock, onIdle } from "../../perf/streamClock";
 import { ThinkingTicker } from "./ThinkingTicker";
 import { ThinkingExpanded } from "./ThinkingExpanded";
 import { ChatCollapse } from "./ChatCollapse";
@@ -38,104 +41,28 @@ export interface StreamingTextProps {
   workStartMs?: number;
 }
 
-/** 停滞追平时限（毫秒）：流式正文长时间不再增长（= 后端这一段已写完）时，
- *  不再无限期等待几何运动结束，直接对齐到已到达的全文。
- *  背景（用户反馈）：这条消息还没显示完，下方的编辑就已经跑完了。根因是平滑器在
- *  isBusy() 为真时整段暂停，而运动标记一旦因事件丢失滞留，正文就会永久停在本段一半——
- *  直到下一次布局变化或组件重挂才一次性补齐。 */
-const SMOOTH_STALL_MS = 600;
-
-/** 运动期复查间隔（毫秒）：运动标记可能滞留，平滑器需在运动期自行回来看一眼。 */
-const STALL_RECHECK_MS = 120;
-
-/** v40: 自适应"产字"平滑——delta 常成簇到达，按积压量比例逐帧释放，
- * 文字匀速出现而非成段跳变（追赶速率 backlog×12%/帧，延迟 ≲200ms，落库时整段对齐）。 */
-function useSmoothText(target: string): string {
-  const [shown, setShown] = useState(target);
-  const shownRef = useRef(target);
-  const targetRef = useRef(target);
-  /** target 上一次变化的时刻（平滑器自愈用：判断这一段是否已经写完了） */
-  const targetChangedAtRef = useRef(0);
-  if (targetRef.current !== target) {
-    targetRef.current = target;
-    targetChangedAtRef.current = performance.now();
-  }
-  useEffect(() => {
-    let raf = 0;
-    let stallTimer = 0;
-    let waitingForMotion = false;
-    // 判定统一走 PerfBus（S3）：窗口运动 / 拖分隔条 / 面板过渡三源合并
-    const isMotion = () => isBusy();
-    const schedule = () => {
-      if (!raf) raf = requestAnimationFrame(tick);
+/**
+ * 兼容视图仍用 React 展示。原先每次 delta 触发 effect 清理并取消上一帧，
+ * 高频流会等整轮停止才首次出字。改成与 Vue 尾部同一纯调度器，挂载一份时钟，
+ * 正文和思考只推值；同步在绘制前撤下已落库、清空或改写的旧文本。
+ */
+function useSmoothTail(text:string,thinking:string) {
+  const [shown,publish]=useState(()=>({text,thinking}));
+  const first=useRef(shown);
+  const engine=useRef<ReturnType<typeof liveClock> | null>(null);
+  useLayoutEffect(()=>{
+    const clock=liveClock(first.current,browserClock,publish);
+    engine.current=clock;
+    const stop=onIdle(clock.wake);
+    const release=watchMotion(clock.reduce);
+    return ()=>{
+      engine.current=null;
+      stop();release();clock.close();
     };
-    const onMotion = (e: Event) => {
-      if ((e as CustomEvent<{ active?: boolean }>).detail?.active === false) resume();
-    };
-    const onPointerUp = () => { if (!isMotion()) resume(); };
-    const onPanelDragEnd = () => { if (!isMotion()) resume(); };
-    const resume = () => {
-      if (!waitingForMotion) return;
-      waitingForMotion = false;
-      window.removeEventListener("chatcoder:window-motion", onMotion);
-      window.removeEventListener("pointerup", onPointerUp, true);
-      window.removeEventListener("chatcoder:panel-drag-end", onPanelDragEnd);
-      schedule();
-    };
-    const tick = () => {
-      raf = 0;
-      const tNow = targetRef.current;
-      const backlogNow = tNow.length - shownRef.current.length;
-      const still = performance.now() - targetChangedAtRef.current >= SMOOTH_STALL_MS;
-      const motion = isMotion();
-      /* 强制追平：几何运动标记滞留（收尾事件丢失）+ 本段文字已停止到达。
-         两者同时成立才一次对齐到全文——单个网络抖动造成的 delta 间隔不会触发，
-         非运动状态仍走原来的比例释放（160ms 内自行追上，观感不变）。 */
-      const forceCatchUp = motion && still && backlogNow > 0;
-      if (motion && !forceCatchUp) {
-        /* 运动期不逐帧 setState / 重解析 markdown，只保留最新 target，等收尾事件再追平。
-           未触发强制追平时也要定期回来看一眼：本帧 return 后再无人调度，
-           事件一旦丢了就再也醒不过来（用户反馈的「正文停在半句、编辑却跑完了」）。 */
-        if (!waitingForMotion) {
-          waitingForMotion = true;
-          window.addEventListener("chatcoder:window-motion", onMotion);
-          window.addEventListener("pointerup", onPointerUp, true);
-          window.addEventListener("chatcoder:panel-drag-end", onPanelDragEnd);
-        }
-        /* 只有还有待追平的文字才定期回查（文字仍在到达时 target 变化会重建本 effect，
-           无需轮询；无积压时立刻停表，不在运动期空转 rAF）。 */
-        if (backlogNow > 0) stallTimer = window.setTimeout(schedule, STALL_RECHECK_MS);
-        return;
-      }
-      const t = targetRef.current;
-      let cur = shownRef.current;
-      if (forceCatchUp || !t.startsWith(cur) || t.length < cur.length) {
-        cur = t; // 内容重置（新 turn / 落库清缓冲）与强制追平：直接对齐到全文
-      } else {
-        const backlog = t.length - cur.length;
-        // 窗口几何运动期间流式更新会暂停，结束后可能积累了较大 backlog；
-        // 超过 240 字直接一次追平，避免动画结束后又占据多个帧造成二次掉帧。
-        const step = backlog > 240 ? Math.min(backlog, Math.max(240, Math.ceil(backlog * 0.5)))
-          : Math.min(backlog, Math.max(3, Math.ceil(backlog * 0.18)));
-        cur = t.slice(0, cur.length + step);
-      }
-      if (cur !== shownRef.current) {
-        shownRef.current = cur;
-        setShown(cur);
-      }
-      if (shownRef.current.length < targetRef.current.length) schedule();
-    };
-    if (shownRef.current.length < target.length || !target.startsWith(shownRef.current)) schedule();
-    return () => {
-      cancelAnimationFrame(raf);
-      if (stallTimer) window.clearTimeout(stallTimer);
-      if (waitingForMotion) {
-        window.removeEventListener("chatcoder:window-motion", onMotion);
-        window.removeEventListener("pointerup", onPointerUp, true);
-        window.removeEventListener("chatcoder:panel-drag-end", onPanelDragEnd);
-      }
-    };
-  }, [target]);
+  },[]);
+  useLayoutEffect(()=>{
+    engine.current?.write({text,thinking});
+  },[text,thinking]);
   return shown;
 }
 
@@ -145,8 +72,7 @@ export function StreamingText({ active, thinking, text, processingLabel = "处�
   // 若仍用平滑后的文本，状态行卸载与思考行出现会落在两次提交里，中间出现高度为 0 的空窗。
   // 用原始缓冲后，状态切换与数据到达同帧；思考落库（缓冲清空）时本行同样在同一次渲染里卸载。
   const hasThinking = thinkingText !== "";
-  const smoothThinking = useSmoothText(thinkingText);
-  const smoothBody = useSmoothText(text);
+  const {text:smoothBody,thinking:smoothThinking}=useSmoothTail(text,thinkingText);
   // plan-511-2182：正文可见性与正文渲染同帧判定，避免槽位折叠与正文出现错帧
   const hasBody = smoothBody !== "";
   // plan-511-2182：槽位内「等待状态行」与「正在思考行」两层同格叠放，槽位高度由格内最高层决定。
@@ -215,7 +141,7 @@ export function StreamingText({ active, thinking, text, processingLabel = "处�
 
 /** 思考中的紧凑行：可展开查看实时更新的思考全文。展开态按流式键记在 flowExpand 中——
  *  思考落库时移交给落库后的思考块（同一段思考），本行随之卸载；下一段思考从收起开始。 */
-function StreamingThinkingRow({ text, threadId }: { text: string; threadId?: number }) {
+export function StreamingThinkingRow({ text, threadId }: { text: string; threadId?: number }) {
   // v41: 展开后隐藏右侧刷字 ticker，下方渲染实时更新的思考全文
   const [open, setOpen] = useLiveThinkingExpand(threadId);
   return (
@@ -245,7 +171,7 @@ function StreamingThinkingRow({ text, threadId }: { text: string; threadId?: num
 }
 
 /** plan-flow-redesign（方案 A）：底部轻量“小嗒嗒轻跃”加载标记（复用 mascot.css 跳动与共享 Dada 组件）。 */
-function DadaHopMark() {
+export function DadaHopMark() {
   return (
     <span className="dada-loader-figure is-mini" aria-hidden style={{ ["--dl-size" as string]: "18px" }}>
       <span className="dada-loader-shadow" />
@@ -262,9 +188,7 @@ export function RunStatusLine({ label, workStartMs, className }: { label: string
   useRunningTicker(hasTimer);
   let elapsedLabel = "";
   if (hasTimer) {
-    const sec = Math.max(0, Math.round((Date.now() - workStartMs) / 1000));
-    const min = Math.floor(sec / 60);
-    elapsedLabel = min > 0 ? `${min} 分 ${sec % 60} 秒` : `${sec} 秒`;
+    elapsedLabel = workDuration(Date.now() - workStartMs);
   }
   return (
     <div className={"turn-status-line bottom-loader-line" + (className ? " " + className : "")}

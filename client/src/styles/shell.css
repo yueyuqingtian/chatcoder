@@ -93,7 +93,7 @@
 
 /* 标题栏收进卡片：去掉贯通时代的底线与外扩 margin；左侧给导航组让位（左栏收起时导航组压在卡片上），
    右侧给控件组让位——右面板展开后控件组移到右面板上方，这段预留随面板宽度同曲线收回 */
-.app-center > .titlebar {
+:is(.app-center,.wb-header) > .titlebar {
   margin-left: 0;
   padding-top: 0;
   padding-left: var(--sp-5);
@@ -104,11 +104,11 @@
     padding-left var(--dur-pane) var(--ease-drawer),
     padding-right var(--dur-pane) var(--ease-drawer);
 }
-.app-shell.rp-shown .app-center > .titlebar { padding-right: 8px; }
+.app-shell.rp-shown :is(.app-center,.wb-header) > .titlebar { padding-right: 8px; }
 /* 左栏折叠时平滑给左上角导航组让位，同曲线同帧滑动，不再用 CSS 变量强制整树重排 */
-.app-shell.sidebar-collapsed .app-center > .titlebar,
-.app-pane-left.collapsed ~ .app-right .app-center > .titlebar,
-.app-center > .titlebar.left-collapsed {
+.app-shell.sidebar-collapsed :is(.app-center,.wb-header) > .titlebar,
+.app-pane-left.collapsed ~ .app-right :is(.app-center,.wb-header) > .titlebar,
+:is(.app-center,.wb-header) > .titlebar.left-collapsed {
   padding-left: calc(var(--nav-cluster-w) - var(--shell-gap) + 4px);
 }
 
@@ -122,8 +122,8 @@
    带过渡地淡出等于让人正好看见位移最快的那一段；直接隐藏才是真正的「不漂移」。
    动效关闭 / prefers-reduced-motion 时 pane 过渡不播放，本规则也随之不生效，不会留下闪烁。
    注意：不能改成「padding 瞬变」——那会让两个图标在动画起点先跳一下再被卡片拖着走，反而更明显。 */
-.app-center > .titlebar .titlebar-right { transition: opacity var(--dur-3) var(--ease-standard); }
-body.panel-animating .app-center > .titlebar .titlebar-right { opacity: 0; transition: none; }
+:is(.app-center,.wb-header) > .titlebar .titlebar-right { transition: opacity var(--dur-3) var(--ease-standard); }
+body.panel-animating :is(.app-center,.wb-header) > .titlebar .titlebar-right { opacity: 0; transition: none; }
 
 /* ── 右面板卡片 ── */
 .app-right > .app-pane-right {
@@ -179,8 +179,8 @@ body.panel-animating .app-center > .titlebar .titlebar-right { opacity: 0; trans
   border-bottom-color: var(--border-light, var(--border));
   -webkit-app-region: drag;
 }
-/* plan-20261213-2：窄栏给系统按钮完整留位，标签另起一行，避免标题只剩半个字。 */
-@container right-tools (max-width: 384px) {
+/* plan-20261213-2 & plan-r0108-13：阈值收敛至 300px（仅极窄栏才切双行，常规 320~420px 与主顶栏 40px 严格齐平，避免开关动画穿越 384px 闪跳）。 */
+@container right-tools (max-width: 300px) {
   .app-pane-right:not(.fullscreen) .rp-head:has(.rp-tab) {
     height: calc(var(--titlebar-h) + var(--btn-h-lg));
     padding: var(--titlebar-h) 8px 4px;
@@ -295,7 +295,9 @@ body.panel-animating .app-center > .titlebar .titlebar-right { opacity: 0; trans
 }
 .sb-session:hover .sb-slot-proj,
 .sb-session.menu-open .sb-slot-proj,
-.sb-session-slot:has(.sb-slot-pin.is-armed, .sb-slot-pin:focus-visible) .sb-slot-proj { opacity: 0; }
+/* 行内悬停改查直接父状态：高频的 is-armed 不再触发全树关系选择器失效。 */
+.sb-session[data-actions-armed] > .sb-session-slot .sb-slot-proj,
+.sb-session-slot:has(.sb-slot-pin:focus-visible) .sb-slot-proj { opacity: 0; }
 .sb-project-count {
   flex-shrink: 0;
   min-width: 16px;
@@ -371,14 +373,14 @@ body.panel-animating .app-center > .titlebar .titlebar-right { opacity: 0; trans
 [data-glass="on"] .app-pane-left { background: transparent; }
 
 /* 运动期：窗口缩放 / 拖分隔条时卡片留白与预留宽度跟随几何即时变化，不追着过渡走 */
-html[data-window-motion="1"] :is(.app-center > .titlebar, .wc-slot),
-body.panel-dragging :is(.app-center > .titlebar, .wc-slot) { transition: none; }
+html[data-window-motion="1"] :is(:is(.app-center,.wb-header) > .titlebar, .wc-slot),
+body.panel-dragging :is(:is(.app-center,.wb-header) > .titlebar, .wc-slot) { transition: none; }
 
 /* plan-20261213-pages：工作模式选择与顶部同一对齐线。单选仅用勾与字重，悬停/方向键独占底色。 */
 .nav-cluster > .btn > svg:last-child { transition: transform var(--dur-2) var(--ease-standard); }
 .nav-cluster > .btn[data-state="open"] > svg:last-child { transform: rotate(180deg); }
 /* 隐藏被浮层切成半截的快捷键尾部；不改变侧栏原有槽位，关闭后位置不变。 */
-.app-shell:has(.nav-cluster > .btn[data-state="open"]) .sb-nav .sb-kbd { visibility: hidden; }
+.app-shell[data-mode-menu="open"] .sb-nav .sb-kbd { visibility: hidden; }
 .mode-switch-menu { width: min(calc(100vw - 24px), clamp(204px, calc(88px + 8em), 232px)); }
 .mode-switch-menu .mode-switch-option {
   display: grid; grid-template-columns: 16px minmax(0, 1fr) 16px; align-items: center;

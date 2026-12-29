@@ -1,3 +1,4 @@
+import { downloadCsv } from "./tableFile";
 /** TableBlock —— Markdown 表格的统一渲染（plan-20261016-ux 问题 8，对齐参考图 5 / 图 6）
  *
  * 卡片容器（12px 圆角、1px 边框、表头浅字、行分隔线）+ 右上角工具条：
@@ -68,20 +69,6 @@ function tableToCsv(table: HTMLTableElement | null): string {
   };
   const body = rowsOf(table).map((r) => Array.from(r.cells).map((c) => q(c.textContent ?? "")).join(",")).join("\r\n");
   return "﻿" + body;
-}
-
-function downloadCsv(csv: string) {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  const name = `表格-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.csv`;
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 /** 工具条（行内与浮窗共用）：复制 / 下载 /（行内才有的）展开 */

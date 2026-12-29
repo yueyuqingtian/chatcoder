@@ -18,7 +18,7 @@ const LEGACY_MAP: Record<string, World> = {
 export function normalizeWorld(v: string | null | undefined): World {
   if (!v) return "graphite";
   if ((WORLDS as string[]).includes(v)) return v as World;
-  return LEGACY_MAP[v] ?? "graphite";
+  return Object.prototype.hasOwnProperty.call(LEGACY_MAP, v) ? LEGACY_MAP[v] : "graphite";
 }
 
 function getInitialWorld(): World {
@@ -27,6 +27,10 @@ function getInitialWorld(): World {
   if (saved) return normalizeWorld(saved);
   // 迁移旧色调并回写，之后不再读旧键
   const legacy = localStorage.getItem(LEGACY_TONE_KEY);
+  // 旧键没有来源标记。只迁移已知枚举；无法识别时暂用石墨，不删除原值，也不以色值猜测用户意图。
+  if (legacy !== null && !WORLDS.includes(legacy as World) && !Object.prototype.hasOwnProperty.call(LEGACY_MAP,legacy)) {
+    return "graphite";
+  }
   const w = normalizeWorld(legacy);
   try {
     localStorage.setItem(WORLD_KEY, w);
@@ -103,6 +107,7 @@ export function initTheme() {
   const { theme, world } = useThemeStore.getState();
   applyTheme(theme);
   applyWorld(world);
+  document.documentElement.removeAttribute("data-initial-paint");
   // 首次把当前主题同步给主进程（老用户无 theme-pref.json 时补齐；迁移后的世界值也一并回写）
   try { window.chatcoderAPI?.setThemePref?.(theme); } catch { /* 非桌面环境忽略 */ }
   syncWorldToMain(world);

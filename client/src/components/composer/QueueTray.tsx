@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { Badge, Tooltip } from "../ui";
 import { IconArrowUp, IconPaperclip, IconPencil, IconX } from "../icons";
 import { StatusIcon } from "../iconkit/StatusIcon";
+import { QueuePort,vueQueue } from "../../plugins/QueuePort";
 import { useI18n } from "../../store/i18n";
 import type { QueuedInput } from "../../store/chat";
 
@@ -59,7 +60,9 @@ function useExiting<T extends { id: string }>(items: T[], ms = 220): Array<T & {
   return view;
 }
 
-export function QueueTray({ items, onFlush, onRemove, onEdit }: {
+export const QueueTray=vueQueue?QueuePort:LegacyTray;
+
+function LegacyTray({ items, onFlush, onRemove, onEdit }: {
   items: QueuedInput[];
   onFlush: (id: string) => void;
   onRemove: (id: string) => void;
@@ -78,7 +81,7 @@ export function QueueTray({ items, onFlush, onRemove, onEdit }: {
             <div className={"cc-queue-item" + (q.flushing ? " is-flushing" : "")} role="listitem">
               <span className="cc-queue-idx">{q.flushing ? <StatusIcon status="running" size={14} /> : i + 1}</span>
               {q.mode && MODE_TAG[q.mode] && <Badge size="xs" tone="info">{MODE_TAG[q.mode]}</Badge>}
-              <span className="cc-queue-text">{q.content || (attach ? "（仅附件）" : "")}</span>
+              <span className="cc-queue-text">{q.deliveryUnknown&&<strong role="status">待核对，已暂停发送 · </strong>}{q.content || (attach ? "（仅附件）" : "")}</span>
               {attach > 0 && (
                 <span className="cc-queue-attach"><IconPaperclip size={12} />{attach}</span>
               )}
@@ -87,11 +90,11 @@ export function QueueTray({ items, onFlush, onRemove, onEdit }: {
                   <span className="cc-queue-sending">{t("composer.queue_sending")}</span>
                 ) : (
                   <>
-                    <Tooltip content={t("composer.queue_flush_now")} side="top">
+                    {!q.deliveryUnknown&&<Tooltip content={t("composer.queue_flush_now")} side="top">
                       <button type="button" className="ui-icon-btn size-xs" aria-label={t("composer.queue_flush_now")} onClick={() => onFlush(q.id)}>
                         <IconArrowUp size={13} />
                       </button>
-                    </Tooltip>
+                    </Tooltip>}
                     <Tooltip content="编辑（移回输入框）" side="top">
                       <button type="button" className="ui-icon-btn size-xs" aria-label="编辑" onClick={() => onEdit(q)}>
                         <IconPencil size={13} />
@@ -100,7 +103,7 @@ export function QueueTray({ items, onFlush, onRemove, onEdit }: {
                   </>
                 )}
                 <Tooltip content={t("composer.queue_remove")} side="top">
-                  <button type="button" className="ui-icon-btn size-xs tone-danger" aria-label={t("composer.queue_remove")} onClick={() => onRemove(q.id)}>
+                  <button type="button" disabled={!!q.flushing} className="ui-icon-btn size-xs tone-danger" aria-label={t("composer.queue_remove")} onClick={() => onRemove(q.id)}>
                     <IconX size={13} />
                   </button>
                 </Tooltip>

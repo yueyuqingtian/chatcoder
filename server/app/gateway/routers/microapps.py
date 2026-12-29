@@ -41,6 +41,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import stat
 import shutil
 import tempfile
 import zipfile
@@ -181,12 +183,23 @@ def _now_iso() -> str:
 
 
 def _dir_size(path: Path) -> int:
-    """递归统计目录字节数；读不到的条目跳过（一处权限问题不该让整页列表失败）。"""
+    """Reuse directory metadata, never descend into linked subdirectories."""
     total = 0
-    for item in path.rglob("*"):
+    stack = [os.fspath(path)]
+    while stack:
         try:
-            if item.is_file() and not item.is_symlink():
-                total += item.stat().st_size
+            with os.scandir(stack.pop()) as entries:
+                for entry in entries:
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if stat.S_ISREG(info.st_mode):
+                        total += info.st_size
+                    elif stat.S_ISDIR(info.st_mode) and not (
+                        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    ):
+                        stack.append(entry.path)
         except OSError:
             continue
     return total
@@ -261,25 +274,38 @@ def _version_detail(version_dir: Path) -> dict[str, Any]:
     }
 
 
-def _app_summary(latest: _Install) -> dict[str, Any]:
-    """一个 appId 的列表项：以版本最高那份的 manifest 作为「当前版本」的展示信息。
-
-    `installedVersions` 列出全部已装版本；`sizeBytes` 是该 appId 所有版本合计的磁盘占用
-    （库管理看的是总共占了多少）；`origin` 取当前版本（最高版本）的来源记录。
-    """
-    app_dir = latest.version_dir.parent
-    versions = _version_dirs(app_dir)
+def _identity(latest: _Install) -> dict[str, str]:
+    """Search exactly the three fields the user sees, before any recursive size reads."""
     return {
         "appId": latest.app_id,
         "name": str(latest.manifest.get("name") or ""),
-        "version": latest.version,
         "description": str(latest.manifest.get("description") or ""),
+    }
+
+
+def _app_summary(latest: _Install, details: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Use a single version snapshot for the displayed list, origin and total disk size."""
+    identity = _identity(latest)
+    if details is not None:
+        versions = [row["version"] for row in details]
+        size = sum(row["sizeBytes"] for row in details)
+        origin = next((row["origin"] for row in details if row["version"] == latest.version), None)
+    else:
+        directories = _version_dirs(latest.version_dir.parent)
+        versions = [item.name for item in directories]
+        size = sum(_dir_size(item) for item in directories)
+        origin = None
+    return {
+        "appId": identity["appId"],
+        "name": identity["name"],
+        "version": latest.version,
+        "description": identity["description"],
         "methods": _method_names(latest.manifest),
         "perms": _permissions(latest.manifest),
         "vendors": _vendors(latest.manifest),
-        "installedVersions": [item.name for item in versions],
-        "sizeBytes": sum(_dir_size(item) for item in versions),
-        "origin": _read_origin(latest.version_dir),
+        "installedVersions": versions,
+        "sizeBytes": size,
+        "origin": origin if origin is not None else _read_origin(latest.version_dir),
         "path": str(latest.version_dir),
     }
 
@@ -300,9 +326,12 @@ def _collect(root: Path, query: str) -> list[dict[str, Any]]:
 
     库根不存在时 `_scan_installs()` 返回空列表——「还没装过任何东西」不是错误（§6.5）。
     """
-    summaries = [_app_summary(install) for install in _scan_installs(root)]
+    summaries = [
+        _app_summary(install) for install in _scan_installs(root)
+        if _matches(_identity(install), query)
+    ]
     summaries.sort(key=lambda item: item["appId"])
-    return [item for item in summaries if _matches(item, query)]
+    return summaries
 
 
 def _read_manifest_text(version_dir: Path) -> str:
@@ -397,11 +426,14 @@ async def _get_app(root: Path, raw_app_id: str) -> dict[str, Any]:
     if install is None:
         raise MicroAppNotFound(f"未安装微应用：{app_id}（库根 {root}）")
 
+    return await asyncio.to_thread(_detail_snapshot, install)
+
+
+def _detail_snapshot(install: _Install) -> dict[str, Any]:
     app_dir = install.version_dir.parent
-    version_dirs = await asyncio.to_thread(_version_dirs, app_dir)
-    versions = [await asyncio.to_thread(_version_detail, item) for item in version_dirs]
-    summary = await asyncio.to_thread(_app_summary, install)
-    manifest_text = await asyncio.to_thread(_read_manifest_text, install.version_dir)
+    versions = [_version_detail(item) for item in _version_dirs(app_dir)]
+    summary = _app_summary(install, versions)
+    manifest_text = _read_manifest_text(install.version_dir)
     return {
         **summary,
         "appDir": str(app_dir),

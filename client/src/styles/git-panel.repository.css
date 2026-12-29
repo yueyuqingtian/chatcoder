@@ -1,0 +1,528 @@
+/* ═══════════════════════════════════════════════════════════
+ * Git 面板（components/panel/GitPanel.tsx）—— gp- 前缀
+ * 规划：ai/chatcoder-plan-20261017-frontend-polish.md
+ *
+ * 结构：顶栏（分支 / 同步菜单 / 刷新）→ 分段视图（变更·历史）→ 提示条
+ *       → 变更列表（可滚动，零顶部内边距，分组头吸顶不出缝）→ 底部固定提交卡。
+ *
+ * 间距只取四档：2（图标组）/ 4（控件组）/ 8（分组内）/ 12~16（区块间）。
+ * 容器底一律实色：--bg-hover 与 --bg-active 在深浅两套主题下都带 alpha，
+ * 用作卡片底会透出下层内容（plan-20261017-frontend-polish 复盘）。
+ * 层级：分组标题（实色 + 600 + 图标）强于文件行（实色 + 400），
+ * 路径/角标用 muted（≥4.5:1），不再出现「标题比内容更淡」。
+ * ═══════════════════════════════════════════════════════════ */
+
+.gp-panel {
+  /* 次要文字：text-2/text-3 本身带 alpha（实测 3.31:1 / 2.08:1），
+     这里用 88% 的实色混合把对比度抬到 4.5:1 以上 */
+  --gp-muted: color-mix(in oklab, var(--text-1) 88%, transparent);
+  --gp-subtle: color-mix(in oklab, var(--text-1) 80%, transparent);
+  /* 容器底：实色（不用带 alpha 的 hover/active 令牌） */
+  --gp-surface: var(--bg-panel);
+  --gp-surface-sunken: color-mix(in oklab, var(--text-1) 6%, var(--bg-panel));
+
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-panel);
+  color: var(--text-1);
+  font-size: 12.5px;
+}
+
+/* ── 顶栏 ───────────────────────────────────────────────── */
+.gp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+/* 左侧作用域组：仓库（多仓库时）+ 分支。两者同属「当前操作对象」，间距取 4px。 */
+.gp-head-scope {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.gp-branch-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  position: relative;
+}
+/* 仓库切换（plan-20261019-git-multirepo）：多仓库项目才出现，与分支按钮同高同圆角。
+   名称按可用宽度省略，面板变窄时优先让分支名完整可读。 */
+.gp-repo-wrap {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  position: relative;
+}
+.gp-repo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 112px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-standard);
+}
+.gp-repo-btn:hover,
+.gp-repo-btn.is-open { background: var(--bg-hover); }
+.gp-repo-btn svg { flex-shrink: 0; color: var(--gp-muted); }
+.gp-repo-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 仓库下拉：实色底、14px 浮层圆角；每行两层信息（名称 + 相对路径），右侧分支与改动数 */
+.gp-repo-pop { width: 300px; max-width: min(300px, calc(100vw - 32px)); padding: 4px; }
+.gp-repo-scroll {
+  max-height: min(320px, 48vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.gp-repo-sep {
+  margin: 8px 8px 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--gp-subtle);
+}
+.gp-repo-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gp-repo-item:hover { background: var(--bg-hover); }
+.gp-repo-item.is-current { background: var(--action-tint); color: var(--action-ink); }
+.gp-repo-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gp-repo-item-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.gp-repo-item-name > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-repo-item-name svg { flex-shrink: 0; color: var(--accent); }
+.gp-repo-item-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--gp-muted);
+}
+.gp-repo-item-side {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 45%;
+}
+.gp-repo-item-branch {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--gp-muted);
+}
+.gp-repo-item-changes {
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--warning);
+  white-space: nowrap;
+}
+.gp-repo-item-changes.is-clean { color: var(--gp-subtle); }
+.gp-branch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 240px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-standard);
+}
+.gp-branch-btn:hover,
+.gp-branch-btn.is-open { background: var(--bg-hover); }
+.gp-branch-btn svg { flex-shrink: 0; color: var(--gp-muted); }
+.gp-branch-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-sync-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--gp-surface-sunken);
+  color: var(--gp-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.gp-up,
+.gp-down { display: inline-flex; align-items: center; gap: 2px; }
+.gp-up { color: var(--success); }
+.gp-down { color: var(--warning); }
+.gp-head-ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+/* 推送按钮 + 待推送数量角标：数量不影响按钮尺寸，避免按钮宽度跳变 */
+.gp-push-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.gp-push-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--bg-panel);
+  font-size: 9px;
+  line-height: 14px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+/* 顶栏 ghost 按钮默认用 --text-2（实测 3.31:1），这里抬到 4.5:1 以上 */
+.gp-head-ops .btn,
+.gp-head-ops .ui-icon-btn {
+  color: var(--gp-muted);
+}
+.gp-head-ops .btn:hover,
+.gp-head-ops .ui-icon-btn:hover {
+  color: var(--text-1);
+}
+
+/* 分支下拉 */
+.gp-branch-pop { width: 268px; padding: 4px; }
+.gp-branch-scroll {
+  max-height: min(320px, 48vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.gp-branch-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--r-md);
+}
+.gp-branch-item:hover { background: var(--bg-hover); }
+.gp-branch-item.is-current { color: var(--action-ink); }
+.gp-branch-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.gp-branch-pick:disabled { cursor: default; color: var(--gp-muted); }
+.gp-branch-pick.is-remote { color: var(--gp-muted); }
+.gp-branch-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.gp-branch-sep {
+  margin: 8px 8px 4px;
+  font-size: 11px;
+  color: var(--gp-subtle);
+}
+.gp-branch-foot {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.gp-branch-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 8px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--gp-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.gp-branch-new:hover { background: var(--bg-hover); color: var(--text-1); }
+
+/* ── 提示条 ─────────────────────────────────────────────── */
+.gp-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-shrink: 0;
+  margin: 8px 12px 0;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--gp-surface-sunken);
+  color: var(--gp-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gp-notice.is-error {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 10%, var(--bg-panel));
+}
+.gp-notice.is-warn {
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--warning) 12%, var(--bg-panel));
+}
+.gp-notice-text { flex: 1; min-width: 0; }
+.gp-notice-x {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--gp-muted);
+  cursor: pointer;
+}
+.gp-notice-x:hover { color: var(--text-1); background: var(--bg-active); }
+.gp-loading { padding: 16px 12px; font-size: 12px; color: var(--gp-muted); }
+.gp-empty-wrap { padding: 24px 12px; }
+
+/* ── 切换分支被本地改动阻止的弹窗内容 ───────────────────── */
+.gp-dirty {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.gp-dirty-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--gp-muted);
+}
+.gp-dirty-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: var(--r-md);
+  background: var(--gp-surface-sunken);
+  max-height: 180px;
+  overflow-y: auto;
+}
+.gp-dirty-list code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+.gp-dirty-more {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--gp-muted);
+}
+
+/* ── 同步进度行（plan-522-2209）─────────────────────────────
+   常驻一行：阶段文案 + 已等待秒数 + 取消。纯色底 + 1px 描边（不用半透明底，
+   否则下方变更列表会透上来把整块弄脏）；与提示条之间留 8px，避免两条紧贴。 */
+.gp-sync-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 32px;
+  margin: 8px 12px 0;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--gp-muted);
+}
+/* 旋转指示占固定槽位：与右侧文字之间用 gap 分隔，换图标不改变行高与缩进 */
+.gp-sync-spin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+.gp-sync-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+/* 取消是本地动作、不具破坏性，留给 ghost；与文案之间靠 gap(8px) 分隔 */
+.gp-sync-cancel {
+  flex: 0 0 auto;
+  color: var(--gp-muted);
+}
+.gp-sync-cancel:hover { color: var(--text-1); }
+
+/* ── 视图切换：不撑满，按内容宽度左对齐 ─────────────────── */
+.gp-views {
+  flex-shrink: 0;
+  display: flex;
+  padding: 8px 12px;
+}
+
+/* ── 变更列表 ───────────────────────────────────────────── */
+.gp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* 顶部零内边距：sticky 分组头贴着滚动容器顶边，不给上一组留露出的缝 */
+  padding: 0 0 12px;
+}
+.gp-merge-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--warning) 12%, var(--bg-panel));
+  color: var(--text-1);
+}
+.gp-merge-banner svg { color: var(--warning); flex-shrink: 0; }
+.gp-merge-text { flex: 1; min-width: 0; font-size: 12px; line-height: 1.5; }
+.gp-conflict-help {
+  margin: 0 12px 4px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--gp-muted);
+}
+.gp-conflict-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 12px 8px;
+}
+.gp-conflict-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--r-md);
+}
+.gp-conflict-row:hover { background: var(--bg-hover); }
+.gp-conflict-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--error);
+}
+
+/* 吸顶分组头：实色底 + 顶部零内边距的滚动容器 = 滚动时不透字。
+ * 底部用 1px 内阴影代替 border，避免吸顶时高度跳变（border 会额外占 1px）。 */
+.gp-section { margin: 0; }
+.gp-section-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  /* plan-20261018-git-indent：统一左内距 12px（与 .gp-head / .gp-views / .gp-commit 一致）。
+     此前组头 8px、行 16px（容器 8 + 行 8）、头部 12px 三套口径，父级分组行比子行少缩进一半，
+     吸顶滚动时又与顶部内容错位——看起来像「父级框没有左间距」。 */
+  gap: 8px;
+  padding: 0 12px;
+  min-height: 32px;
+  background: var(--bg-panel);
+  box-shadow: inset 0 -1px 0 var(--border-light);
+}

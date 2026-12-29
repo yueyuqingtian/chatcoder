@@ -57,15 +57,13 @@ try {
         }
     }
 
-    # ── 隔离数据库护栏：与 tests/conftest.py 同口径，避免误连真实库 ──
-    # conftest 会在 import app 之前设置；这里再设一次，保证从任何目录启动都生效。
-    $tmpDb = Join-Path ([System.IO.Path]::GetTempPath()) 'chatcoder_pytest.db'
-    $env:DATABASE_URL = "sqlite+aiosqlite:///$($tmpDb -replace '\\', '/')"
-
-    # ── 用真实 Python 解释器，不要用 sys.executable 语义去猜 ──
-    $py = $null
-    foreach ($cand in @('python', 'py')) {
-        if (Get-Command $cand -ErrorAction SilentlyContinue) { $py = $cand; break }
+    # plan-20261217-db：由子进程分配独立临时根，不改调用方的环境，也不与并发测试共用数据库。
+    $venv = Join-Path $ServerDir '.venv/Scripts/python.exe'
+    $py = if (Test-Path -LiteralPath $venv -PathType Leaf) { $venv } else { $null }
+    if (-not $py) {
+        foreach ($cand in @('python', 'py')) {
+            if (Get-Command $cand -ErrorAction SilentlyContinue) { $py = $cand; break }
+        }
     }
     if (-not $py) { throw "未找到 python/py，无法运行测试" }
 
@@ -177,9 +175,9 @@ try {
             if (-not $Pattern) {
                 throw "file 档需要给出文件名关键词，例如：pwsh scripts/test.ps1 file grep"
             }
-            $matched = Get-ChildItem 'tests' -Filter '*.py' -Recurse |
+            $matched = @(Get-ChildItem 'tests' -Filter '*.py' -Recurse -File |
                 Where-Object { $_.Name -like "*$Pattern*" } |
-                ForEach-Object { 'tests/' + $_.Name }
+                ForEach-Object { [IO.Path]::GetRelativePath($ServerDir, $_.FullName) })
             if (-not $matched -or $matched.Count -eq 0) {
                 throw "没有匹配 '$Pattern' 的测试文件"
             }
@@ -191,7 +189,10 @@ try {
             # 做不到精确依赖分析（那需要导入图），所以匹配到就多跑、匹配不到就退化为快测并提示。
             $changedFiles = @()
             try {
-                $changedFiles = (git -C .. diff --name-only 2>$null) + (git -C .. diff --name-only --cached 2>$null)
+                # @() 防止仅一条记录时把两个文件名拼成字符串；包括尚未暂存的新测试。
+                $changedFiles = @(git -C .. diff --name-only 2>$null) +
+                    @(git -C .. diff --name-only --cached 2>$null) +
+                    @(git -C .. ls-files --others --exclude-standard -- 'server/*.py' 2>$null)
                 $changedFiles = $changedFiles | Where-Object { $_ } | Sort-Object -Unique
             } catch { }
 
@@ -219,14 +220,15 @@ try {
                 }
                 $keys = $keys | Sort-Object -Unique
 
-                $matched = @()
-                foreach ($k in $keys) {
-                    $hit = Get-ChildItem 'tests' -Filter '*.py' -Recurse |
-                        Where-Object { $_.Name -like "*$k*" } |
-                        ForEach-Object { 'tests/' + $_.Name }
-                    $matched += $hit
-                }
-                $matched = $matched | Sort-Object -Unique
+                # 一次枚举，保留子目录，避免改动很多文件时重复扫描整个测试目录。
+                $matched = @(Get-ChildItem 'tests' -Filter '*.py' -Recurse -File | ForEach-Object {
+                    foreach ($k in $keys) {
+                        if ($_.Name.IndexOf($k, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                            [IO.Path]::GetRelativePath($ServerDir, $_.FullName)
+                            break
+                        }
+                    }
+                } | Sort-Object -Unique)
 
                 if ($matched.Count -eq 0) {
                     Write-Host "[changed] 改动模块未匹配到测试文件（改动: $($keys -join ', ')），退化为快测" -ForegroundColor Yellow
@@ -260,7 +262,7 @@ try {
     Write-Host "== 超时: ${TimeoutSec}s | 目录: $ServerDir ==" -ForegroundColor Cyan
     Write-Host ""
 
-    $pytestArgs = @('-m', 'pytest', '-q', '--durations=15') + $modeArgs + $targets + $ExtraArgs
+    $pytestArgs = @('scripts/pytest_lane.py', '-q', '--durations=15') + $modeArgs + $targets + $ExtraArgs
     # Start-Process 的 -ArgumentList 是单个字符串：数组会被拼成逗号分隔的假参数（实测
     # `--co,-q` 直接报 file not found）。这里逐个参数加引号后再拼，保证空格与特殊字符安全。
     $argLine = ($pytestArgs | ForEach-Object {
@@ -272,7 +274,7 @@ try {
     $tmpOut = [System.IO.Path]::GetTempFileName()
     $tmpErr = [System.IO.Path]::GetTempFileName()
     $proc = Start-Process -FilePath $py -ArgumentList $argLine `
-        -NoNewWindow -PassThru -RedirectStandardOutput $tmpOut -RedirectStandardError $tmpErr
+        -WindowStyle Hidden -PassThru -RedirectStandardOutput $tmpOut -RedirectStandardError $tmpErr
 
     $exited = $proc.WaitForExit($TimeoutSec * 1000)
     $elapsed = ((Get-Date) - $started).TotalSeconds

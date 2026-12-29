@@ -1,0 +1,560 @@
+/* ═══════════════════════════════════════════════════════════
+ * global.css v5 - 全量重写，黑白灰基调，统一组件样式
+ * 区块：重置 / 骨架 / 标题栏 / 侧栏 / 工作区 / 消息流 /
+ *       输入框 / 右侧面板 / 页面 / UI组件 / 动画
+ * ═══════════════════════════════════════════════════════════ */
+@import "./tokens.css";
+/* ── 基础重置 ── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #root { height: 100%; overflow: hidden; }
+body {
+  font-family: var(--font-sans);
+  font-size: var(--ui-font-size, 14px);
+  color: var(--text-1);
+  background: var(--bg-main);
+}
+button { font-family: inherit; font-size: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+/* 透明窗口平台（macOS）：body 保持透明，让 .app-shell 圆角外的四角透桌面或 vibrancy。
+ * Windows（plan-548）：Win11 是非透明窗口（DWM acrylic 与 transparent 互斥），body 用侧栏色
+ * 补齐 12px CSS 圆角与系统圆角间的缝隙；glass on 时恢复透明，透出 acrylic 材质。 */
+:root[data-platform="darwin"] body {
+  background: transparent;
+}
+:root[data-platform="win32"] body {
+  background: var(--bg-sidebar);
+}
+:root[data-platform="win32"][data-glass="on"] body {
+  background: transparent;
+}
+input, textarea, select { font-family: inherit; font-size: inherit; }
+a { color: var(--accent); text-decoration: none; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--r-sm); }
+::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
+/* ── 应用骨架 ── */
+/* v18（对齐 zcode）：左右布局——左侧栏全高（含 logo/导航），右侧列 = 标题栏 + 内容行 */
+/* plan-114-450：窗口级圆角与边框**一律不由 CSS 自绘**——Win11 由 DWM 原生圆角裁剪，
+   无原生圆角的平台由下方 [data-native-corners="0"] 分支显式开启。
+   此前这里默认自绘 12px 圆角（并叠加下方 3810 行的 1px 描边），在原生圆角窗口上
+   与系统弧线错位成"双层圆角 + 错位边框"，即用户反馈的"四角弧度与边框不一致"。 */
+/* 左栏实时宽度 --pane-w：折叠 / 展开的唯一驱动量（由 App 写入）。注册为 <length> 才能被 transition 逐帧插值；
+   左栏宽度、导航条底色分界、标题栏左缘都由它派生，三者共用同一条过渡曲线，任何一帧都不会错位。 */
+/* 左栏宽度静态注册，移除顶层 --pane-w 的逐帧过渡，彻底消除引起全局回流卡顿的 Houdini 插值开销 */
+@property --pane-w { syntax: "<length>"; inherits: true; initial-value: 264px; }
+.app-shell { position: relative; display: flex; flex-direction: row; height: 100vh; overflow: hidden; background: var(--bg-sidebar); }
+.app-right { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow: hidden; }
+.app-body { display: flex; flex: 1; overflow: hidden; min-height: 0; }
+.app-pane { flex-shrink: 0; overflow: hidden; transition: width var(--dur-pane) var(--ease-drawer), flex-basis var(--dur-pane) var(--ease-drawer); }
+/* 左面板：自身不画接缝线，只保留 1px 透明 border 占位（布局零位移 + 背景延伸进 border 区，
+   不会露出窗口底/壁纸）。线的绘制**统一由分隔条 .resize-handle::after 承担**（见该规则处说明）。
+   引入 contain: layout 与 will-change 隔离，避免展开折叠期间内部重排穿透到全局 */
+.app-pane-left {
+  background: var(--bg-sidebar);
+  border-right: 1px solid transparent;
+  background-clip: border-box;
+  contain: layout style;
+  /* plan-r0108-13：移除无效的 will-change: width, flex-basis（几何属性无法走 GPU 合成，反而增大主线程图层管理开销）。 */
+  transition: width var(--dur-pane) var(--ease-drawer), flex-basis var(--dur-pane) var(--ease-drawer), border-right-width var(--dur-pane) var(--ease-drawer);
+}
+/* 折叠：宽度与占位边框一并收到 0（min-width:0 让宽度可收到 0）；线由分隔条绘制，占位无需保留 */
+.app-pane-left.collapsed { width: 0 !important; flex-basis: 0 !important; min-width: 0; border-right-width: 0; }
+/* 右面板：同上——只管占位与背景裁剪，线由分隔条绘制。
+   background-clip 必须显式保持 border-box：padding-box 会让该 1px 列直接叠在透明父容器上、
+   透出窗口底/桌面（历史坑："中间和右侧面板间一条透明线"，颜色由壁纸决定）。
+   上一轮的 inset box-shadow 已被子元素 .right-panel（不透明 background: var(--bg-panel)）
+   整条盖住，表现为"中间和右侧面板的分割线完全看不见"——已移除。 */
+.app-pane-right {
+  background: var(--bg-panel);
+  border-left: 1px solid transparent;
+  background-clip: border-box;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  /* plan-20261016-ux（问题 1）：渲染期钳制——保存的宽度来自别的布局（左栏折叠时拖宽、窗口缩小、换屏）时，
+     「左栏 + 中列最小宽 + 右栏」会超出窗口，.app-body 的 overflow:hidden 把右面板最右一截裁掉，
+     要拖一下分隔条才恢复。上限按容器实时宽度计算（百分比相对 .app-body；分隔条净宽为 0），
+     任何时刻都不会溢出；折叠 / 全屏规则带 !important，不受影响。 */
+  max-width: calc(100% - var(--main-min-w, 420px));
+  /* plan-353-1738 M2：收起方向「内容瞬隐」修复。
+     折叠态带 visibility:hidden，而 visibility 不在 .app-pane 的过渡列表里 ⇒ 一加
+     .collapsed 内容立即消失，只剩空壳在收缩。这里把 visibility 纳入过渡：
+     展开方向延迟 0s（立即可见），收起方向延迟 --dur-pane（等宽度动画走完再隐藏），
+     收起过程因此能看到内容随面板被裁切。 */
+  transition:
+    width var(--dur-pane) var(--ease-drawer),
+    flex-basis var(--dur-pane) var(--ease-drawer),
+    visibility 0s linear 0s;
+}
+.app-pane-right.collapsed {
+  width: 0 !important;
+  flex-basis: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  border-left: none !important;
+  overflow: hidden !important;
+  visibility: hidden !important;
+  /* 收起方向才延迟隐藏（见 .app-pane-right 基础规则）；transition 取「目标状态」的声明，
+     因此获得 .collapsed 时用本条的 --dur-pane 延迟，移除时用基础条的 0s 立即显示。 */
+  transition:
+    width var(--dur-pane) var(--ease-drawer),
+    flex-basis var(--dur-pane) var(--ease-drawer),
+    visibility 0s linear var(--dur-pane);
+}
+.app-pane-right.fullscreen {
+  position: fixed;
+  inset: var(--titlebar-h) 0 0 0;
+  /* 根因修复（用户反馈"全屏看文档滚动到中途就划不动、看不到末尾"）：
+     .app-pane-right 基础规则带 height:100%。全屏切 fixed 后，该 100% 改按**视口**
+     计算（=100vh），与 inset 的 top(--titlebar-h) + bottom:0 构成过约束——Chromium
+     忽略 bottom，面板实际变成 top:40 → bottom:940（视口只有 900），底部 40px 被
+     html/body 的 overflow:hidden 裁掉：滚动条已到头，文档最后约两行却永远不可见。
+     这里显式 height:auto（带 !important 压过基础规则的 height:100%），让高度完全
+     由 inset(top+bottom) 推导 = 视口高 - 标题栏高，底边精确落在视口内。 */
+  height: auto !important;
+  z-index: 100;
+  width: 100% !important;
+  flex-basis: 100% !important;
+  max-width: none !important;
+  border-left: none;
+}
+/* ══ plan-31-152 S5-1：面板几何过渡回归**单一 CSS 过渡** ══
+   原 View Transition 快照方案已整体移除（折叠态 `visibility:hidden` 的元素不生成旧快照、
+   root 快照交叉淡化与命名元素快照叠加 ⇒ 观感是"中间先缩、右面板随后从上往下铺"两段动画）。
+   现在唯一权威路径是上面 .app-pane 的 `transition: width, flex-basis`：横向、同帧起止、
+   中间列由 flex 自动跟随，再无上下波动。 */
+.app-main { flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-panel); min-width: 420px; }
+.app-main.right-panel-collapsed { min-width: 0; }
+/* ── 标题栏 ── */
+/* plan-31-151 S3：标题栏为系统原生拖拽区（frame:true + titleBarStyle:"hidden" 下由系统
+   接管拖拽/双击最大化/右键菜单，玻璃由 DWM 全程合成不丢）。
+   plan-31-152 S5-2（用户反馈"右上角缩放按钮点击无反应"）：**所有**交互元素与容器显式
+   `no-drag`——仅靠父级 no-drag 的继承链在部分环境下会被系统拖拽 hit-test 吞掉点击
+   （表现为按钮点不动、需要长按），这里逐个列出并加 !important，杜绝吞点击。 */
+.titlebar { -webkit-app-region: drag; }
+.titlebar button,
+.titlebar input,
+.titlebar textarea,
+.titlebar select,
+.titlebar a,
+.titlebar [role="button"],
+.titlebar [role="menuitem"],
+.titlebar .context-menu,
+.titlebar-left,
+.titlebar-right,
+.titlebar-more,
+.titlebar-folder-dropdown-wrap,
+.titlebar-pop {
+  -webkit-app-region: no-drag !important;
+}
+.titlebar { height: var(--titlebar-h); display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 12px; background: var(--bg-panel); border-bottom: 1px solid var(--border); flex-shrink: 0; cursor: default; }
+/* plan-20261016-ux（问题 6）：最大化补偿改为主进程实测的客户区外扩量（--win-inset-*，正常为 0）。
+   旧规则固定补 8px（plan-31-151 S2），在客户区与工作区精确贴合的环境里把整行内容压低约 4px。
+   外扩时被裁掉的是顶部 inset 那一截，内容在剩余可见高度里居中。 */
+.titlebar {
+  padding-top: var(--win-inset-top, 0px);
+  padding-left: calc(12px + var(--win-inset-left, 0px));
+  padding-right: calc(8px + var(--win-inset-right, 0px));
+}
+.titlebar-left, .titlebar-right { display: flex; align-items: center; gap: 8px; -webkit-app-region: no-drag; }
+.titlebar-left .titlebar-btn,
+.titlebar-right .titlebar-btn { margin: 0 2px; }
+.titlebar-left .app-pane-toggle,
+.titlebar-right .app-pane-toggle { gap: 3px; }
+/* S15（plan-41-197）：顶部图标按钮加大到 32px + 控件档圆角——“图标设计和展示再大气一点” */
+.titlebar-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: var(--r-md); color: var(--text-2); transition: all var(--dur-fast); }
+.titlebar-btn:hover { background: var(--bg-hover); color: var(--text-1); }
+.titlebar-btn.close:hover { background: var(--error); color: #fff; }
+.titlebar-title { font-size: 13px; color: var(--text-2); font-weight: 500; padding: 0 10px; }
+.titlebar-more {
+  position: relative;
+  flex-shrink: 0;
+  z-index: 20;
+}
+.titlebar-more-btn {
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
+}
+/* plan-20261025-popclip：标题栏菜单挂到 body（ui/Floating），外框由 .ui-floating 提供，这里只补内边距与宽度；
+   菜单会压在标题栏下沿附近，单独声明 no-drag，避免那一截落进窗口拖拽区 */
+.titlebar-pop { min-width: 150px; padding: var(--pop-pad); }
+.titlebar-pop.is-folder { min-width: 240px; }
+.titlebar-folder-dropdown-wrap {
+  position: relative;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag !important;
+}
+.titlebar-folder-combo {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: auto !important;
+  min-width: 36px;
+  height: 28px;
+  padding: 0 5px 0 6px;
+  border-radius: var(--r-ctl);
+  color: var(--warning, #d9a05b);
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
+}
+.titlebar-folder-combo:hover {
+  background: var(--bg-hover);
+}
+.titlebar-folder-combo:disabled {
+  color: var(--text-3);
+  opacity: 0.5;
+}
+.titlebar-folder-caret {
+  color: var(--text-3);
+  opacity: 0.8;
+  display: inline-flex;
+  align-items: center;
+}
+.titlebar-folder-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  white-space: nowrap;
+}
+.titlebar-folder-menu-item-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.titlebar-folder-menu-check {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.titlebar-sep { width: 1px; height: 16px; background: var(--border); margin: 0 6px; }
+/* plan-41-199: 标题栏重命名框改用 ui/Input——与侧栏重命名框同档高度（--ctl-h-sm）、
+   与标题同字号字重（编辑态不跳变）、行内节奏 8px 内距；需提高特异性覆盖
+   .ui-input 的 32px 最小高度、100% 宽度与 --ctl-px 内距（components.css 后加载，
+   同特异性会胜出）。宽度用 auto 保留原有紧凑宽度，仅加 max-width 防溢出。 */
+.titlebar-workspace .titlebar-rename { width: auto; max-width: 100%; min-height: var(--ctl-h-sm); padding: 0 8px; font-size: 13px; font-weight: 600; min-width: 160px; }
+/* ── 侧栏（v7 完全对齐 ZCode） ── */
+.sidebar { display: flex; flex-direction: column; height: 100%; flex: 1; min-height: 0; background: var(--bg-sidebar); overflow: hidden; }
+/* 顶部 logo（标题栏左区） */
+.sb-logo { width: 20px; height: 20px; border-radius: var(--r-sm); background: var(--sidebar-selected); color: var(--text-1); border: 1px solid var(--border-light); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin: 0 4px 0 6px; }
+/* 新版应用 Logo（AppLogo SVG，与桌面图标同设计）：布局对齐旧字母 logo */
+.sb-logo-img { display: block; flex-shrink: 0; margin: 0 4px 0 6px; border-radius: var(--r-sm); -webkit-app-region: no-drag; }
+.sb-nav-arrow { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: var(--r-ctl); color: var(--text-2); transition: var(--transition-feedback); }
+.sb-nav-arrow:is(:hover,:focus-visible):not(:disabled) { background: var(--sidebar-hover); color: var(--text-1); }
+.sb-nav-arrow:disabled { opacity: 0.35; cursor: default; }
+/* 主导航 */
+.sb-nav { padding: 8px 8px 4px; display: flex; flex-direction: column; gap: 2px; }
+/* plan-546: 字号接入 --sidebar-fs（外观设置"左侧面板文字大小"此前被硬编码覆盖不生效） */
+.sb-nav-item { display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 32px; border-radius: var(--r-md); font-size: var(--sidebar-fs, 14px); color: var(--text-1); cursor: pointer; user-select: none; transition: background var(--dur-fast); }
+.sb-nav-item:hover { background: var(--sidebar-hover); }
+.sb-nav-item.active { background: var(--sidebar-selected); }
+.sb-nav-icon { display: flex; align-items: center; color: var(--text-2); flex-shrink: 0; }
+.sb-nav-item.active .sb-nav-icon, .sb-nav-item:hover .sb-nav-icon { color: var(--text-1); }
+.sb-nav-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-kbd { font-family: inherit; font-size: 11px; color: var(--text-3); background: none; border: none; padding: 0; white-space: nowrap; flex-shrink: 0; }
+/* 分组|项目切换条：空间不足时操作图标换行，胶囊文字永不挤压换行 */
+.sb-viewbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 8px 4px; position: relative; flex-wrap: wrap; min-width: 0; }
+.sb-view-switch { display: flex; align-items: center; gap: 2px; background: var(--sidebar-hover); border-radius: var(--r-md); padding: 2px; flex: 0 0 auto; min-width: 0; }
+.sb-view-switch button { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--r-md); font-size: 12px; color: var(--text-2); transition: all var(--dur-fast); white-space: nowrap; flex: 0 0 auto; }
+.sb-view-switch button.active { background: var(--bg-elevated); color: var(--text-1); box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+.sb-view-actions { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; margin-left: auto; }
+.sb-icon-btn { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: var(--r-ctl); color: var(--text-3); transition: all var(--dur-fast); }
+.sb-icon-btn:hover { background: var(--sidebar-hover); color: var(--text-1); }
+.sb-icon-btn.active { background: var(--sidebar-selected); color: var(--text-1); }
+/* 列表 */
+.sb-list { flex: 1; overflow-y: auto; padding: 4px 8px 12px; }
+/* plan-156-619 S1：分区小字 / 项目行 / 会话行共用 --sb-row-pad 左内距，
+   使「置顶」「项目」小字与该分区下第一个图标槽左缘对齐。 */
+.sb-section-label { font-size: 11px; color: var(--text-3); padding: 10px var(--sb-row-pad) 6px; user-select: none; }
+.sb-project-group { margin-bottom: 2px; }
+/* plan-20261019-motion-sweep：分组 / 项目视图切换时内容淡入一次（挂载即播放，fill 只取 backwards：结束后不残留动画层） */
+.sb-view-pane { animation: mo-fade-in var(--dur-3) var(--ease-emphasized-decel) backwards; }
+.sb-project { display: flex; align-items: center; gap: var(--sb-row-gap); height: 32px; padding: 0 var(--sb-row-pad); border-radius: var(--r-md); font-size: var(--sidebar-fs, 14px); color: var(--text-2); cursor: pointer; position: relative; transition: background var(--dur-fast); }
+/* plan-156-619 S1：项目图标槽与界面状态槽同宽（--sb-icon-slot），
+   项目名起点 = 列表内距 8 + row-pad 6 + slot 20 + gap 8 = 42，与会话标题起点一致。 */
+.sb-project-slot { display: inline-flex; align-items: center; justify-content: center; width: var(--sb-icon-slot); height: var(--sb-icon-slot); flex-shrink: 0; }
+/* plan-41-232：层级关系由缩进表达即可——竖线在密集会话列表里只是视觉噪音，用户要求去掉。
+   plan-156-619 S1：子项不再叠加 margin/padding 缩进，会话行靠状态槽与项目名对齐。 */
+.sb-project-children { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; padding-bottom: 2px; }
+/* plan-20261016-ux（问题 9）：置顶分区——会话行与项目下的会话同一行距（gap 2px），分区与「项目」标题间靠标题自身留白分隔 */
+.sb-pinned { display: flex; flex-direction: column; gap: 2px; padding-bottom: 2px; }
+.sb-project:hover { background: var(--sidebar-hover); color: var(--text-1); }
+.sb-project.current { color: var(--text-1); font-weight: 500; }
+.sb-project-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); }
+/* 项目行：保持「悬停才占位」——项目名可用宽度不受影响（三个按钮常驻会挤占 60px） */
+.sb-project-actions {
+  display: none; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: var(--r-ctl);
+  color: var(--text-3); flex-shrink: 0;
+}
+.sb-project:hover .sb-project-actions { display: flex; }
+.sb-project-actions:hover { background: var(--sidebar-selected); color: var(--text-1); }
+/* plan-156-622：会话行尾操作按钮改为「常驻占位 + 淡入」。
+   根因复盘：旧实现是 display:none → flex（只有悬停才参与布局），真鼠标点击时若样式
+   还没重算，指针就落在命中区之外、穿透到行背景，触发的是「切换会话」——用户看到的
+   就是「这点没反应」。（程序化 element.click() 不受布局与 pointer-events 影响，
+   所以自动化点击会误判为正常，必须用真实鼠标验证。）
+   现在两个按钮绝对定位、始终占位，只靠 opacity 表达出现：
+   · ⋯ 只弹菜单、可撤销 → 常驻可点，任何时机点击都能命中；
+   · 归档不可撤销 → 仍只在本行悬停 / 菜单打开时放开命中，避免点到看不见的区域。 */
+.sb-session-actions {
+  display: flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: var(--r-ctl);
+  color: var(--text-3); flex-shrink: 0;
+  padding: 0; border: none; background: transparent;
+  font: inherit; line-height: 1;
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast);
+}
+/* 会话行尾的两个按钮叠在时间槽位上：绝对定位保证「时间 ↔ 按钮」互斥显示时布局不跳动 */
+.sb-session-actions { position: absolute; top: 50%; transform: translateY(-50%); }
+.sb-session-archive { right: 22px; }
+.sb-session-more { right: 0; pointer-events: auto; }
+/* plan-20261213-sidebar-ux：已归档行只有恢复按钮，贴右对齐即可。 */
+.sb-archived-row .sb-session-archive { right: 0; }
+.sb-session:hover .sb-session-actions,
+.sb-session-trail:focus-within .sb-session-actions,
+.sb-session.menu-open .sb-session-actions,
+.sb-session-actions.is-armed { opacity: 1; pointer-events: auto; }
+/* plan-20261213-2：选中时操作与标题同色，悬停仅加深当前操作。 */
+.sb-session.active .sb-session-actions { color: var(--sidebar-focus); }
+.sb-session .sb-session-actions:not(.disabled):is(:hover, :focus-visible, .is-open) {
+  background: var(--bg-active); color: var(--text-strong); opacity: 1;
+}
+/* v7: 左侧会话行一键归档按钮——运行中禁用。
+   plan-20261020-sidebar-archive：禁用态此前直接写 opacity: .4，优先级高于基础隐藏规则
+   （.sb-session-actions 的 opacity: 0），导致运行中的会话没有悬停也会常显一枚淡化归档图标。
+   禁用只表达「不可点」，出现时机必须与普通归档一致：默认隐藏，行悬停 / armed 时才淡出到 40%。 */
+.sb-session-archive.disabled { opacity: 0; cursor: not-allowed; pointer-events: none; }
+.sb-session:hover .sb-session-archive.disabled,
+.sb-session-trail:focus-within .sb-session-archive.disabled,
+.sb-session.menu-open .sb-session-archive.disabled,
+.sb-session-archive.disabled.is-armed,
+.sb-session-archive.disabled:focus-visible { opacity: .4; pointer-events: none; }
+.sb-session { display: flex; align-items: center; gap: var(--sb-row-gap); height: 32px; padding: 0 var(--sb-row-pad); border-radius: var(--r-md); font-size: var(--sidebar-fs, 14px); color: var(--text-1); cursor: pointer; position: relative; transition: background var(--dur-fast); }
+.sb-session:hover { background: var(--sidebar-hover); color: var(--text-1); }
+.sb-session.active { background: var(--sidebar-selected); color: var(--text-1); font-weight: 500; }
+.sb-session-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; color: var(--text-1);
+  /* plan-20261116-sidebar-title：标题被行尾槽位裁掉的右缘用渐隐代替硬省略号，过渡更自然 */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent 100%);
+}
+/* plan-20261213-ultra-chrome：两种模式共用阅读交互，项目与会话标题都在 shell.css 控制。 */
+/* plan-156-621：时间文字可能超出槽位（「12月31日」约 50px），限制宽度并省略，避免溢出挤乱行。
+   plan-20261018-sidebar-toggle：折叠图标用负 margin 吃掉了槽位左侧 8px，
+   时间相应让出这段宽度，两者才不会重叠（极端长日期会更早出现省略号）。 */
+.sb-session-time { font-size: 11px; color: var(--text-3); flex-shrink: 0; max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-session-time { transition: opacity var(--dur-2) var(--ease-standard); }
+.sb-session:is(:hover, .menu-open) .sb-session-time,
+.sb-session-trail:focus-within .sb-session-time { opacity: 0; }
+.sb-pin { display: inline-flex; color: var(--text-3); flex-shrink: 0; }
+/* plan-156-619 修复：会话行首列固定 20px 槽位（--sb-icon-slot），宽度恒定不跳动。
+   槽内同一时刻只出现一个：运行中转圈 / 置顶按钮（悬停时淡入）。 */
+.sb-session-slot {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--sb-icon-slot); height: var(--sb-icon-slot);
+  flex-shrink: 0; color: var(--text-3); border-radius: var(--r-sm);
+  transition: color var(--dur-fast), background var(--dur-fast);
+}
+/* 置顶入口：**只在悬停会话行时出现**（用户口径）。
+   · 槽位宽度恒定，所以图标淡入淡出不会让标题起点位移；
+   · 默认 opacity 0 且 pointer-events: none——避免「看不见却能点到」的隐形热区；
+   · 不响应 :focus-within：点击行内子会话开关等元素后焦点会残留，图钉会一直挂着，
+     看起来像行首常驻了一个置顶标记（用户反馈）；
+   · 任何状态都用同一枚普通图钉（不带斜线），是否已置顶只靠颜色（accent）与
+     tooltip 文案区分——置顶会话位于「置顶」分区，分区标题已经表达过一次状态。 */
+/* plan-156-622：图钉**常驻可点**，只靠 opacity 表达出现。
+   根因复盘：此前默认 pointer-events:none，只靠 `.sb-session:hover .sb-slot-pin` 放开。
+   真鼠标点击时，一旦样式重算/动画还没跟上，指针落在 none 的元素上就穿透到行背景，
+   触发的是「切换会话」而不是置顶——用户看到的就是「这点没反应」。
+   （程序化 element.click() 不受 pointer-events 影响，所以自动化测试会误判为正常。）
+   现在命中区始终存在，视觉仍只在悬停 / 已置顶 / 键盘聚焦时可见。 */
+.sb-slot-pin {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--sb-icon-slot); height: var(--sb-icon-slot);
+  border-radius: var(--r-ctl);
+  /* plan-156-622：改为 <button> 后必须重置浏览器默认外观 */
+  padding: 0; border: none; background: transparent; font: inherit; line-height: 1;
+  color: var(--text-3);
+  opacity: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: opacity var(--dur-fast), color var(--dur-fast), background var(--dur-fast);
+}
+.sb-session:hover .sb-slot-pin,
+.sb-slot-pin.is-armed,
+.sb-slot-pin:focus-visible { opacity: 1; }
+.sb-slot-pin:hover { background: var(--sidebar-selected); color: var(--text-1); }
+.sb-slot-pin:focus-visible { background: var(--sidebar-selected); color: var(--text-1); }
+/* 已置顶：悬停时用 accent 表达「当前已置顶」，与未置顶的 --text-1 区分开 */
+.sb-slot-pin.is-pinned:hover { color: var(--accent); }
+/* plan-156-619 S5 / plan-156-620：子会话行——与普通会话行同一几何（同一 --sb-row-pad / --sb-icon-slot），
+   整体缩进一级（一个图标槽宽），状态槽（转圈）随之右移，标题起点落在父会话标题之后。
+   层级只用缩进 + 字号表达，不加色块、标签与左侧竖线（项目规则禁止装饰性竖线）。 */
+/* plan-20261019-motion-sweep：展开收起由 ui/Collapse（.ui-collapse，grid 0fr↔1fr + 淡入淡出，--dur-3）承担，
+   此前自带的 grid 过渡只有 --dur-2 的 120ms，几乎等同瞬切。本类只管内部排版：
+   折叠时内层高度被压成 0，上下 1px 内距随之被裁掉，无需另行清零。 */
+.sb-subsessions-inner { display: flex; flex-direction: column; gap: 2px; padding: 1px 0; }
+/* 项目下「显示更多」的分批容器与按钮槽（Collapse 加 .in-gap，见 motion.css）：
+   它们是 .sb-project-children（flex，gap 2px）的直接子项，折叠的 0 高度子项仍会占一份 gap，
+   由 --collapse-gap 声明 gap 值，让「0 高度」与「不存在」等价。 */
+.sb-project-children { --collapse-gap: 2px; }
+.sb-batch-list { display: flex; flex-direction: column; gap: 2px; }
+/* 子会话行与主会话行同字号、同字色、同交互（置顶 / 归档 / 三点菜单），只缩进一个图标槽：
+   用户反馈此前子会话字号更小、颜色更淡，看起来又细又弱。 */
+.sb-subsession { padding-left: calc(var(--sb-row-pad) + var(--sb-icon-slot)); }
+
+/* plan-156-620：行尾固定宽度槽位——平时显示时间，悬停 / 菜单打开时同一位置换成归档与三点按钮。
+   槽位宽度不变，标题与子会话开关不会因悬停而位移（此前时间隐藏、按钮出现会让左侧元素跳动）。 */
+.sb-session-trail {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px;
+  /* plan-20261213-sidebar-ux：未悬停时槽位只占时间文字宽度，把隐藏的归档 / 更多按钮空间让给会话名；
+     悬停、菜单打开或键盘聚焦时扩到两枚按钮的 42px，标题只收缩右缘渐隐区、左缘起点不动。 */
+  flex-shrink: 0; width: auto; min-width: 0;
+  transition: min-width var(--dur-2) var(--ease-standard);
+}
+.sb-session:is(:hover, .menu-open) .sb-session-trail,
+.sb-session-trail:focus-within { min-width: 42px; }
+/* 已归档行只有一枚恢复按钮，悬停时无需让出两枚按钮的宽度。 */
+.sb-session.sb-archived-row:is(:hover, .menu-open) .sb-session-trail,
+.sb-session.sb-archived-row .sb-session-trail:focus-within { min-width: 20px; }
+.sb-session.menu-open .sb-session-actions { display: flex; }
+
+/* 父会话行的子会话开关：与行尾归档 / 三点同规格的 20px 图标按钮，紧跟标题之后；
+   子会话有在运行时图标用强调色。
+   plan-20261018-sidebar-toggle：原为「数量 + 箭头」胶囊（实测宽 35px），比行尾图标宽 15px，
+   且与归档相隔 18px（行 gap 8 + 槽位为长时间文本预留的 10px 左空）——用户反馈偏散、占位置。
+   现改为纯图标（数量移入 Tooltip），并用负 margin 吃掉那 10px 预留空档，
+   使「子会话 / 归档 / 三点」三处图标间距一致（均为 2px）。 */
+.sb-sub-toggle {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px;
+  flex-shrink: 0;
+  /* plan-20261213-sidebar-ux：行尾槽位默认按时间宽度自适应、悬停时扩为 42px 按钮区，
+     不再预留左侧空档；负 margin 只吃掉行 gap 的 8px，折叠图标与行尾保持 2px 间距。 */
+  margin-right: -6px;
+  padding: 0; border: none; border-radius: var(--r-ctl);
+  background: transparent; color: var(--text-3);
+  font: inherit; line-height: 1;
+  cursor: pointer;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+/* 可点区向上、左各扩 3px（20 → 26px 高），不撑高行；
+   右缘刻意不外扩——归档是不可撤销操作，与折叠图标只隔 2px，
+   扩过去会形成 1px 重叠命中区，点折叠图标右边缘可能误触归档。 */
+.sb-sub-toggle::after { content: ""; position: absolute; inset: -3px 0 -3px -3px; }
+.sb-sub-toggle:hover { background: var(--sidebar-selected); color: var(--text-1); }
+.sb-sub-toggle.is-running { color: var(--accent); }
+.sb-sub-toggle > svg { transition: transform var(--dur-fast); }
+.sb-sub-toggle[aria-expanded="false"] > svg { transform: rotate(-90deg); }
+.sb-session-slot .sb-session-pulse { width: 12px; height: 12px; border-radius: 50%; border: 2px solid transparent; opacity: 1; }
+/* plan-128-518：「执行中」转圈统一用 --accent（随主题世界变色），摘要 / 胶囊 / 工具行的转圈同源 */
+.sb-session-slot .sb-session-pulse.on { border-color: color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: session-spin var(--dur-spin) linear infinite; opacity: 1; }
+@keyframes session-spin { to { transform: rotate(360deg); } }
+.sb-rename-input { flex: 1; min-width: 0; padding: 1px 4px; font-size: 12px; }
+/* plan-41-199: 会话行内重命名框改用 ui/Input —— 按 32px 行高收敛为 sm 档（28px）、
+   字号继承侧栏（编辑态与标题不跳字号）、左右内距对齐行内 8px 节奏；
+   基础 .sb-rename-input 规则保留给目标弹层复用，勿动。 */
+.sb-session .sb-rename-input { flex: 1; min-width: 0; min-height: var(--ctl-h-sm); padding: 0 8px; font-size: inherit; }
+.sb-context-menu { right: 0; top: 100%; margin-top: 2px; z-index: 50; }
+/* plan-156-622：会话菜单 portal 到 body 后用 fixed + left/top 定位。
+   必须排在 .sb-context-menu 之后并抬高选择器优先级——否则被它的 right:0/top:100%
+   盖掉，fixed 元素会同时受 left 与 right 约束，横向拉伸成一整条（实测寛 1822px）。 */
+.context-menu.sb-floating-menu {
+  position: fixed;
+  right: auto;
+  top: auto;
+  margin-top: 0;
+  width: max-content;
+  min-width: 168px;
+  max-width: 260px;
+  z-index: 80;
+}
+.sb-sort-menu { position: absolute; }
+.sb-more-btn { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 28px; margin-top: 2px; margin-bottom: 4px; border-radius: var(--r-md); border: none; background: transparent; color: var(--text-3); font-size: 11px; cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast); }
+/* plan-114-449：悬停/聚焦与侧栏其它行同一套透明墨色，不再出现实心灰块与虚线框 */
+.sb-more-btn:hover, .sb-more-btn:focus-visible { background: var(--sidebar-hover); color: var(--text-1); }
+.sb-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px 8px; color: var(--text-3); font-size: 12px; }
+/* 底部用户条 */
+.sb-userbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; }
+.sb-user-settings { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 30px; padding: 0 8px; border-radius: var(--r-ctl); color: var(--text-2); font-size: 13px; text-align: left; }
+.sb-user-settings:hover, .sb-user-settings.active { background: var(--sidebar-hover); color: var(--text-1); }
+.sb-user-settings svg { flex-shrink: 0; }
+.sidebar.collapsed .sb-user-settings { justify-content: center; padding: 0; }
+.sb-user { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sb-avatar { width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(135deg, #d9a05b, #b4622d); color: #fff; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.sb-username { font-size: 13px; font-weight: 500; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-user-actions { display: flex; align-items: center; gap: 2px; }
+/* ── 工作区 ── */
+.workspace { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.workspace-settings { background: var(--bg-panel); }
+.ws-header { display: flex; align-items: center; gap: 12px; padding: 0 20px; height: 40px; flex-shrink: 0; background: var(--bg-panel); }
+.ws-header-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ws-header-title { font-size: 13px; font-weight: 600; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-header-meta { font-size: 11px; color: var(--text-3); white-space: nowrap; display: flex; align-items: center; gap: 4px; }
+.ws-body { flex: 1; overflow: hidden; position: relative; display: flex; flex-direction: column; min-height: 0; }
+/* plan-17-78（B4）：导航页滚动契约收敛——.ws-navpage 是唯一滚动容器。
+   scrollbar-gutter: stable 恒定预留滚动条宽度，滚动条出现/消失时内容盒宽度不变
+   （避免切换页面时标题与卡片左边界位移）。 */
+.ws-navpage { flex: 1; overflow-y: auto; scrollbar-gutter: stable; }
+.ws-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 40px; }
+/* ── 空态首页 ── */
+/* plan-282-1416（问题4）：空态首页收敛
+   - 去掉输入卡的 border-top:none（旧写法让卡片上边缘被"切掉"）；
+   - 圆角统一 --r-xl(14)（不再出现孤立的 16px）；
+   - 间距走 --sp-* 节奏（问候↔副标题 12、卡片↔chips 16、chips 之间 8）；
+   - 问候为全站唯一"大标题"：28px/600 + 负字距。 */
+.empty-state { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-5); width: 100%; height: 100%; }
+/* plan-219: 大号 logo 水印垫底（ZCode 风格），不拦截交互
+ * plan-1092: 改为描边线稿（AppLogo variant="outline"，笔画走 currentColor）——
+ * 实心底在低透明度下仍会叠加成可见色块；线稿 + 主题色低透明度与背景融合。
+ * 偏上定位（图二位置），矮窗口下不与输入卡大面积重叠。 */
+.empty-state-watermark {
+  position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center;
+  padding-top: clamp(24px, 12vh, 140px);
+  pointer-events: none; user-select: none; overflow: hidden; z-index: 0;
+}
+.empty-state-watermark svg { color: var(--text-2); opacity: 0.10; }
+:root[data-theme="dark"] .empty-state-watermark svg { color: var(--text-2); opacity: 0.14; }
+.empty-state > *:not(.empty-state-watermark) { position: relative; z-index: 1; }
+.empty-state-greeting { font-size: 28px; font-weight: 600; color: var(--text-1); letter-spacing: -0.4px; line-height: 1.25; }
+.empty-state-subtitle { font-size: 13px; color: var(--text-3); margin-top: calc(-1 * var(--sp-3)); }
+.empty-state-card { width: min(720px, 90%); display: flex; flex-direction: column; border-radius: var(--r-xl); background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: var(--shadow-xs); overflow: visible; }
+/* 修复：项目下拉菜单在首页向下溢出卡片时须盖住下方快捷/技能 chips（同为 z-index:1 兄弟，DOM 靠后者被绘制在上层） */
+.empty-state > .empty-state-card { z-index: 2; }
+/* plan-219: 快捷动作 chips（ZCode 风格）
+   plan-282-1416：间距与高度走统一节奏（chips 间 8、行高 32） */
+.empty-state-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-3); }
+.es-quick-chip {
+  display: inline-flex; align-items: center; gap: var(--sp-2); padding: 7px 14px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--bg-elevated);
+  color: var(--text-2); font-size: 13px; line-height: 18px; transition: color var(--dur-2) var(--ease-standard), border-color var(--dur-2) var(--ease-standard), background var(--dur-2) var(--ease-standard), transform var(--dur-2) var(--ease-standard);
+}
+.es-quick-chip:hover { color: var(--text-1); border-color: var(--text-3); background: var(--bg-hover); transform: translateY(-1px); }
+/* plan-219: 技能 chips（WorkBuddy 风格，来自已启用技能） */
+.empty-state-skills { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-3); max-width: min(720px, 90%); }
+.es-skill-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px;
+  border-radius: 999px; border: 1px dashed var(--border); background: transparent;
+  color: var(--text-3); font-size: 12px; line-height: 18px; transition: color var(--dur-2) var(--ease-standard), border-color var(--dur-2) var(--ease-standard), background var(--dur-2) var(--ease-standard);
+}
+.es-skill-chip:hover { color: var(--text-1); border-color: var(--text-3); background: var(--bg-hover); }
+.es-card-project { position: relative; display: flex; padding: 10px 12px 0; }
+.empty-state-textarea { width: 100%; border: none; outline: none; resize: none; padding: 12px 16px 8px; font-size: 14px; color: var(--text-1); background: transparent; font-family: inherit; line-height: 1.5; min-height: 44px; max-height: 400px; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
+.empty-state-textarea::placeholder { color: var(--text-3); }
+.empty-state-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px 10px; }
+.es-tools-left, .es-tools-right { display: flex; align-items: center; gap: 4px; }
+.es-tool { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: var(--r-md); color: var(--text-3); cursor: pointer; font-size: 12px; border: none; background: transparent; transition: all var(--dur-fast); }
+.es-tool:hover { background: var(--bg-hover); color: var(--text-1); }
+.es-tool-model { font-weight: 500; }
+.es-tool-perm { color: var(--warning, #b45309); font-weight: 500; }
+.es-tool-perm:hover { color: var(--warning, #b45309); }
+.es-model-wrap { position: relative; }
+.es-model-menu { min-width: 180px; }
+.es-send { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--r-md); background: var(--accent); color: var(--accent-contrast); border: none; cursor: pointer; transition: all var(--dur-fast); }
+.es-send:hover:not(:disabled) { filter: brightness(1.12); }
+.es-send:disabled { opacity: 0.3; cursor: not-allowed; }
+.es-project-select { flex: 1; padding: 5px 10px; border-radius: var(--r-ctl); border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text-1); font-size: 12px; cursor: pointer; outline: none; }
+.es-project-select:hover { border-color: var(--text-3); }

@@ -53,28 +53,31 @@ def _resolved_url() -> str:
 
 def _ensure_engine() -> Engine:
     global _engine
-    if _engine is None:
-        with _init_lock:
-            if _engine is None:
-                url = _resolved_url()
-                eng = create_engine(
-                    url,
-                    connect_args={"check_same_thread": False, "timeout": 10},
-                )
-                if url.startswith("sqlite"):
-                    fk = _foreign_keys
-                    @event.listens_for(eng, "connect")
-                    def _set_pragma(dbapi_conn, _rec):
-                        cur = dbapi_conn.cursor()
-                        # WAL 是库文件持久属性（异步读引擎首连已设置），此处不再重设
-                        # journal_mode——它要求独占访问，可能被其它活动连接锁住。
-                        cur.execute("PRAGMA busy_timeout=10000")
-                        cur.execute("PRAGMA synchronous=NORMAL")
-                        if fk:
-                            cur.execute("PRAGMA foreign_keys=ON")
-                        cur.close()
-                _engine = eng
-    return _engine
+    # plan-20261217-db：保留已选中的本地引用，避免重配置恰好在返回前清空全局变量。
+    current = _engine
+    if current is not None:
+        return current
+    with _init_lock:
+        if _engine is None:
+            url = _resolved_url()
+            eng = create_engine(
+                url,
+                connect_args={"check_same_thread": False, "timeout": 10},
+            )
+            if url.startswith("sqlite"):
+                fk = _foreign_keys
+                @event.listens_for(eng, "connect")
+                def _set_pragma(dbapi_conn, _rec):
+                    cur = dbapi_conn.cursor()
+                    # WAL 是库文件持久属性（异步读引擎首连已设置），此处不再重设
+                    # journal_mode——它要求独占访问，可能被其它活动连接锁住。
+                    cur.execute("PRAGMA busy_timeout=10000")
+                    cur.execute("PRAGMA synchronous=NORMAL")
+                    if fk:
+                        cur.execute("PRAGMA foreign_keys=ON")
+                    cur.close()
+            _engine = eng
+        return _engine
 
 
 def _ensure_executor() -> ThreadPoolExecutor:
@@ -90,10 +93,18 @@ def _ensure_executor() -> ThreadPoolExecutor:
 def configure(url: str | None = None, foreign_keys: bool | None = None) -> None:
     """显式设置写引擎 URL/外键开关（测试/多实例）。调用后会重建引擎。"""
     global _engine, _url_override, _foreign_keys
-    _url_override = url
-    if foreign_keys is not None:
-        _foreign_keys = foreign_keys
-    _engine = None
+    # plan-20261217-db：测试临时关闭外键后，configure(None) 应恢复默认库的完整性保护。
+    # 和惰性初始化共用同一把短锁，不在锁内关闭连接或执行数据库工作。
+    with _init_lock:
+        previous = _engine
+        _url_override = url
+        if foreign_keys is not None:
+            _foreign_keys = foreign_keys
+        elif url is None:
+            _foreign_keys = True
+        _engine = None
+    if previous is not None:
+        previous.dispose()
 
 
 def _is_sqlite_lock_error(exc: BaseException) -> bool:

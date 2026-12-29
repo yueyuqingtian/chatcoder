@@ -41,6 +41,27 @@ async def list_turns(db: AsyncSession, session_id: int, limit: int = 50) -> list
     return list(res.scalars().all())
 
 
+async def list_turns_with_change_hint(db: AsyncSession, session_id: int, limit: int = 50) -> list[dict]:
+    """一次投影，使用 (session_id, turn_id, id) 覆盖索引，不读取路径、文件正文或差异。
+
+    单轮一个提示，续跑轮按自己的 id 判断；仅当归并组每轮明确为 False 时可跳过查询。
+    快照的存在并不代表有写入；无快照的旧记录仍可通过 rollback_writes 看见。
+    """
+    from app.persistence.models.rollback import RollbackWrite
+
+    has_write = select(RollbackWrite.id).where(
+        RollbackWrite.session_id == Turn.session_id,
+        RollbackWrite.turn_id == Turn.id,
+    ).correlate(Turn).exists()
+    stmt = select(Turn, has_write).where(Turn.session_id == session_id).order_by(Turn.id.desc()).limit(limit)
+    result = []
+    for turn, wrote in (await db.execute(stmt)).all():
+        terminal = turn.status in {"completed", "failed", "cancelled", "rolled_back"}
+        hint = True if wrote else (False if terminal and not turn.inherited else None)
+        result.append({**vars(turn), "has_write_records": hint})
+    return result
+
+
 async def patch_turn(turn_id: int, **fields) -> None:
     """写引擎单写线程提交 Turn 字段补丁（无锁单写者；status 之外 None 跳过）。"""
     from app.persistence.database import run_write_locked

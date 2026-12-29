@@ -5,6 +5,8 @@
  * v2.2: 只派发当前 socket 的事件——旧连接 close() 前已入队的迟到消息不得串到新会话。
  */
 
+import { SessionCursor } from "./sessionCursor.ts";
+
 export interface ServerEvent {
   event: string;
   seq?: number;
@@ -52,8 +54,17 @@ export class WsClient {
   /** 用全局 setTimeout（不经 window）：WsClient 也在 Node 单测里跑，那里的 window 只是桩对象 */
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
 
-  connect(sessionId: number) {
+  private selection = 0;
+  private cursor?: SessionCursor;
+  private cursorAttempt?: ReturnType<SessionCursor["begin"]>;
+  private onCursorDisconnect?: () => void;
+
+  confirmCursorSnapshot() { this.cursor?.confirmSnapshot(); }
+
+  connect(sessionId: number, cursorOptions?: { onDisconnect: () => void }) {
     this.disconnect();
+    this.cursor = cursorOptions ? new SessionCursor() : undefined;
+    this.onCursorDisconnect = cursorOptions?.onDisconnect;
     this.currentSessionId = sessionId;
     this.intentionalClose = false;
     this.reconnectAttempt = 0;
@@ -62,6 +73,7 @@ export class WsClient {
   }
 
   private _doConnect(sessionId: number) {
+    const selection = this.selection;
     // 桌面版直连后端;网页版走同源代理
     // v6.4: 开发模式直连后端，绕过 vite ws 代理
     // v2.1: 打包版端口由主进程透传（getBackendPort），端口冲突自动换空闲端口
@@ -75,7 +87,7 @@ export class WsClient {
     void portPromise
       .then((port) => {
         // v2.2: 端口解析期间若已切换会话，丢弃旧会话的连接（避免打开旧通道）
-        if (this.currentSessionId !== sessionId) return;
+        if (this.selection !== selection || this.currentSessionId !== sessionId) return;
         if (!Number.isFinite(port) || port <= 0) port = 12973;
         const wsUrl = (isElectron || isDev)
           ? `ws://127.0.0.1:${port}/ws/sessions/${sessionId}`
@@ -83,7 +95,7 @@ export class WsClient {
         this._open(sessionId, wsUrl);
       })
       .catch(() => {
-        if (this.currentSessionId !== sessionId) return;
+        if (this.selection !== selection || this.currentSessionId !== sessionId) return;
         const wsUrl = `ws://127.0.0.1:12973/ws/sessions/${sessionId}`;
         this._open(sessionId, wsUrl);
       });
@@ -99,6 +111,24 @@ export class WsClient {
       // v1.0: 重连成功，重置计数
       this.reconnectAttempt = 0;
       // v2.1: 断线补偿——请求补发 lastSeq 之后的事件
+      if (this.cursor) {
+        this.cursorAttempt = this.cursor.begin(
+          frame => { for (const handler of [...this.handlers]) {
+            if (this.ws !== sock) break;
+            try { handler(frame); }
+            catch {
+              // A consumer did not apply this batch. Never carry its cursor forward.
+              this.cursor?.invalidate();
+              this.cursorAttempt?.close();
+              sock.close();
+              break;
+            }
+          }},
+          () => { if (this.ws === sock) sock.close(); },
+        );
+        this.send("sync.request", this.cursorAttempt.payload);
+        return;
+      }
       this.beginSync();
       this.send("sync.request", { last_seq: this.lastSeq });
     };
@@ -111,6 +141,12 @@ export class WsClient {
       if (this.ws !== sock || this.currentSessionId !== sessionId) return;
       try {
         const data = JSON.parse(e.data) as ServerEvent;
+        if (this.cursor) {
+          if (typeof data?.event === "string" && data.payload && typeof data.payload === "object"
+              && (data.payload.session_id == null || data.payload.session_id === sessionId))
+            this.cursorAttempt?.receive(data);
+          return;
+        }
         // plan-20261101-performance：服务端重启后 seq 从零开始，重同步时重建本地基线。
         if (data.event === "sync.response" && data.payload.reset_required && typeof data.payload.current_seq === "number") {
           this.lastSeq = data.payload.current_seq;
@@ -137,14 +173,20 @@ export class WsClient {
       // v2.2: 旧连接（已被切换/替换）的 close 事件不触发重连
       if (this.ws !== sock || this.currentSessionId !== sessionId) return;
       // 补发途中断线：已收到的事件照常派发（lastSeq 已越过它们，重连后不会再补）
-      if (this.syncing) this.finishSync();
+      if (this.cursor) {
+        this.cursorAttempt?.close();
+        this.cursorAttempt = undefined;
+        this.ws = null;
+        this.onCursorDisconnect?.();
+      } else if (this.syncing) this.finishSync();
+      const selection = this.selection;
       this.reconnectAttempt++;
       const delay = Math.min(
         _BASE_DELAY * Math.pow(2, this.reconnectAttempt - 1),
         _MAX_DELAY
       ) + Math.random() * _MAX_JITTER;
       this.reconnectTimer = window.setTimeout(() => {
-        if (this.currentSessionId === sessionId) {
+        if (this.selection === selection && this.currentSessionId === sessionId) {
           this._doConnect(sessionId);
         }
       }, delay);
@@ -187,6 +229,9 @@ export class WsClient {
   }
 
   disconnect() {
+    this.selection++;
+    this.cursorAttempt?.close();
+    this.cursorAttempt = this.cursor = this.onCursorDisconnect = undefined;
     this.intentionalClose = true;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);

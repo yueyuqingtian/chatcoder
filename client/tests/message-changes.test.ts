@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { isMessageAppend, markMessageAppend, indexMessageAppend, hasMessageId } from "../src/utils/messageChanges.ts";
+import { isMessageAppend, markMessageAppend, indexMessageAppend, hasMessageId, messageIdLookup } from "../src/utils/messageChanges.ts";
 const first = [1];
 const second = markMessageAppend(first, [1, 2]);
 const third = markMessageAppend(second, [1, 2, 3]);
@@ -17,3 +17,21 @@ assert.equal(hasMessageId(a, 2), false);
 const c = indexMessageAppend(a, [...a, { id: 3 }]);
 assert.equal(hasMessageId(c, 2), false);
 assert.equal(hasMessageId(c, 3), true);
+
+let lookups = 0;
+const rows = Array.from({length: 10000}, (_, i) => ({get id() {lookups++; return i+1;}}));
+const previous = messageIdLookup(rows);
+assert.equal(lookups,0);
+assert.equal(previous.has(9999), true);
+assert.equal(lookups,10000);
+const next = indexMessageAppend(rows, [...rows, {id:10001}]);
+const lookup = messageIdLookup(next);
+assert.equal(previous.has(10001),false);
+assert.equal(lookup.has(10001),true);
+assert.equal(lookup.has(1),true);
+assert.equal(lookups,10000);
+const other = indexMessageAppend(rows,[...rows,{id:20000}]);
+assert.equal(lookup.has(20000),false);
+assert.equal(messageIdLookup(other).has(10001),false);
+assert.equal(messageIdLookup(other).has(20000),true);
+console.log("普通首帧不扫 10000 个 id，搜索与大纲共用索引，另一分叉仍隔离");

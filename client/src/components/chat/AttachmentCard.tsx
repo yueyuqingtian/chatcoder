@@ -3,6 +3,7 @@
  * 会话 229: 统一改用全局 ImageGallery（左右切换/缩放/下载）；
  * 并新增 MessageAttachmentList——消息内图片改为约 150px 缩略图并排展示，非图片附件保持卡片。
  */
+import { ImagesPort,nativeUser } from "../../plugins/UserMessagePort";
 import { IconPaperclip, IconFileText, IconBox, IconPlug, IconPackage, IconFolder, IconMessageSquare, IconLayoutGrid } from "../icons";
 import { type AttachmentInfo, type ComposerRefOut, resolveFileUrl } from "../../api/client";
 import { useChatStore } from "../../store/chat";
@@ -13,15 +14,15 @@ import { tokenize, tokenDisplayName } from "../../utils/tokens";
 import { stripRefLines } from "../../utils/refLines";
 export { stripRefLines };
 
-function fmtSize(n: number): string {
+export function fmtSize(n: number): string {
   if (!n || n <= 0) return "";
   if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)}MB`;
   if (n >= 1024) return `${(n / 1024).toFixed(0)}KB`;
   return `${n}B`;
 }
 
-function isImageAtt(att: AttachmentInfo): boolean {
-  return att.type === "image" || att.mime_type.startsWith("image/");
+export function isImageAtt(att: AttachmentInfo): boolean {
+  return att.type === "image" || !!att.mime_type?.startsWith("image/");
 }
 
 export function AttachmentCard({ att, sessionId, messageId }: { att: AttachmentInfo; sessionId: number; messageId: number }) {
@@ -50,6 +51,7 @@ export function AttachmentCard({ att, sessionId, messageId }: { att: AttachmentI
 export function MessageImageGrid({ atts }: { atts: AttachmentInfo[] }) {
   const images = atts.filter(isImageAtt);
   if (images.length === 0) return null;
+  if(nativeUser)return <ImagesPort images={images} size={fmtSize}/>;
   const openImage = (att: AttachmentInfo) => {
     const list = images.map((a) => ({
       url: resolveFileUrl(a.url),

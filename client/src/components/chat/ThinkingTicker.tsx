@@ -1,3 +1,4 @@
+import { Preview,oldThinking } from "../../plugins/MessageCardThinking";
 /** ThinkingTicker（v41）：思考流单行滚动视口——ThinkingBlock 与 StreamingText 尾部共用。
  * - 当前行随流式 delta 向右渲染；行超宽后从右往左滚动追逐行尾；
  * - v41 互斥状态机：横滚与换行上滚同一时刻只进行一种——换行触发时横向位移冻结归零，
@@ -31,6 +32,10 @@ export const ThinkingTicker = memo(function ThinkingTicker({ text, placeholder =
   text: string;
   placeholder?: string;
 }) {
+  return oldThinking()?<LegacyPreview text={text} placeholder={placeholder}/>:<Preview text={text} placeholder={placeholder}/>;
+});
+
+const LegacyPreview=memo(function LegacyPreview({text,placeholder}:{text:string;placeholder:string}){
   const viewRef = useRef<HTMLSpanElement>(null);
   const stripRef = useRef<HTMLSpanElement>(null);
   const lineRef = useRef<HTMLSpanElement>(null);

@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { buildSync } from "esbuild";
+import { renderSource } from "./render-source.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Virtualizer } from "@tanstack/react-virtual";
@@ -11,10 +8,7 @@ import { refreshFlowMeasurements, resolveFlowItemSize } from "../src/perf/flowGe
 import { acquire, release } from "../src/perf/bus.ts";
 
 // 用已安装的 Vite 编译器加载真实 TSX，验证首屏输出，不用源码字符串断言代替渲染。
-mkdirSync(".cache", { recursive: true });
-const target = resolve(".cache/flow-blank-component.mjs");
-buildSync({ entryPoints: ["src/components/ui/ViewportBlock.tsx"], bundle: true, platform: "node", format: "esm", packages: "external", outfile: target });
-const { ViewportBlock } = await import(pathToFileURL(target).href);
+const { ViewportBlock } = await renderSource("src/components/ui/ViewportBlock.tsx");
 const ordinary = renderToStaticMarkup(createElement(ViewportBlock, { estimate: 2000 }, createElement("p", null, "首屏正文立即可见")));
 assert.ok(ordinary.includes("首屏正文立即可见"));
 const originalError = console.error;

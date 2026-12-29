@@ -8,7 +8,8 @@
  * 会把它当作独立工作区展示，可在其中直接新建会话。
  */
 import { notify } from "../../store/toast";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cleanupNotice, isDirtyRefusal, removalIssue, removalNotice } from "../../../../frontend/src/core/worktreeReceipt";
 import { api, type ProjectOut, type RepoCandidate, type WorktreeOut } from "../../api/client";
 import { useChatStore } from "../../store/chat";
 import { usePanelStore } from "../../store/panel";
@@ -129,15 +130,18 @@ export function WorktreesPanel() {
     } finally { setBusy(false); }
   };
 
+  const dropping = useRef(false);
+  const [forceFor, setForceFor] = useState<number | null>(null);
   const handleDelete = async (force: boolean) => {
-    if (!dropTarget) return;
+    if (!dropTarget || dropping.current || force !== (forceFor === dropTarget.id)) return;
+    dropping.current = true;
     setBusy(true);
     setNotice(null);
     try {
       const res = await api.deleteWorktreeProject(dropTarget.id, force);
-      const n = res.deleted_sessions ?? 0;
+      setNotice(removalNotice(res, dropTarget.name));
       setDropTarget(null);
-      setNotice(`已删除工作树${n > 0 ? `，并级联删除 ${n} 个会话及其消息` : ""}`);
+      setForceFor(null);
       await load();
       // plan-308-1542 需求3-C：被删工作树可能正是当前选中项目/会话所在处——
       // detached 时清理选中态，避免左侧面板指向已不存在的项目。
@@ -151,8 +155,10 @@ export function WorktreesPanel() {
     } catch (e) {
       // 未提交变更时后端会拒绝，提示用户可强制删除。
       // 走面板内联提示（不弹全局 Toast）——删除属面板内操作，就地反馈更清晰。
-      setNotice(`删除失败：${String(e)}`);
-    } finally { setBusy(false); }
+      if (!force && isDirtyRefusal(e)) setForceFor(dropTarget.id);
+      else { setDropTarget(null); setForceFor(null); }
+      setNotice(removalIssue(e) || `删除失败：${String(e)}`);
+    } finally { dropping.current = false; setBusy(false); }
   };
 
   const cleanupStale = async () => {
@@ -160,9 +166,7 @@ export function WorktreesPanel() {
     setNotice(null);
     try {
       const res = await api.cleanupStaleWorktrees();
-      setNotice(res.cleaned > 0
-        ? `已清理 ${res.cleaned} 个失效工作树：${res.stale.map((s) => s.name).join("、")}`
-        : "没有发现失效的工作树");
+      setNotice(cleanupNotice(res));
       await load();
       // 左面板同步刷新（否则被清理的项仍显示在项目列表里）
       await useChatStore.getState().loadBootstrap();
@@ -290,26 +294,17 @@ export function WorktreesPanel() {
 
       <ConfirmDialog
         open={dropTarget != null}
-        title="删除工作树"
-        message={
-          `将删除工作树「${dropTarget?.name ?? ""}」的目录与登记，并连带删除本地分支 ` +
-          `${dropTarget?.branch || "（工作树分支）"}。` +
-          `\n\n若该工作树存在未提交变更，删除会被拒绝；此时可选择"强制删除"放弃这些改动。`
+        title={forceFor ? "丢弃未提交的改动？" : "删除工作树"}
+        message={forceFor
+          ? `「${dropTarget?.name ?? ""}」存在未提交变更。强制删除可能永久丢失这些改动、目录、关联会话和本地分支。`
+          : `将移除工作树「${dropTarget?.name ?? ""}」的登记。普通模式可能永久删除目录、关联会话和本地分支 ` +
+            `${dropTarget?.branch || "（工作树分支）"}。留存模式会另存目录并保留分支。`
         }
-        confirmLabel="删除"
-        danger
-        onCancel={() => setDropTarget(null)}
-        onConfirm={() => void handleDelete(false)}
+        confirmLabel={forceFor ? "强制删除（丢弃未提交变更）" : "删除"}
+        danger busy={busy}
+        onCancel={() => { setDropTarget(null); setForceFor(null); }}
+        onConfirm={() => void handleDelete(forceFor != null)}
       />
-      {/* 强制删除的二次入口：未提交变更时的兜底 */}
-      {dropTarget && (
-        <div className="worktree-force-row">
-          <button className="btn btn-ghost btn-xs" disabled={busy}
-            onClick={() => void handleDelete(true)}>
-            强制删除（丢弃未提交变更）
-          </button>
-        </div>
-      )}
 
       <MergeDialog
         open={mergeTarget != null}

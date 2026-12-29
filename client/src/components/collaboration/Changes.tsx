@@ -1,6 +1,7 @@
 /** plan-20261213-collab-parity：终端命令及外部软件未必发送写文件工具事件；
  *  工作区状态只补充文件发现，不推测它由哪个成员造成。 */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { earlierRounds } from "../../../../frontend/src/core/roomFeed";
 import { api, type GitStatusOut } from "../../api/client";
 import { IconChevronRight } from "../icons";
 import { WorkbenchFile } from "./WorkbenchParts";
@@ -53,7 +54,11 @@ export function useWorkspaceChanges(
       window.removeEventListener("chatcoder:git-changed", sync);
     };
   }, [visible, project, running, revision, refreshId]);
-  const changes = useMemo(() => collectChanges(rows, git, root), [rows, git, root]);
+  const history = earlierRounds(rows);
+  const latest = rows.at(-1);
+  const background = useMemo(() => collectChanges(history, null, root), [history, root]);
+  const changes = useMemo(() => collectChanges(latest ? [latest] : [], git, root, background),
+    [latest, git, root, background]);
   return { changes, status: git, error, refresh, loaded: Boolean(git || error) };
 }
 

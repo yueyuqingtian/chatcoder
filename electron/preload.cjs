@@ -10,10 +10,27 @@ contextBridge.exposeInMainWorld("chatcoderAPI", {
     try { return webUtils.getPathForFile(file) || ""; } catch { return ""; }
   },
   // 多选 md 文件（v1.1: 本地技能导入；v19: opts.allowDirectories 支持目录+文件混合选择）
+  chooseCollaborationCli: (tool) => ipcRenderer.invoke("collab:chooseProgram",tool),
+  resetCollaborationCli: (tool) => ipcRenderer.invoke("collab:resetProgram",tool),
   selectFiles: (filters, opts) => ipcRenderer.invoke("dialog:selectFiles", filters, opts),
   // 后端端口（主进程探活后选定的实际端口，前端去硬编码）
   getBackendPort: () => ipcRenderer.invoke("backend:getPort"),
+  ...(process.argv.includes("--chatcoder-isolated-profile")
+    ? {getNativeCapabilities: () => ipcRenderer.invoke("backend:getNativeCapabilities"),
+       // v1 caller ACKs the close receipt only after registering its own binding/subscription.
+       ackMicroAppWindowClose: (key) => ipcRenderer.invoke("microapp:ackWindowClose", key),
+       // Drop-only: no path, identity or receipt crosses the bridge.
+       invalidateProjectSource: () => ipcRenderer.send("project-source:invalidate"),
+       // 回到同一会话也不恢复过期的宿主绑定；没有授权或读取方法。
+       invalidateWorkflowView: () => ipcRenderer.send("workflow-view:invalidate"),
+       suggestWorkbenchSession: (project,session) => ipcRenderer.send("workbench-view:candidate",project,session),
+       openWorkbuddyLogin: (providerId,id) => ipcRenderer.invoke("backend:openWorkbuddyLogin",providerId,id),
+       openAntigravityLogin: (providerId,id) => ipcRenderer.invoke("backend:openAntigravityLogin",providerId,id),
+       openTraeLogin: (providerId,id) => ipcRenderer.invoke("backend:openTraeLogin",providerId,id),
+       openTa3Page: (providerId,id) => ipcRenderer.invoke("backend:openTa3Page",providerId,id),
+       openCodexLogin: (id) => ipcRenderer.invoke("backend:openCodexLogin",id)} : {}),
   // 系统集成
+  copyText: (text) => ipcRenderer.invoke("app:copyText", text),
   openPath: (p) => ipcRenderer.invoke("shell:openPath", p),
   showItemInFolder: (p) => ipcRenderer.invoke("shell:showItemInFolder", p),
   // plan-308-1542 需求5：在外部应用中打开目录（返回 { ok, launcher?, error? }，失败可提示）
@@ -50,6 +67,22 @@ contextBridge.exposeInMainWorld("chatcoderAPI", {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on("browserAgent:event", handler);
     return () => ipcRenderer.removeListener("browserAgent:event", handler);
+  },
+  // plan-r0108-2：电脑操控全屏蓝光流光 HUD + 屏幕回复浮窗 + 实时语音纠偏事件桥
+  updateDesktopOverlay: (payload) => ipcRenderer.send("desktopOverlay:update", payload || {}),
+  syncVoicePrefs: (prefs) => ipcRenderer.send("desktopOverlay:voicePrefs", prefs || {}),
+  onDesktopOverlayAction: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on("desktopOverlay:action", handler);
+    return () => ipcRenderer.removeListener("desktopOverlay:action", handler);
+  },
+  // plan-r0108-15：全局内存监控与自动/手动回收通道
+  getMemorySnapshot: () => ipcRenderer.invoke("diagnostics:memory"),
+  reclaimMemory: (level) => ipcRenderer.invoke("diagnostics:reclaimMemory", level === "soft" ? "soft" : "deep"),
+  onMemoryReclaim: (cb) => {
+    const handler = (_e, payload) => cb(payload || {});
+    ipcRenderer.on("memory:reclaim", handler);
+    return () => ipcRenderer.removeListener("memory:reclaim", handler);
   },
   // plan-771-3177：内置浏览器安全密码库（safeStorage 加密存储；列表不返回明文密码）
   browserVaultList: (origin) => ipcRenderer.invoke("browserVault:list", origin),
@@ -137,11 +170,8 @@ contextBridge.exposeInMainWorld("chatcoderAPI", {
   // 查询当前窗口实际玻璃状态（false = 毛玻璃已关，标题栏/最大化走 Windows 原生行为）
   getGlassActive: () => ipcRenderer.invoke("window:getGlassActive"),
   // plan-26-116：液态玻璃（折射版）/玻璃诊断/自检的渲染层入口已全部移除（只保留毛玻璃）。
-  // 当前系统用户名（侧栏底部用户条展示，对齐 zcode）
-  getUsername: () => {
-    try { return Promise.resolve(require("os").userInfo().username || ""); }
-    catch { return Promise.resolve(""); }
-  },
+  // 当前系统用户名（侧栏底部用户条展示，对齐 zcode；经 IPC 获取以兼容 sandbox: true）
+  getUsername: () => ipcRenderer.invoke("app:getUsername").catch(() => ""),
   // 保持唤醒开关（powerSaveBlocker）
   setKeepAwake: (on) => ipcRenderer.invoke("power:setKeepAwake", !!on),
   // R4：任务完成系统通知（三档：always / unfocused / off；点击通知回到对应会话）
@@ -155,7 +185,8 @@ contextBridge.exposeInMainWorld("chatcoderAPI", {
   getUiPrefs: () => {
     try { return ipcRenderer.sendSync("ui-prefs:load"); } catch { return null; }
   },
-  // v19: 外挂插件列表（manifest + 源码文本）
+  // 外挂插件：只读元数据，保留原 API 名称以兼容旧列表。
+  listUserPluginMetadata: () => ipcRenderer.invoke("plugins:list"),
   listUserPlugins: () => ipcRenderer.invoke("plugins:list"),
   // Cordis 兼容插件（dsh 协议）：状态查询、重新加载、插件发来的界面通知
   cordisStatus: () => ipcRenderer.invoke("cordis:status"),

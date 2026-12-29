@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>ChatCoder 电脑操控指示</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden; background: transparent;
+    font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    user-select: none; -webkit-user-select: none;
+  }
+  #root { position: fixed; inset: 0; opacity: 0; transition: opacity 260ms cubic-bezier(.22,1,.36,1); pointer-events: none; }
+  #root.is-active { opacity: 1; }
+
+  /* 四边柔和电光蓝流光边框（纯合成层动画，零布局重排） */
+  .edge-glow {
+    position: fixed; inset: 0; pointer-events: none;
+    box-shadow:
+      inset 0 0 0 4px rgba(56, 172, 255, 0.92),
+      inset 0 0 36px 8px rgba(42, 158, 255, 0.54),
+      inset 0 0 96px 14px rgba(24, 210, 255, 0.24);
+    animation: aura-breathe 2.2s ease-in-out infinite;
+  }
+  .edge-glow::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; border: 3px solid transparent;
+    background: linear-gradient(90deg, rgba(56,189,248,0.9), rgba(99,102,241,0.82), rgba(34,211,238,0.95), rgba(56,189,248,0.9)) border-box;
+    -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude; opacity: 0.82;
+  }
+  @keyframes aura-breathe { 0%, 100% { opacity: 0.78; } 50% { opacity: 1; } }
+
+  /* plan-r0108-13：Skydive 级全屏点击穿透可视化反馈层（虚拟 AI 光标 / 目标高亮框 / 点击波纹 / 引导标注） */
+  .ai-target {
+    position: fixed; left: 0; top: 0; pointer-events: none; opacity: 0;
+    border: 2px solid rgba(56, 189, 248, 0.96); border-radius: 8px;
+    background: rgba(56, 189, 248, 0.12);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65), 0 0 20px rgba(56, 189, 248, 0.42);
+    transition: transform 150ms cubic-bezier(.22,1,.36,1), width 150ms cubic-bezier(.22,1,.36,1), height 150ms cubic-bezier(.22,1,.36,1), opacity 180ms ease;
+  }
+  .ai-target.is-visible { opacity: 1; }
+  .ai-cursor {
+    position: fixed; left: 0; top: 0; pointer-events: none; opacity: 0; z-index: 30;
+    display: inline-flex; align-items: flex-start; gap: 3px;
+    transition: transform 160ms cubic-bezier(.22,1,.36,1), opacity 160ms ease;
+    filter: drop-shadow(0 3px 10px rgba(8, 22, 48, 0.45));
+  }
+  .ai-cursor.is-visible { opacity: 1; }
+  .ai-cursor svg { width: 22px; height: 22px; display: block; flex: 0 0 auto; }
+  .ai-cursor-tag {
+    margin-top: 10px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.86); border: 1px solid rgba(96, 188, 255, 0.72);
+    color: #f0f9ff; font-size: 11px; font-weight: 600; line-height: 1.35; white-space: nowrap;
+  }
+  .ai-ripple {
+    position: fixed; left: 0; top: 0; width: 32px; height: 32px; margin: -16px 0 0 -16px;
+    border-radius: 999px; border: 2.5px solid rgba(56, 189, 248, 0.96);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.72);
+    pointer-events: none; opacity: 0; z-index: 28;
+  }
+  .ai-ripple.is-burst { animation: ai-ripple-burst 480ms cubic-bezier(.22,1,.36,1) forwards; }
+  @keyframes ai-ripple-burst {
+    0% { opacity: 0.95; transform: translate3d(var(--rx,0px), var(--ry,0px), 0) scale(0.35); }
+    100% { opacity: 0; transform: translate3d(var(--rx,0px), var(--ry,0px), 0) scale(2.15); }
+  }
+  .ai-guide {
+    position: fixed; left: 0; top: 0; pointer-events: none; opacity: 0; z-index: 32;
+    transition: transform 180ms cubic-bezier(.22,1,.36,1), opacity 180ms ease;
+  }
+  .ai-guide.is-visible { opacity: 1; }
+  .ai-guide-box {
+    border: 2px dashed rgba(251, 191, 36, 0.96); border-radius: 10px;
+    background: rgba(251, 191, 36, 0.12);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65), 0 0 22px rgba(251, 191, 36, 0.45);
+  }
+  .ai-guide-pill {
+    margin-top: 6px; display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 10px; border-radius: 999px; max-width: 320px;
+    background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(251, 191, 36, 0.75);
+    color: #fef3c7; font-size: 12px; font-weight: 500; line-height: 1.4;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+  }
+
+  /* 顶部居中轻量状态胶囊（操作顶部区域时平滑避让到底部） */
+  .hud-wrap {
+    position: fixed; top: 10px; left: 50%; transform: translate3d(-50%, 0, 0); z-index: 40;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    max-width: min(680px, 92vw); pointer-events: none;
+    transition: transform 220ms cubic-bezier(.22,1,.36,1);
+  }
+  .hud-wrap.is-dodged-bottom { transform: translate3d(-50%, calc(100vh - 100% - 26px), 0); }
+  .hud-wrap.is-dodged-bottom .reply-card { order: -1; }
+  .hud-wrap.is-action-locked .hud-pill, .hud-wrap.is-action-locked .reply-card { pointer-events: none !important; }
+  .hud-pill {
+    pointer-events: auto; display: flex; align-items: center; gap: 8px;
+    padding: 4px 8px 4px 6px; border-radius: 999px;
+    background: rgba(12, 18, 30, 0.56); border: 1px solid rgba(140, 200, 255, 0.28);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+    color: rgba(245, 249, 255, 0.94); font-size: 12px; line-height: 1.35;
+    backdrop-filter: blur(10px); transition: background 180ms ease, opacity 180ms ease;
+  }
+  .hud-pill:hover { background: rgba(12, 18, 30, 0.78); }
+  .hud-dada {
+    width: 22px; height: 22px; border-radius: 999px; flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 35% 30%, rgba(125,211,252,0.28), rgba(37,99,235,0.16));
+    animation: dada-bob 2.2s ease-in-out infinite;
+  }
+  .hud-dada svg { width: 18px; height: 18px; display: block; }
+  @keyframes dada-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+  .hud-text { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; opacity: 0.92; }
+  .hud-step { font-size: 11px; color: #b5ddff; background: rgba(56, 152, 255, 0.18); padding: 1px 6px; border-radius: 999px; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  .hud-actions { display: flex; align-items: center; gap: 3px; margin-left: 2px; }
+  .hud-btn {
+    appearance: none; border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.06); color: rgba(240, 247, 255, 0.92);
+    height: 24px; padding: 0 8px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px;
+    transition: background 140ms ease, border-color 140ms ease; white-space: nowrap;
+  }
+  .hud-btn:hover { background: rgba(255,255,255,0.15); border-color: rgba(130,200,255,0.42); }
+  .hud-btn.is-listening { background: rgba(34, 197, 94, 0.18); border-color: rgba(74, 222, 128, 0.45); color: #dcfce7; }
+  .hud-btn.is-speaking { background: rgba(56, 152, 255, 0.28); border-color: rgba(107, 196, 255, 0.72); }
+  .hud-btn.is-muted { opacity: 0.65; }
+  .hud-btn.is-stop { border-color: rgba(255, 110, 110, 0.35); color: #ffc2c2; }
+  .hud-btn.is-stop:hover { background: rgba(235, 76, 76, 0.28); color: #fff; }
+  .call-dot { width: 5px; height: 5px; border-radius: 999px; background: #4ade80; box-shadow: 0 0 6px rgba(74, 222, 128, 0.8); }
+  .wave { display: inline-flex; align-items: center; gap: 1.5px; height: 10px; }
+  .wave i { display: block; width: 2px; height: 4px; border-radius: 2px; background: #8bd3ff; transition: height 65ms linear; }
+
+  /* 无背景纯字幕式 AI 回复浮层（限 1~2 行、自动覆盖历史、可配置停留时长并平滑淡出） */
+  .reply-card {
+    pointer-events: none; width: min(640px, 88vw); padding: 2px 10px;
+    background: transparent; border: none; box-shadow: none;
+    color: #ffffff; font-size: 14.5px; font-weight: 500; line-height: 1.5; letter-spacing: 0.01em;
+    text-align: center;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.94), 0 2px 8px rgba(0, 0, 0, 0.8), 0 0 16px rgba(8, 22, 48, 0.65);
+    opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 200ms ease; position: relative;
+  }
+  .reply-card.is-open { opacity: 1; visibility: visible; }
+  .reply-head { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 3px; opacity: 0; transition: opacity 150ms ease; pointer-events: none; }
+  .hud-wrap:hover .reply-card.is-open .reply-head { opacity: 0.92; pointer-events: auto; }
+  .reply-body {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--reply-lines, 2);
+    overflow: hidden; text-overflow: ellipsis; white-space: normal; word-break: break-word;
+    user-select: text; -webkit-user-select: text;
+  }
+  .reply-user {
+    color: rgba(186, 230, 253, 0.96); font-size: 13px; font-weight: 400;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92), 0 2px 8px rgba(0, 0, 0, 0.72);
+  }
+</style>
+</head>
+<body>
+<div id="root">
+  <div class="edge-glow" aria-hidden="true"></div>
+  <div id="aiTarget" class="ai-target" aria-hidden="true"></div>
+  <div id="aiRipple" class="ai-ripple" aria-hidden="true"></div>
+  <div id="aiCursor" class="ai-cursor" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none">
+      <path d="M4 3.5L19.5 11.2L12.4 13.4L9.2 20.5L4 3.5Z" fill="#38bdf8" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+    </svg>
+    <span id="aiCursorTag" class="ai-cursor-tag">AI · 操控</span>
+  </div>
+  <div id="aiGuide" class="ai-guide" aria-hidden="true">
+    <div id="aiGuideBox" class="ai-guide-box"></div>
+    <div id="aiGuidePill" class="ai-guide-pill"></div>
+  </div>
+  <div id="hudWrap" class="hud-wrap">
+    <div id="hudPill" class="hud-pill">
+      <span class="hud-dada" aria-hidden="true">
+        <svg viewBox="0 0 120 120" fill="none">
+          <defs><radialGradient id="dadaBody" cx="40%" cy="32%" r="78%"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.65" stop-color="#EAF4FF"/><stop offset="1" stop-color="#C9E3FF"/></radialGradient></defs>
+          <g fill="#B6D7FF"><ellipse cx="44" cy="108" rx="11" ry="7"/><ellipse cx="76" cy="108" rx="11" ry="7"/></g>
+          <path d="M52 24 C49 17 51 11 56 11 C59 14 58 20 56 24 Z M60 23 C61 15 66 11 71 13 C71 18 66 22 62 25 Z" fill="url(#dadaBody)"/>
+          <path d="M60 20 C87 20 105 40 106 66 C107 93 88 110 60 110 C32 110 13 93 14 66 C15 40 33 20 60 20 Z" fill="url(#dadaBody)"/>
+          <g fill="#FF8FA8" opacity="0.45"><ellipse cx="35" cy="77" rx="7" ry="4"/><ellipse cx="85" cy="77" rx="7" ry="4"/></g>
+          <g fill="#1B1A24"><ellipse cx="48" cy="62" rx="7" ry="10.4"/><ellipse cx="72" cy="62" rx="7" ry="10.4"/></g>
+        </svg>
+      </span>
+      <span id="hudStep" class="hud-step" style="display:none"></span>
+      <span id="hudText" class="hud-text">嗒嗒正在操控电脑…</span>
+      <div class="hud-actions">
+        <button id="btnVoice" class="hud-btn" type="button" aria-label="Alt+V 开启或静音实时语音对话">
+          <span id="callDot" class="call-dot" style="display:none" aria-hidden="true"></span>
+          <span id="voiceWave" class="wave" style="display:none"><i></i><i></i><i></i><i></i></span>
+          <span id="voiceLabel">实时对话</span>
+        </button>
+        <button id="btnTts" class="hud-btn" type="button" aria-label="开关 AI 语音播报">播报开</button>
+        <button id="btnStop" class="hud-btn is-stop" type="button" aria-label="停止电脑操控">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/></svg>
+          <span>停止</span>
+        </button>
+      </div>
+    </div>
+    <div id="replyCard" class="reply-card">
+      <div id="replyUser" class="reply-user" style="display:none"></div>
+      <div id="replyBody" class="reply-body"></div>
+      <div class="reply-head">
+        <button id="btnCopyReply" class="hud-btn" style="height:20px;padding:0 7px;font-size:11px" type="button">复制</button>
+        <button id="btnCloseReply" class="hud-btn" style="height:20px;padding:0 7px;font-size:11px" type="button">收起</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const root = $("root"), hudWrap = $("hudWrap"), hudPill = $("hudPill"), hudText = $("hudText"), hudStep = $("hudStep");
+  const btnVoice = $("btnVoice"), callDot = $("callDot"), voiceLabel = $("voiceLabel"), voiceWave = $("voiceWave");
+  const btnTts = $("btnTts"), btnStop = $("btnStop"), replyCard = $("replyCard"), replyUser = $("replyUser"), replyBody = $("replyBody");
+  const btnCopyReply = $("btnCopyReply"), btnCloseReply = $("btnCloseReply");
+  const aiTarget = $("aiTarget"), aiCursor = $("aiCursor"), aiCursorTag = $("aiCursorTag"), aiRipple = $("aiRipple");
+  const aiGuide = $("aiGuide"), aiGuideBox = $("aiGuideBox"), aiGuidePill = $("aiGuidePill");
+
+  const STOP_CMD_RE = /^(停|停一下|停下来|别动|暂停|停止|不要动|stop|halt|pause)[。！!.,，\s]*$/i;
+  let prefs = {
+    desktopVoiceCall: true, bargeIn: true, silenceEndpointMs: 450, vadSensitivity: 3,
+    desktopTts: true, voiceName: "", ttsRate: 1.08, preferSimplified: true,
+    overlayTextLines: 2, overlayTextDurationSec: 5, mediaBleedGuard: true, pauseVoiceOnMedia: false,
+  };
+  let sessionActive = false, callMuted = false, ttsMutedByUser = false, ttsSpeakingLocal = false, ttsClearTimer = 0;
+  let audioCtx = null, mediaStream = null, processor = null, analyser = null, rafId = 0;
+  let loopbackStream = null, loopbackNode = null, loopbackMute = null;
+  let sampleRate = 16000, inSpeech = false, speechMs = 0, silenceMs = 0, bargeSent = false;
+  let noiseFloor = 0.008, mediaFloorHist = [], bleedFrames = 0, totalSpeechFrames = 0;
+  let bleedSuppressing = false, mediaPausedNotice = false;
+  let sysRms = 0, sysPeakHold = 0, sysLastSampleAt = 0, bleedGain = 0.25;
+  const sysHist = [], micHist = [], uploadQueue = [];
+  let preRoll = [], speechChunks = [], transcribing = false, lastReplyText = "", modelWarned = false;
+  let replyHideTimer = 0, visualClearTimer = 0, guideClearTimer = 0;
+
+  // plan-r0108-13：物理屏幕坐标按 screenW/screenH 映射到 Electron CSS 逻辑坐标，100%~200% Windows DPI 全精确对齐。
+  function mapScale(p) {
+    const sw = Number(p && p.screenW) || (window.innerWidth * (window.devicePixelRatio || 1)) || 1920;
+    const sh = Number(p && p.screenH) || (window.innerHeight * (window.devicePixelRatio || 1)) || 1080;
+    return { sx: window.innerWidth / sw, sy: window.innerHeight / sh };
+  }
+  function clearVisuals() {
+    if (visualClearTimer) { clearTimeout(visualClearTimer); visualClearTimer = 0; }
+    if (guideClearTimer) { clearTimeout(guideClearTimer); guideClearTimer = 0; }
+    aiCursor.classList.remove("is-visible");
+    aiTarget.classList.remove("is-visible");
+    aiGuide.classList.remove("is-visible");
+    aiRipple.classList.remove("is-burst");
+  }
+  function triggerRipple(cx, cy) {
+    aiRipple.style.setProperty("--rx", Math.round(cx) + "px");
+    aiRipple.style.setProperty("--ry", Math.round(cy) + "px");
+    aiRipple.classList.remove("is-burst");
+    void aiRipple.offsetWidth;
+    aiRipple.classList.add("is-burst");
+  }
+  function updateVisuals(p) {
+    const { sx, sy } = mapScale(p);
+    let touched = false;
+    if (p.rect && typeof p.rect.x === "number" && typeof p.rect.y === "number" && p.rect.w > 0 && p.rect.h > 0) {
+      const rx = Math.max(0, Math.round(p.rect.x * sx));
+      const ry = Math.max(0, Math.round(p.rect.y * sy));
+      const rw = Math.max(12, Math.round(p.rect.w * sx));
+      const rh = Math.max(12, Math.round(p.rect.h * sy));
+      aiTarget.style.transform = `translate3d(${rx}px, ${ry}px, 0)`;
+      aiTarget.style.width = rw + "px";
+      aiTarget.style.height = rh + "px";
+      aiTarget.classList.add("is-visible");
+      touched = true;
+    }
+    const cur = p.cursor && typeof p.cursor.x === "number" && typeof p.cursor.y === "number"
+      ? p.cursor
+      : (typeof p.targetX === "number" && typeof p.targetY === "number" && (p.actionLock || p.phase === "acting")
+        ? { x: p.targetX, y: p.targetY, label: p.detail || "AI · 操控", click: false }
+        : null);
+    if (cur) {
+      const cx = Math.max(4, Math.min(window.innerWidth - 20, cur.x * sx));
+      const cy = Math.max(4, Math.min(window.innerHeight - 20, cur.y * sy));
+      aiCursor.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0)`;
+      aiCursorTag.textContent = String(cur.label || "AI · 操控").slice(0, 22);
+      aiCursor.classList.add("is-visible");
+      if (cur.click) triggerRipple(cx, cy);
+      touched = true;
+    }
+    if (p.ripple && typeof p.ripple.x === "number" && typeof p.ripple.y === "number") {
+      triggerRipple(p.ripple.x * sx, p.ripple.y * sy);
+    }
+    if (p.guide && typeof p.guide.x === "number" && typeof p.guide.y === "number") {
+      const gx = Math.max(8, Math.round(p.guide.x * sx));
+      const gy = Math.max(8, Math.round(p.guide.y * sy));
+      const gw = Math.max(24, Math.round((p.guide.w || 48) * sx));
+      const gh = Math.max(24, Math.round((p.guide.h || 32) * sy));
+      aiGuide.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+      aiGuideBox.style.width = gw + "px";
+      aiGuideBox.style.height = gh + "px";
+      aiGuidePill.textContent = String(p.guide.text || "请点击此处");
+      aiGuide.classList.add("is-visible");
+      if (guideClearTimer) clearTimeout(guideClearTimer);
+      guideClearTimer = setTimeout(() => { guideClearTimer = 0; aiGuide.classList.remove("is-visible"); }, 6000);
+    }
+    if (touched) {
+      if (visualClearTimer) clearTimeout(visualClearTimer);
+      visualClearTimer = setTimeout(() => {
+        visualClearTimer = 0;
+        aiCursor.classList.remove("is-visible");
+        aiTarget.classList.remove("is-visible");
+      }, 2400);
+    }
+  }
+
+  function applySubtitlePrefs() { replyCard.style.setProperty("--reply-lines", String(Number(prefs.overlayTextLines) === 1 ? 1 : 2)); }
+  function formatSubtitleText(raw) {
+    return String(raw || "").replace(/```[\s\S]*?```/g, " [代码已省略] ").replace(/[#*`>]+/g, " ").replace(/\s*\n+\s*/g, " ").replace(/\s{2,}/g, " ").trim();
+  }
+  function clearReplyHideTimer() { if (replyHideTimer) { clearTimeout(replyHideTimer); replyHideTimer = 0; } }
+  function hideReplyCard() {
+    clearReplyHideTimer();
+    replyCard.classList.remove("is-open");
+    replyUser.style.display = "none"; replyUser.textContent = "";
+    replyBody.style.display = "none"; replyBody.textContent = "";
+  }
+  function scheduleReplyHide(minMs) {
+    clearReplyHideTimer();
+    const sec = Number(prefs.overlayTextDurationSec);
+    if (!Number.isFinite(sec) || sec <= 0) return;
+    replyHideTimer = setTimeout(() => { replyHideTimer = 0; hideReplyCard(); }, Math.max(minMs || 0, Math.min(15000, sec * 1000)));
+  }
+  function showAiSubtitle(rawText) {
+    const text = formatSubtitleText(rawText);
+    if (!text) return;
+    applySubtitlePrefs(); lastReplyText = String(rawText || "");
+    replyUser.style.display = "none"; replyUser.textContent = "";
+    replyBody.textContent = text; replyBody.style.display = "-webkit-box";
+    replyCard.classList.add("is-open");
+    scheduleReplyHide(0);
+  }
+  function showUserSubtitle(spoken) {
+    applySubtitlePrefs();
+    replyBody.style.display = "none"; replyBody.textContent = "";
+    replyUser.textContent = "你说：" + formatSubtitleText(spoken); replyUser.style.display = "block";
+    replyCard.classList.add("is-open");
+    scheduleReplyHide(3000);
+  }
+  applySubtitlePrefs();
+
+  // 悬停驻留 180ms 才临时开启交互，高速划过的 AI 鼠标不会误关点击穿透；AI 动作锁定期间严禁开启交互。
+  let hoverCount = 0, hoverTimer = 0, actionLocked = false;
+  const clearHoverTimer = () => { if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = 0; } };
+  const bindHover = (el) => {
+    el.addEventListener("mouseenter", () => {
+      hoverCount++; clearHoverTimer();
+      if (actionLocked) return;
+      hoverTimer = setTimeout(() => { hoverTimer = 0; if (hoverCount > 0 && !actionLocked) window.overlayAPI.setInteractive(true); }, 180);
+    });
+    el.addEventListener("mouseleave", () => {
+      hoverCount = Math.max(0, hoverCount - 1);
+      if (!hoverCount) { clearHoverTimer(); window.overlayAPI.setInteractive(false); }
+    });
+  };
+  bindHover(hudPill); bindHover(replyCard);
+
+  function effectiveTts() { return prefs.desktopTts !== false && !ttsMutedByUser; }
+  function updateTtsBtn() { btnTts.textContent = effectiveTts() ? "播报开" : "已静音"; }
+  function updateVoiceUi() {
+    if (!mediaStream || callMuted) {
+      btnVoice.classList.remove("is-listening", "is-speaking"); btnVoice.classList.add("is-muted");
+      callDot.style.display = "none"; voiceWave.style.display = "none";
+      voiceLabel.textContent = callMuted ? "已静音" : "实时对话";
+      return;
+    }
+    btnVoice.classList.remove("is-muted");
+    if (inSpeech) {
+      btnVoice.classList.remove("is-listening"); btnVoice.classList.add("is-speaking");
+      callDot.style.display = "none"; voiceWave.style.display = "inline-flex"; voiceLabel.textContent = "聆听中…";
+    } else {
+      btnVoice.classList.remove("is-speaking"); btnVoice.classList.add("is-listening");
+      callDot.style.display = "inline-block"; voiceWave.style.display = "none";
+      voiceLabel.textContent = transcribing ? "传达中…" : (mediaPausedNotice ? "外放暂停" : (bleedSuppressing ? "防串音中" : "通话中"));
+    }
+  }
+  function stopTts() {
+    if (ttsClearTimer) { clearTimeout(ttsClearTimer); ttsClearTimer = 0; }
+    ttsSpeakingLocal = false;
+    try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {}
+  }
+  function speakText(text) {
+    if (!effectiveTts() || !text || !window.speechSynthesis) return;
+    stopTts();
+    const clean = text.replace(/```[\s\S]*?```/g, "，代码片段已显示在屏幕上，").replace(/[#*`]/g, "").trim().slice(0, 600);
+    if (!clean) return;
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = "zh-CN"; u.rate = Number(prefs.ttsRate) || 1.08;
+    u.onstart = () => { ttsSpeakingLocal = true; };
+    u.onend = u.onerror = () => { ttsSpeakingLocal = false; if (ttsClearTimer) { clearTimeout(ttsClearTimer); ttsClearTimer = 0; } };
+    ttsSpeakingLocal = true;
+    ttsClearTimer = setTimeout(() => { ttsSpeakingLocal = false; ttsClearTimer = 0; }, Math.min(45000, clean.length * 260 + 2500));
+    try {
+      const voices = window.speechSynthesis.getVoices() || [];
+      const exact = prefs.voiceName ? voices.find((v) => v.name === prefs.voiceName) : null;
+      const zh = exact || voices.find((v) => /zh/i.test(v.lang) && /Xiaoxiao|Yunxi|Natural|Neural/i.test(v.name)) || voices.find((v) => /zh/i.test(v.lang));
+      if (zh) u.voice = zh;
+    } catch {}
+    window.speechSynthesis.speak(u);
+  }
+  function encodeWav16k(chunks, sr) {
+    let total = 0; for (const c of chunks) total += c.length;
+    const ratio = sr / 16000, outLen = Math.max(1, Math.floor(total / ratio));
+    const merged = new Float32Array(total);
+    let off = 0; for (const c of chunks) { merged.set(c, off); off += c.length; }
+    const buf = new ArrayBuffer(44 + outLen * 2), dv = new DataView(buf);
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, "RIFF"); dv.setUint32(4, 36 + outLen * 2, true); str(8, "WAVE");
+    str(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    str(36, "data"); dv.setUint32(40, outLen * 2, true);
+    for (let i = 0; i < outLen; i++) {
+      const s = Math.max(-1, Math.min(1, merged[Math.min(total - 1, Math.floor(i * ratio))]));
+      dv.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    }
+    let bin = ""; const u8 = new Uint8Array(buf);
+    for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  function vadThreshold() {
+    const sens = Math.max(1, Math.min(5, Number(prefs.vadSensitivity) || 3));
+    return Math.max([0.042, 0.032, 0.023, 0.017, 0.012][sens - 1], noiseFloor * [3.6, 3.0, 2.5, 2.1, 1.8][sens - 1]);
+  }
+  function isMeaningfulText(t) { return t.replace(/[\s，。！？、,.!?;；:："'“”‘’()（）\[\]]/g, "").length >= 1; }
+
+  async function drainUploadQueue() {
+    if (transcribing || !uploadQueue.length) return;
+    transcribing = true; updateVoiceUi();
+    while (uploadQueue.length) {
+      const job = uploadQueue.shift();
+      try {
+        const resp = await window.overlayAPI.transcribe({ audio_base64: job.b64, language: "zh-CN" });
+        const data = resp && resp.data ? resp.data : {};
+        const errMsg = String((data.error && data.error.message) || data.message || "");
+        if (!resp || !resp.ok) {
+          if (errMsg.includes("NO_STT_MODEL") && !modelWarned) {
+            modelWarned = true;
+            window.overlayAPI.sendAction({ kind: "open-voice-models" });
+            hudText.textContent = "请先在「设置 → 语音」下载语音模型";
+          } else if (errMsg) hudText.textContent = errMsg;
+          continue;
+        }
+        const spoken = String(data.text || "").trim();
+        if (spoken && isMeaningfulText(spoken)) {
+          showUserSubtitle(spoken);
+          // plan-r0108-13：本地极速语音停止词拦截（不经大模型轮询，立即停止操控）
+          if (STOP_CMD_RE.test(spoken)) {
+            stopTts();
+            hudText.textContent = "已按语音口令停止操控";
+            window.overlayAPI.sendAction({ kind: "stop" });
+            continue;
+          }
+          hudText.textContent = "已收到：" + spoken;
+          window.overlayAPI.sendAction({ kind: "voice-steer", text: spoken });
+        }
+      } catch { hudText.textContent = "语音识别连接失败"; }
+    }
+    transcribing = false; updateVoiceUi();
+  }
+  function finishUtterance() {
+    const chunks = speechChunks; speechChunks = [];
+    const totalMs = speechMs, bf = bleedFrames, tf = Math.max(1, totalSpeechFrames);
+    inSpeech = false; speechMs = 0; silenceMs = 0; bargeSent = false; bleedFrames = 0; totalSpeechFrames = 0;
+    updateVoiceUi();
+    if (!chunks.length || totalMs < 240 || (bf / tf >= 0.45 && bf >= 3)) return;
+    uploadQueue.push({ b64: encodeWav16k(chunks, sampleRate) });
+    void drainUploadQueue();
+  }
+  function teardownLoopback() {
+    try { loopbackNode && loopbackNode.disconnect(); } catch {}
+    try { loopbackMute && loopbackMute.disconnect(); } catch {}
+    try { loopbackStream && loopbackStream.getTracks().forEach((t) => t.stop()); } catch {}
+    loopbackStream = null; loopbackNode = null; loopbackMute = null;
+    sysRms = 0; sysPeakHold = 0; sysLastSampleAt = 0; sysHist.length = 0; micHist.length = 0;
+    bleedSuppressing = false; mediaPausedNotice = false;
+  }
+  function teardownMic() {
+    cancelAnimationFrame(rafId); rafId = 0;
+    inSpeech = false; speechMs = 0; silenceMs = 0; bargeSent = false; bleedFrames = 0; totalSpeechFrames = 0;
+    mediaFloorHist = []; preRoll = []; speechChunks = [];
+    teardownLoopback();
+    try { processor && processor.disconnect(); } catch {}
+    try { audioCtx && audioCtx.close(); } catch {}
+    try { mediaStream && mediaStream.getTracks().forEach((t) => t.stop()); } catch {}
+    audioCtx = null; mediaStream = null; processor = null; analyser = null;
+    updateVoiceUi();
+  }
+  async function attachLoopbackRef(ctx) {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function") return;
+    if (prefs.mediaBleedGuard === false && !prefs.pauseVoiceOnMedia) return;
+    try {
+      const ds = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      ds.getVideoTracks().forEach((t) => { try { t.stop(); } catch {} });
+      const aTracks = ds.getAudioTracks();
+      if (!aTracks.length || !sessionActive || !audioCtx || audioCtx !== ctx) {
+        ds.getTracks().forEach((t) => { try { t.stop(); } catch {} }); return;
+      }
+      loopbackStream = ds;
+      const lSrc = ctx.createMediaStreamSource(new MediaStream(aTracks));
+      loopbackNode = ctx.createScriptProcessor(2048, 1, 1);
+      loopbackMute = ctx.createGain(); loopbackMute.gain.value = 0;
+      loopbackNode.onaudioprocess = (ev) => {
+        const ch = ev.inputBuffer.getChannelData(0);
+        let s = 0; for (let i = 0; i < ch.length; i++) s += ch[i] * ch[i];
+        const r = Math.sqrt(s / ch.length);
+        sysRms = r; sysPeakHold = Math.max(r, sysPeakHold * 0.84); sysLastSampleAt = Date.now();
+      };
+      lSrc.connect(loopbackNode); loopbackNode.connect(loopbackMute); loopbackMute.connect(ctx.destination);
+    } catch {}
+  }
+  function maxLaggedCorr(a, b) {
+    const n = Math.min(a.length, b.length);
+    if (n < 8) return 0;
+    let best = 0;
+    for (let lag = 0; lag <= 2; lag++) {
+      const len = n - lag; if (len < 6) continue;
+      let ma = 0, mb = 0;
+      for (let i = 0; i < len; i++) { ma += a[a.length - len - lag + i]; mb += b[b.length - len + i]; }
+      ma /= len; mb /= len;
+      let num = 0, da = 0, db = 0;
+      for (let i = 0; i < len; i++) {
+        const xa = a[a.length - len - lag + i] - ma, xb = b[b.length - len + i] - mb;
+        num += xa * xb; da += xa * xa; db += xb * xb;
+      }
+      if (da > 1e-8 && db > 1e-8) best = Math.max(best, num / Math.sqrt(da * db));
+    }
+    return best;
+  }
+  async function ensureMicListening() {
+    if (!sessionActive || callMuted || !prefs.desktopVoiceCall || mediaStream) { updateVoiceUi(); return; }
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (!sessionActive || callMuted) { teardownMic(); return; }
+      audioCtx = new AudioContext(); sampleRate = audioCtx.sampleRate || 16000;
+      void attachLoopbackRef(audioCtx);
+      const src = audioCtx.createMediaStreamSource(mediaStream);
+      analyser = audioCtx.createAnalyser(); analyser.fftSize = 64;
+      processor = audioCtx.createScriptProcessor(2048, 1, 1);
+      const chunkMs = (2048 / sampleRate) * 1000, maxPreChunks = Math.max(2, Math.round(320 / chunkMs));
+      const endpointMs = () => Math.max(300, Math.min(1800, Number(prefs.silenceEndpointMs) || 450));
+      processor.onaudioprocess = (ev) => {
+        if (!sessionActive || callMuted) return;
+        const copy = new Float32Array(ev.inputBuffer.getChannelData(0));
+        let sum = 0; for (let i = 0; i < copy.length; i++) sum += copy[i] * copy[i];
+        const rms = Math.sqrt(sum / copy.length);
+        const loopbackFresh = !!loopbackStream && (Date.now() - sysLastSampleAt < 600);
+        const externalMediaActive = loopbackFresh && !ttsSpeakingLocal && sysPeakHold >= 0.012;
+        if (loopbackFresh) {
+          sysHist.push(sysPeakHold); micHist.push(rms);
+          if (sysHist.length > 18) sysHist.shift(); if (micHist.length > 18) micHist.shift();
+        }
+        const prevPaused = mediaPausedNotice, prevBleed = bleedSuppressing;
+        if (prefs.pauseVoiceOnMedia && externalMediaActive) {
+          mediaPausedNotice = true; bleedSuppressing = false;
+          if (inSpeech) { inSpeech = false; speechChunks = []; speechMs = 0; silenceMs = 0; bleedFrames = 0; totalSpeechFrames = 0; }
+          preRoll = [];
+          if (prevPaused !== mediaPausedNotice || prevBleed !== bleedSuppressing) updateVoiceUi();
+          return;
+        }
+        mediaPausedNotice = false;
+        let isBleed = false, bleedThrExtra = 0;
+        if (prefs.mediaBleedGuard !== false && externalMediaActive) {
+          const corr = maxLaggedCorr(sysHist, micHist), ratio = rms / Math.max(sysPeakHold, 0.012);
+          if (corr >= 0.36 && ratio < 1.8) { bleedGain = bleedGain * 0.85 + Math.min(ratio, 1.2) * 0.15; isBleed = true; }
+          else if (rms <= sysPeakHold * bleedGain * 1.9 + 0.016) isBleed = true;
+          bleedThrExtra = Math.min(0.08, sysPeakHold * Math.max(0.04, bleedGain) * 1.45);
+        }
+        bleedSuppressing = isBleed;
+        if (prevPaused !== mediaPausedNotice || prevBleed !== bleedSuppressing) updateVoiceUi();
+        const thr = vadThreshold() + bleedThrExtra;
+        mediaFloorHist.push(rms); if (mediaFloorHist.length > 32) mediaFloorHist.shift();
+        if (inSpeech && speechMs > 1800 && mediaFloorHist.length >= 20) {
+          const p20 = mediaFloorHist.slice().sort((a, b) => a - b)[Math.floor(mediaFloorHist.length * 0.2)];
+          if (p20 > noiseFloor) noiseFloor = noiseFloor * 0.96 + Math.min(p20, 0.07) * 0.04;
+        }
+        if (rms >= thr && !isBleed) {
+          if (!inSpeech) {
+            inSpeech = true; speechMs = chunkMs; silenceMs = 0; bargeSent = false; bleedFrames = 0; totalSpeechFrames = 0;
+            speechChunks = preRoll.slice(); preRoll = []; updateVoiceUi();
+          } else { speechMs += chunkMs; silenceMs = 0; }
+          totalSpeechFrames++; speechChunks.push(copy);
+          if (!bargeSent && speechMs >= 160 && prefs.bargeIn !== false) {
+            bargeSent = true; stopTts(); window.overlayAPI.sendAction({ kind: "barge-in" });
+          }
+          if (speechMs >= 25000) finishUtterance();
+        } else {
+          if (!externalMediaActive) noiseFloor = noiseFloor * 0.94 + Math.min(rms, 0.03) * 0.06;
+          if (inSpeech) {
+            totalSpeechFrames++; if (isBleed) bleedFrames++; speechChunks.push(copy); silenceMs += chunkMs;
+            if (silenceMs >= endpointMs()) finishUtterance();
+          } else { preRoll.push(copy); if (preRoll.length > maxPreChunks) preRoll.shift(); }
+        }
+      };
+      src.connect(analyser); analyser.connect(processor); processor.connect(audioCtx.destination);
+      const bars = voiceWave.querySelectorAll("i"), freq = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        if (!mediaStream || !analyser) return;
+        if (inSpeech) {
+          analyser.getByteFrequencyData(freq);
+          bars.forEach((b, idx) => { b.style.height = Math.max(3, Math.round(((freq[idx * 2 + 1] || 0) / 255) * 14)) + "px"; });
+        }
+        rafId = requestAnimationFrame(tick);
+      };
+      tick(); updateVoiceUi();
+    } catch { hudText.textContent = "无法访问麦克风，请检查系统权限"; updateVoiceUi(); }
+  }
+  function toggleMute() {
+    if (!prefs.desktopVoiceCall) { prefs.desktopVoiceCall = true; callMuted = false; void ensureMicListening(); return; }
+    callMuted = !callMuted;
+    if (callMuted) { if (inSpeech) finishUtterance(); teardownMic(); }
+    else void ensureMicListening();
+  }
+
+  btnVoice.addEventListener("click", () => toggleMute());
+  btnTts.addEventListener("click", () => { ttsMutedByUser = !ttsMutedByUser; updateTtsBtn(); if (!effectiveTts()) stopTts(); });
+  btnStop.addEventListener("click", () => { stopTts(); sessionActive = false; clearVisuals(); teardownMic(); window.overlayAPI.sendAction({ kind: "stop" }); });
+  btnCopyReply.addEventListener("click", () => { if (lastReplyText) navigator.clipboard && navigator.clipboard.writeText(lastReplyText).catch(() => {}); });
+  btnCloseReply.addEventListener("click", () => { hideReplyCard(); hoverCount = 0; window.overlayAPI.setInteractive(false); });
+
+  window.overlayAPI.onVoicePrefs((p) => {
+    if (!p || typeof p !== "object") return;
+    const prevLoop = prefs.mediaBleedGuard !== false || !!prefs.pauseVoiceOnMedia;
+    prefs = { ...prefs, ...p }; applySubtitlePrefs(); updateTtsBtn();
+    const wantLoop = prefs.mediaBleedGuard !== false || !!prefs.pauseVoiceOnMedia;
+    if (!prefs.desktopVoiceCall && mediaStream) teardownMic();
+    else if (sessionActive && prefs.desktopVoiceCall && !callMuted && !mediaStream) void ensureMicListening();
+    else if (audioCtx && wantLoop && !prevLoop && !loopbackStream) void attachLoopbackRef(audioCtx);
+    else if (!wantLoop && loopbackStream) teardownLoopback();
+    if (replyCard.classList.contains("is-open")) scheduleReplyHide(0);
+  });
+  window.overlayAPI.onToggleVoice(() => toggleMute());
+  window.overlayAPI.onState((p) => {
+    if (!p) return;
+    if (p.voicePrefs && typeof p.voicePrefs === "object") { prefs = { ...prefs, ...p.voicePrefs }; applySubtitlePrefs(); updateTtsBtn(); }
+    if (p.phase === "call-end") {
+      sessionActive = false; actionLocked = false; clearHoverTimer(); clearVisuals();
+      hudWrap.classList.remove("is-action-locked", "is-dodged-bottom"); teardownMic(); return;
+    }
+    if (p.phase === "end") {
+      sessionActive = false; actionLocked = false; clearHoverTimer(); clearReplyHideTimer(); clearVisuals();
+      hudWrap.classList.remove("is-action-locked", "is-dodged-bottom"); hideReplyCard(); teardownMic();
+      root.classList.remove("is-active"); return;
+    }
+    if (p.actionLock === true || p.phase === "acting") {
+      actionLocked = true; clearHoverTimer(); hudWrap.classList.add("is-action-locked");
+      window.overlayAPI.setInteractive(false);
+    } else if (p.actionLock === false) {
+      actionLocked = false; hudWrap.classList.remove("is-action-locked");
+    }
+    if (typeof p.targetY === "number" && Number.isFinite(p.targetY)) {
+      const { sy } = mapScale(p);
+      const dy = p.targetY * sy;
+      if (dy < 130) hudWrap.classList.add("is-dodged-bottom");
+      else if (dy >= 200) hudWrap.classList.remove("is-dodged-bottom");
+    }
+    const wasActive = sessionActive; sessionActive = true; root.classList.add("is-active");
+    if (!wasActive) { modelWarned = false; if (prefs.desktopVoiceCall && !callMuted) void ensureMicListening(); }
+    if (p.detail) hudText.textContent = p.detail;
+    if (p.total > 1 && p.step > 0) { hudStep.textContent = `第 ${p.step}/${p.total} 步`; hudStep.style.display = "inline-block"; }
+    else if (p.phase === "working") hudStep.style.display = "none";
+    updateVisuals(p);
+    if (p.phase === "reply" && p.text) { showAiSubtitle(p.text); speakText(p.text); }
+  });
+})();
+</script>
+</body>
+</html>

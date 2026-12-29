@@ -231,7 +231,14 @@ async def resolve_dir(
     wanted = {c.strip().lower() for c in children.split(",") if c.strip()}
 
     projects = await project_service.list_projects(db, include_archived=True)
-    roots = _search_roots([p.path for p in projects])
+    paths = [p.path for p in projects]
+    await db.close()
+    import asyncio
+    return await asyncio.to_thread(_resolve_local_dir, paths, target, wanted)
+
+
+def _resolve_local_dir(paths, target, wanted):
+    roots = _search_roots(paths)
 
     deadline = time.monotonic() + 2.5
     visited = 0

@@ -1,10 +1,12 @@
 /** plan-20261213-collab-overhaul：会话内实时切换成员模型与思考深度（支持单成员直选与全员面板）。 */
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { IconChevronDown } from "../icons";
-import { Badge, Button, Floating, Select, StepSlider, Tooltip } from "../ui";
+import { Badge, Button, Floating, StepSlider, Tooltip } from "../ui";
 import { Avatar, AvatarStack, icon } from "./Common";
 import { choiceFor, effortLabel, names, type Agent, type Member, type Room } from "./model";
-import { collabModelOptions } from "./modelOptions";
+import { RoomModelChoice } from "../../plugins/RoomModelChoice";
+import { legacyRoom } from "../../plugins/RoomRolesBridge";
 import { botApi, useBot } from "./store";
 
 type SwitcherProps = {
@@ -22,6 +24,7 @@ export function ModelSwitcher({ room, disabled = false, focusAgent = null, onSet
   const [open, setOpen] = useState(false);
   const [selectOpen, setSelectOpen] = useState(false);
   const selectContentRef = useRef<HTMLDivElement>(null);
+  const menuId = "wb-room-menu-" + useId().replace(/[^a-z0-9_-]/gi, "");
   const [savingAgent, setSavingAgent] = useState<Agent | null>(null);
   const sources = useBot((s) => s.sources);
   const scanning = useBot((s) => s.scanning);
@@ -83,7 +86,7 @@ export function ModelSwitcher({ room, disabled = false, focusAgent = null, onSet
           aria-haspopup="dialog"
           className={"co-ms-trigger" + (open ? " is-open" : "")}
           onClick={() => {
-            if (!open && Object.keys(sources).length < room.members.length) scan(false);
+            if (!open && room.members.some(m => !sources[m.agent])) scan(false);
             setOpen((v) => !v);
           }}
         >
@@ -115,6 +118,7 @@ export function ModelSwitcher({ room, disabled = false, focusAgent = null, onSet
         aria-label="切换会话模型与思考深度"
       >
         <div className="co-ms-pop">
+          {!legacyRoom() && createPortal(<div ref={selectContentRef} id={menuId} />, document.body)}
           <div className="co-row co-between co-ms-head">
             <b>{primary ? `${names[primary.agent]} 模型与深度` : "会话内模型切换"}</b>
             <div className="co-row co-ms-head-actions">
@@ -153,7 +157,7 @@ export function ModelSwitcher({ room, disabled = false, focusAgent = null, onSet
               const effortIdx = efforts.indexOf(m.effort);
               const sliderIdx = effortIdx >= 0 ? effortIdx : Math.max(0, efforts.length - 1);
               const hasCtx = Boolean(room.contexts?.[m.agent]);
-              const busy = savingAgent === m.agent;
+              const busy = savingAgent !== null;
 
               return (
                 <div className="co-ms-card" key={m.agent}>
@@ -183,18 +187,9 @@ export function ModelSwitcher({ room, disabled = false, focusAgent = null, onSet
 
                   {models.length > 0 ? (
                     <>
-                      <Select
-                        aria-label={names[m.agent] + " 模型"}
-                        value={m.model}
-                        disabled={busy || disabled}
-                        options={collabModelOptions(m.agent, models)}
-                        onOpenChange={setSelectOpen}
-                        contentRef={selectContentRef}
-                        onChange={(nextId) => {
-                          const picked = models.find((item) => item.id === nextId);
-                          if (picked) void applyMember(m, picked.id, m.effort);
-                        }}
-                      />
+                      <RoomModelChoice agent={m.agent} models={models} value={m.model} disabled={busy || disabled}
+                        onOpenChange={setSelectOpen} contentRef={selectContentRef} target={"#" + menuId}
+                        onChange={nextId => void applyMember(m, nextId, m.effort)} />
                       {efforts.length > 0 && (
                         <div className="co-ms-effort-box">
                           <div className="co-row co-between">

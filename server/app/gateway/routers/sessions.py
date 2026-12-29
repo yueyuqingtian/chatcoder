@@ -1,19 +1,19 @@
 """会话路由（v2：CRUD/fork/rename/worktree；v30.1：压缩块索引/还原）。"""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.gateway.api_groups import LiteralPrefixRouter
 from app.gateway.schemas import (
     ForkRequest, CompactionIndexOut, GoalOut, GoalSetBody, MessageOut, SessionCreate, SessionOut, SessionUpdate,
 )
 from app.orchestration.agent_events import broadcast
-from app.orchestration.workflow import store as workflow_store
 from app.persistence.database import get_db
 from app.services import compression_service, message_service, session_service, worktree_service
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/sessions", tags=["sessions"])
+router = LiteralPrefixRouter(prefix="/sessions", tags=["sessions"])
 
 
 async def _to_out(db: AsyncSession, s, flags: "session_service.SessionFlags | None" = None) -> SessionOut:
@@ -27,16 +27,7 @@ async def _to_out(db: AsyncSession, s, flags: "session_service.SessionFlags | No
     if flags is None:
         # plan-522-2209：单会话路径也要给出计划待确认值（get_session / patch / fork 等响应
         # 会直接覆盖列表里的那一行，漏掉就会被旧值洗回 False）。
-        _plan_awaiting_turn_id = await session_service.plan_awaiting_turn_id(db, s.id)
-        flags = session_service.SessionFlags(
-            has_running=await session_service.has_running_turn(db, s.id),
-            workflow_running=await session_service.has_running_workflow(db, s.id),
-            has_interrupted_turn=await session_service.has_interrupted_turn(db, s.id),
-            last_activity_at=await session_service.last_activity_at(db, s.id),
-            running_started_at=await session_service.running_turn_started_at(db, s.id),
-            plan_awaiting=_plan_awaiting_turn_id is not None,
-            plan_awaiting_turn_id=_plan_awaiting_turn_id,
-        )
+        flags = await session_service.session_flags(db, s)
     return SessionOut(
         id=s.id, project_id=s.project_id, title=s.title, model_id=s.model_id,
         status=s.status, pinned=s.pinned,
@@ -86,14 +77,15 @@ async def create_session(body: SessionCreate, db: AsyncSession = Depends(get_db)
 
 @router.get("", response_model=list[SessionOut])
 async def list_sessions(project_id: int | None = None, include_archived: bool = False,
-                        db: AsyncSession = Depends(get_db)):
-    """会话列表；include_archived=true 时返回含归档会话（归档恢复面板用）。"""
-    sessions = await session_service.list_sessions(db, project_id=project_id, include_archived=include_archived)
-    # 工作流状态按会话批量查询一次（侧栏标记），不逐个会话查询
-    states = await workflow_store.session_workflow_states([s.id for s in sessions])
-    out = await _list_out(db, sessions)
-    for item in out:
-        item.workflow_state = states.get(item.id)
+                        db: AsyncSession = Depends(get_db), archived_only: bool = False):
+    """默认只列活动主会话；archived_only=true 优先于 include_archived，仅返回归档主会话。"""
+    from app.services.session_cards import sidebar_cards
+
+    out = []
+    async for row, flags, state in sidebar_cards(db, project_id, include_archived, archived_only):
+        item = await _to_out(db, row, flags)
+        item.workflow_state = state
+        out.append(item)
     return out
 
 

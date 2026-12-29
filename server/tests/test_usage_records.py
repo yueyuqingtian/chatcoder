@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.gateway.routers.usage import usage_records
 from app.models.base import mark_first_token
 from app.models.schemas import ChatMessage, ChatRequest, Usage
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models.message import Message, Session as SessionModel
 from app.persistence.models.model_reg import Model, Provider, ProviderCredential
 from app.persistence.models.usage_record import UsageRecord
@@ -22,17 +22,18 @@ from app.services import usage_service
 
 @pytest.fixture
 async def db(tmp_path):
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/usage_records.db"
+    path = empty_database(tmp_path, "usage_records.db")
+    db_url = f"sqlite+aiosqlite:///{path}"
     engine = create_async_engine(db_url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     from app.persistence import write_engine as _we
     _we.configure(db_url, foreign_keys=False)
     factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with factory() as session:
-        yield session
-    await engine.dispose()
-    _we.configure(None)
+    try:
+        async with factory() as session:
+            yield session
+    finally:
+        _we.configure(None)
+        await engine.dispose()
 
 
 def _utc_now() -> datetime:

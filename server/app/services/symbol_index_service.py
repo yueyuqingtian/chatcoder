@@ -100,6 +100,20 @@ def _db_path(workspace: str | Path) -> Path:
     return Path(workspace) / _INDEX_DIR / _DB_NAME
 
 
+def _open_snapshot(workspace: str | Path) -> sqlite3.Connection | None:
+    """只读取现有符号库；预览、查询和诊断不得建工作区、改日志模式或补表。"""
+    try:
+        path = _db_path(workspace).absolute()
+        if not path.is_file():
+            return None
+        # 保持原来的锁等待上限。只读 URI 能防止检查之后文件被移除又误建空库。
+        # 不用 immutable：活跃目录可能有 worker 刚提交的 WAL 记录。
+        return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=10)
+    except (OSError, ValueError, sqlite3.Error):
+        logger.debug("[symbols] 无可读索引", exc_info=True)
+        return None
+
+
 def _connect(workspace: str | Path) -> sqlite3.Connection | None:
     db = _db_path(workspace)
     try:
@@ -457,7 +471,7 @@ def search_symbols(workspace: str | Path, query: str, *,
                    kind: str | None = None, file_glob: str | None = None,
                    limit: int = 20) -> list[dict]:
     """符号检索。排序：精确名 > 前缀 > 包含；同名同类按文件聚合。"""
-    conn = _connect(Path(workspace))
+    conn = _open_snapshot(workspace)
     if conn is None:
         return []
     try:
@@ -501,7 +515,7 @@ def search_symbols(workspace: str | Path, query: str, *,
 
 def outline_file(workspace: str | Path, file_path: str) -> list[dict]:
     """返回单个文件的符号骨架（树状，按行号）。"""
-    conn = _connect(Path(workspace))
+    conn = _open_snapshot(workspace)
     if conn is None:
         return []
     try:
@@ -518,15 +532,27 @@ def outline_file(workspace: str | Path, file_path: str) -> list[dict]:
              "parent_id": r[8]}
             for r in rows
         ]
+    except sqlite3.Error:
+        # 未完成首次建库或暂时不可读时仍沿用旧的空列表契约，但绝不代为补表。
+        logger.debug("[symbols] 无可读符号表", exc_info=True)
+        return []
     finally:
         conn.close()
 
 
 def index_stats(workspace: str | Path) -> dict:
     """索引统计（供诊断面板）。"""
-    conn = _connect(Path(workspace))
+    conn = _open_snapshot(workspace)
     if conn is None:
-        return {"available": False, "files": 0, "symbols": 0, "last_updated": None}
+        # available 是服务能否列出统计，不是目录是否已启用。首次建库前保留双端空统计契约。
+        available = False
+        try:
+            _db_path(workspace).stat()
+        except FileNotFoundError:
+            available = True
+        except (OSError, ValueError):
+            pass
+        return {"available": available, "files": 0, "symbols": 0, "last_updated": None}
     try:
         files = conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
         symbols = conn.execute("SELECT COUNT(*) FROM symbols").fetchone()[0]

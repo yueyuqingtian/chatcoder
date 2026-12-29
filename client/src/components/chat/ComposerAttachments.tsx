@@ -1,3 +1,4 @@
+import { ChipPort, vueChips } from "../../plugins/ChipPort";
 import { api, resolveFileUrl, type AttachmentInfo } from "../../api/client";
 import { openGallery } from "../../store/gallery";
 import { usePanelStore } from "../../store/panel";
@@ -30,6 +31,7 @@ export function AttachmentFailures({ failures, onRemove }: {
   onRemove: (index: number) => void;
 }) {
   if (!failures.length) return null;
+  if (vueChips) return <ChipPort view={{kind:"errors", rows:failures, remove:onRemove}}/>;
   return <div className="composer-file-errors" role="alert">
     {failures.map((msg, i) => <div key={msg + i}>
       <span>{msg}</span>
@@ -58,6 +60,14 @@ export function ComposerAttachments({ files, sessionId, uploading, onRemove, onP
   };
 
   if (!files.length && !uploading) return null;
+  if (vueChips) return <ChipPort view={{
+    kind:"uploads",opening:!!uploading, remove:onRemove, show:i=>show(files[i]),
+    rows:files.map(file=>{
+      const size=formatFileSize(file.size);
+      return {id:file.file_id,name:file.filename,tip:size?file.filename+" · "+size:file.filename,
+        image:file.type==="image"||file.mime_type.startsWith("image/")?resolveFileUrl(file.url):undefined};
+    }),
+  }}/>;
   return (
     <div className="composer-attachments" data-question-control>
       {files.map((file, index) => {
@@ -65,7 +75,7 @@ export function ComposerAttachments({ files, sessionId, uploading, onRemove, onP
         const tip = sizeText ? `${file.filename} · ${sizeText}` : file.filename;
         const isImg = file.type === "image" || file.mime_type.startsWith("image/");
         return (
-          <div key={file.file_id} className={`composer-attach-chip${isImg ? " image" : ""}`}>
+          <div key={file.file_id+":"+index} className={`composer-attach-chip${isImg ? " image" : ""}`}>
             <Tooltip content={tip}>
               <button className="btn-ghost attach-chip-name" type="button" onClick={() => show(file)}>
                 {isImg ? <img src={resolveFileUrl(file.url)} alt="" className="attach-chip-thumb" />

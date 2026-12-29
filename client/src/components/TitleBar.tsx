@@ -4,23 +4,78 @@
  * 右：打开工作区(黄文件夹) + 终端；右面板开关与窗口控制已移到全局固定层 WindowControls，
  *     这里只按 shell.css 的 --wc-w 给它留出位置
  */
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { api } from "../api/client";
-import { useChatStore, useCurrentSession } from "../store/chat";
-import { usePanelStore } from "../store/panel";
+import { projectCaption } from "./iconkit/fileNames";
+import { findSession, useChatStore, useCurrentSession } from "../store/chat";
+import { NativeCommands, NativeTitle } from "../plugins/TitleBarPort";
 import { useI18n } from "../store/i18n";
+import { SessionHeaderActions, SessionHeaderUtilities } from "../plugins/dsh/SessionHeaderActions";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Floating, IconButton, Input, Tooltip } from "./ui";
-import { WorktreeCreateDialog } from "./worktree/WorktreeCreateDialog";
+import { WorktreeCreateDialog } from "../plugins/DeferredWorktree";
 import { IconGitBranch as IconGitBranchTb } from "./icons";
 import {
   IconFolder,
-  IconGitBranch, IconTerminal,
+  IconGitBranch,
   IconMoreHorizontal,
   IconChevronDown, IconCheck,
   IconBrandExplorer, IconBrandVSCode, IconBrandIdea, IconBrandWindowsTerminal,
   IconPencil, IconArchive, IconTrash,
 } from "./icons";
+
+/** 菜单在 body 的传送层里：方向键只在当前菜单工作；Tab 从原按钮继续，而非跳到页面末尾。 */
+function useBarMenu(anchor: RefObject<HTMLButtonElement | null>, open: boolean, setOpen: (open: boolean) => void) {
+  const body = useRef<HTMLDivElement | null>(null);
+  const fromEnd = useRef(false);
+  const items = () => Array.from(body.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:enabled') ?? []);
+  const close = () => {
+    if (body.current?.contains(document.activeElement)) anchor.current?.focus({ preventScroll: true });
+    setOpen(false);
+  };
+  // Floating 通过 usePresence 延迟挂载，不能从按钮开关变化时就开始猜帧数。
+  const frame = useRef(0);
+  const mount = useCallback((el: HTMLDivElement | null) => {
+    body.current = el;
+    cancelAnimationFrame(frame.current);
+    if (!open || !el) return;
+    frame.current = requestAnimationFrame(() => {
+      if (document.activeElement !== anchor.current || el !== body.current || !el.isConnected) return;
+      const controls = items();
+      const next = controls[fromEnd.current ? controls.length - 1 : 0];
+      next?.focus({ preventScroll: true });
+      next?.scrollIntoView({ block: "nearest" });
+    });
+  }, [open, anchor]);
+  function trigger(event: KeyboardEvent<HTMLButtonElement>) {
+    if (!["ArrowDown", "ArrowUp"].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    fromEnd.current = event.key === "ArrowUp";
+    if (open) {
+      const choices = items();
+      choices[fromEnd.current ? choices.length - 1 : 0]?.focus();
+    } else setOpen(true);
+  }
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (!open || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Tab") {
+      close();
+      return;
+    }
+    const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const choices = items(), count = choices.length;
+    const i = choices.findIndex(item => item === document.activeElement);
+    const index = event.key === "Home" ? 0 : event.key === "End" ? count - 1
+      : (i + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
+    choices[index]?.focus({ preventScroll: true });
+    choices[index]?.scrollIntoView({ block: "nearest" });
+  }
+  return { body: mount, close, trigger, navigate, toggle: () => { fromEnd.current = false; setOpen(!open); } };
+}
 
 interface TitleBarProps {
   leftCollapsed: boolean;
@@ -39,7 +94,15 @@ interface TitleBarProps {
   onSessionFocus?: () => void;
 }
 
-export function TitleBar({ leftCollapsed, settings = false, page = false, panelAvailable = true }: TitleBarProps) {
+const legacyTitle = new URLSearchParams(window.location.search).get("legacy") === "1";
+
+export function TitleBar(props: TitleBarProps) {
+  // 会话/页面切换必须销毁旧草稿与删除确认；不能把 A 的动作带到 B。
+  const id = useChatStore(s => s.currentSessionId);
+  return <BoundTitle key={props.settings || props.page ? "page" : id ?? "home"} {...props} />;
+}
+
+function BoundTitle({ leftCollapsed, settings = false, page = false, panelAvailable = true }: TitleBarProps) {
   const { t } = useI18n();
   // plan-41-233：裸态 = 设置页 ∪ 页面态——仅约束「会话标题 / 项目 chip / 右侧图标组」；
   // 左侧 logo/折叠/前进后退不在其内（用户要求保留）。
@@ -56,9 +119,15 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
 
   const [menuOpen, setMenuOpen] = useState(false);
   /** 会话级独立工作树弹窗（plan-20261017-goal12 项 6） */
-  const [wtOpen, setWtOpen] = useState(false);
+  // 加载时若切换会话，不得让 A 的操作窗口在 B 上自动打开或提交。
+  const [wtOwner, setWtOwner] = useState<number | null>(null);
+  useEffect(() => {
+    if (wtOwner !== null && wtOwner !== currentSessionId) setWtOwner(null);
+  }, [currentSessionId, wtOwner]);
   const [folderMenuOpen, setFolderMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const deleteLock = useRef(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [openTarget, setOpenTarget] = useState<string>(() => {
     try { return localStorage.getItem("chatcoder.preferred_open_target") || "explorer"; }
@@ -69,10 +138,33 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
    *  点外部 / Esc 关闭由 Floating 统一处理，触发按钮自身不算外部。 */
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const folderBtnRef = useRef<HTMLButtonElement>(null);
+  const actions = useBarMenu(moreBtnRef, menuOpen, setMenuOpen);
+  const external = useBarMenu(folderBtnRef, folderMenuOpen, setFolderMenuOpen);
+  const cancelRename = useRef(false);
+  const cancelDeleteTarget = useRef<HTMLButtonElement | null>(null);
 
-  const projectName = project?.path
-    ? project.path.replace(/\\/g, "/").replace(/\/$/, "").split("/").pop() || project.path
-    : "";
+  const projectName = project ? projectCaption(project) : "";
+  const canCreate = !!session && !session.worktree_path && session.side_parent_id == null && currentSessionId != null;
+  function owner() {
+    const state = useChatStore.getState();
+    return session && state.currentSessionId === session.id ? findSession(state, session.id) : undefined;
+  }
+  const archive = () => {
+    setMenuOpen(false);
+    const bound = owner();
+    if (bound && !bound.has_running) void useChatStore.getState().archiveSession(bound.id);
+  };
+  const beginRename = () => {
+    const bound = owner();
+    if (!bound) return;
+    cancelRename.current = false;
+    setRenaming(bound.title || "");
+  };
+  const beginDelete = () => {
+    if (!owner()) return;
+    cancelDeleteTarget.current = null;
+    setConfirmDelete(true);
+  };
 
   const handleOpenInApp = async (target: string) => {
     if (!project?.path) return;
@@ -148,14 +240,33 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
           折叠态下这里只给它留一段固定宽度，会话标题随中间面板一起左移到它右侧。 */}
       <div className="titlebar-left" aria-hidden />
 
-      <div className="titlebar-workspace">
+      <div className="titlebar-workspace" data-session={session ? "current" : undefined}>
         {bare ? (
           null
         ) : (
           <>
+        {!legacyTitle ? (
+          <NativeTitle
+            title={session?.title || t("titlebar.new_task")}
+            project={project && projectName ? {label:projectName,path:project.path} : undefined}
+            branch={session?.worktree_path || undefined}
+            worktree={{
+              label:t("titlebar.worktree"),
+              hint:"在独立工作树中继续本会话，改动只落在该工作树分支上",
+              open:canCreate ? () => { if (owner()) setWtOwner(currentSessionId); } : undefined,
+            }}
+            rename={{label:t("sidebar.ctx_rename"),initial:renaming,end:(title,keyboard) => {
+              const bound = owner();
+              setRenaming(null);
+              if (keyboard) moreBtnRef.current?.focus({preventScroll:true});
+              if (bound && title && title !== bound.title) void renameSession(bound.id, title);
+            }}}
+          />
+        ) : <>
         {renaming !== null && session ? (
           <Input
             className="titlebar-rename"
+            aria-label={t("sidebar.ctx_rename")}
             autoFocus
             value={renaming}
             onFocus={(e) => e.target.select()}
@@ -164,11 +275,16 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
               const title = renaming.trim();
               const id = session.id;
               setRenaming(null);
-              if (title && title !== session.title) await renameSession(id, title);
+              if (owner() && !cancelRename.current && title && title !== session.title) await renameSession(id, title);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-              if (e.key === "Escape") setRenaming(null);
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key !== "Enter" && e.key !== "Escape") return;
+              e.preventDefault();
+              e.stopPropagation();
+              cancelRename.current = e.key === "Escape";
+              e.currentTarget.blur();
+              moreBtnRef.current?.focus({ preventScroll: true });
             }}
           />
         ) : (
@@ -188,23 +304,25 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
             </span>
           </Tooltip>
         )}
+        </>}
         {/* plan-156-621：子会话不提供工作树入口——它跟随主会话的工作区，
             以子会话 id 调 createWorktree 语义未定义（侧栏也只对主会话提供该入口）。 */}
-        {session && !session.worktree_path && session.side_parent_id == null && currentSessionId != null && (
+        {session && canCreate && currentSessionId != null && (
           <>
             {/* plan-621-2572：原生 title 迁移为统一 Tooltip */}
-            <Tooltip content="在独立工作树中继续本会话，改动只落在该工作树分支上">
-              <button type="button" className="tb-wt-btn" onClick={() => setWtOpen(true)}>
+            {legacyTitle && <Tooltip content="在独立工作树中继续本会话，改动只落在该工作树分支上">
+              <button type="button" className="tb-wt-btn" aria-label={t("titlebar.worktree")} onClick={() => setWtOwner(currentSessionId)}>
                 <IconGitBranchTb size={13} />
-                <span>工作树</span>
+                <span>{t("titlebar.worktree")}</span>
               </button>
-            </Tooltip>
+            </Tooltip>}
             <WorktreeCreateDialog
-              open={wtOpen}
+              open={wtOwner === currentSessionId}
               subtitle={`为「${session.title || "当前会话"}」切换到独立工作树`}
               explain="本会话之后的改动只落在该工作树的分支上，主工作区保持不变；需要时可在侧栏合并回主分支。"
-              onClose={() => setWtOpen(false)}
+              onClose={() => setWtOwner(null)}
               onCreate={async (opts) => {
+                if (useChatStore.getState().currentSessionId !== currentSessionId) return;
                 await api.createWorktree(currentSessionId, opts.branch);
                 await useChatStore.getState().loadBootstrap();
               }}
@@ -220,15 +338,17 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
               title={t("titlebar.session_actions")}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
+              onKeyDown={actions.trigger}
               onClick={(e) => {
                 e.stopPropagation();
-                setMenuOpen((v) => !v);
+                actions.toggle();
               }}
             />
             <Floating
               open={menuOpen}
               anchorRef={moreBtnRef}
-              onClose={() => setMenuOpen(false)}
+              onClose={actions.close}
+              onKeyDown={actions.navigate}
               side="bottom"
               align="start"
               gap={4}
@@ -236,24 +356,36 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
               role="menu"
               aria-label={t("titlebar.session_actions")}
             >
-              <div onClick={() => setMenuOpen(false)}>
-                <div className="context-menu-item" onClick={() => setRenaming(session.title || "")}><IconPencil size={13} /> {t("sidebar.ctx_rename")}</div>
+              <div ref={actions.body} onClick={actions.close}>
+                <div className="wb-bar-context" role="presentation">
+                  <strong>{session.title || t("titlebar.new_task")}</strong>
+                  {projectName && <span>{projectName}</span>}
+                  {session.worktree_path && <span>{session.worktree_path}</span>}
+                </div>
+                <SessionHeaderActions key={session.id} sid={session.id} />
+                {!legacyTitle ? <NativeCommands
+                  rename={{label:t("sidebar.ctx_rename"),invoke:beginRename}}
+                  archive={{label:t("sidebar.ctx_archive"),invoke:archive,
+                    disabled:session.has_running ? t("sidebar.archive_disabled") : undefined}}
+                  remove={{label:t("sidebar.ctx_delete"),invoke:beginDelete}}
+                /> : <>
+                <button type="button" role="menuitem" tabIndex={-1} className="context-menu-item"
+                  onClick={beginRename}>
+                  <IconPencil size={13} /> {t("sidebar.ctx_rename")}
+                </button>
                 {/* 归档限制：正在执行任务的会话不允许归档（与侧栏一致）——
                     执行中归档会让运行中的 turn 与它所属的会话被拆散。
                     会话未执行过任务（has_running 为假）时照常可用。 */}
                 <Tooltip content={session.has_running ? t("sidebar.archive_disabled") : undefined} side="right">
-                  <div
+                  <button type="button" role="menuitem" tabIndex={-1} disabled={session.has_running}
                     className={"context-menu-item" + (session.has_running ? " disabled" : "")}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      if (session.has_running) return;
-                      // plan-20261025-shell（需求 8）：走统一归档动作——归档当前会话后自动回退到上一个会话或新建任务页
-                      void useChatStore.getState().archiveSession(session.id);
-                    }}
-                  ><IconArchive size={13} /> {t("sidebar.ctx_archive")}</div>
+                    onClick={archive}
+                  ><IconArchive size={13} /> {t("sidebar.ctx_archive")}</button>
                 </Tooltip>
                 <div className="context-menu-divider" />
-                <div className="context-menu-item danger" onClick={() => setConfirmDelete(true)}><IconTrash size={13} /> {t("sidebar.ctx_delete")}</div>
+                <button type="button" role="menuitem" tabIndex={-1} className="context-menu-item danger"
+                  onClick={beginDelete}><IconTrash size={13} /> {t("sidebar.ctx_delete")}</button>
+                </>}
               </div>
             </Floating>
           </div>
@@ -275,9 +407,10 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
               className="titlebar-btn titlebar-folder-combo"
               aria-haspopup="menu"
               aria-expanded={folderMenuOpen}
+              onKeyDown={external.trigger}
               onClick={(e) => {
                 e.stopPropagation();
-                setFolderMenuOpen((v) => !v);
+                external.toggle();
               }}
               aria-label={t("titlebar.open_external_tip")}
               disabled={!project?.path}
@@ -290,7 +423,8 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
           <Floating
             open={folderMenuOpen}
             anchorRef={folderBtnRef}
-            onClose={() => setFolderMenuOpen(false)}
+            onClose={external.close}
+            onKeyDown={external.navigate}
             side="bottom"
             align="end"
             gap={4}
@@ -298,64 +432,58 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
             role="menu"
             aria-label={t("titlebar.open_external_tip")}
           >
-            <div onClick={() => setFolderMenuOpen(false)}>
-              <div className={`context-menu-item titlebar-folder-menu-item${openTarget === "explorer" ? " active" : ""}`} onClick={() => handleOpenInApp("explorer")}>
-                <div className="titlebar-folder-menu-item-left">
+            <div ref={external.body} onClick={external.close}>
+              <div className="wb-bar-context" role="presentation"><span>{project?.path}</span></div>
+              <button type="button" role="menuitem" tabIndex={-1} className={`context-menu-item titlebar-folder-menu-item${openTarget === "explorer" ? " active" : ""}`} onClick={() => handleOpenInApp("explorer")}>
+                <span className="titlebar-folder-menu-item-left">
                   <IconBrandExplorer size={15} />
                   <span>{t("titlebar.open_explorer")}</span>
-                </div>
+                </span>
                 {openTarget === "explorer" && <IconCheck size={13} className="titlebar-folder-menu-check" />}
-              </div>
-              <div className={`context-menu-item titlebar-folder-menu-item${openTarget === "idea" ? " active" : ""}`} onClick={() => void handleOpenInApp("idea")}>
-                <div className="titlebar-folder-menu-item-left">
+              </button>
+              <button type="button" role="menuitem" tabIndex={-1} className={`context-menu-item titlebar-folder-menu-item${openTarget === "idea" ? " active" : ""}`} onClick={() => void handleOpenInApp("idea")}>
+                <span className="titlebar-folder-menu-item-left">
                   <IconBrandIdea size={15} />
                   <span>{t("titlebar.open_idea")}</span>
-                </div>
+                </span>
                 {openTarget === "idea" && <IconCheck size={13} className="titlebar-folder-menu-check" />}
-              </div>
+              </button>
               {winApi?.selectApp && (
-                <div className="context-menu-item titlebar-folder-menu-item" onClick={() => void handleChooseApp("idea")}>
-                  <div className="titlebar-folder-menu-item-left">
+                <button type="button" role="menuitem" tabIndex={-1} className="context-menu-item titlebar-folder-menu-item" onClick={() => void handleChooseApp("idea")}>
+                  <span className="titlebar-folder-menu-item-left">
                     <IconFolder size={15} />
                     <span>{t("titlebar.choose_idea")}</span>
-                  </div>
-                </div>
+                  </span>
+                </button>
               )}
-              <div className={`context-menu-item titlebar-folder-menu-item${openTarget === "terminal" ? " active" : ""}`} onClick={() => handleOpenInApp("terminal")}>
-                <div className="titlebar-folder-menu-item-left">
+              <button type="button" role="menuitem" tabIndex={-1} className={`context-menu-item titlebar-folder-menu-item${openTarget === "terminal" ? " active" : ""}`} onClick={() => handleOpenInApp("terminal")}>
+                <span className="titlebar-folder-menu-item-left">
                   <IconBrandWindowsTerminal size={15} />
                   <span>{t("titlebar.open_terminal")}</span>
-                </div>
+                </span>
                 {openTarget === "terminal" && <IconCheck size={13} className="titlebar-folder-menu-check" />}
-              </div>
-              <div className={`context-menu-item titlebar-folder-menu-item${openTarget === "vscode" ? " active" : ""}`} onClick={() => void handleOpenInApp("vscode")}>
-                <div className="titlebar-folder-menu-item-left">
+              </button>
+              <button type="button" role="menuitem" tabIndex={-1} className={`context-menu-item titlebar-folder-menu-item${openTarget === "vscode" ? " active" : ""}`} onClick={() => void handleOpenInApp("vscode")}>
+                <span className="titlebar-folder-menu-item-left">
                   <IconBrandVSCode size={15} />
                   <span>{t("titlebar.open_vscode")}</span>
-                </div>
+                </span>
                 {openTarget === "vscode" && <IconCheck size={13} className="titlebar-folder-menu-check" />}
-              </div>
+              </button>
               {winApi?.selectApp && (
-                <div className="context-menu-item titlebar-folder-menu-item" onClick={() => void handleChooseApp("vscode")}>
-                  <div className="titlebar-folder-menu-item-left">
+                <button type="button" role="menuitem" tabIndex={-1} className="context-menu-item titlebar-folder-menu-item" onClick={() => void handleChooseApp("vscode")}>
+                  <span className="titlebar-folder-menu-item-left">
                     <IconFolder size={15} />
                     <span>{t("titlebar.choose_vscode")}</span>
-                  </div>
-                </div>
+                  </span>
+                </button>
               )}
             </div>
           </Floating>
         </div>
         {/* 终端入口移至顶栏右上；新建任务页没有右面板，入口一并隐藏（plan-20261025-shell 需求 7）
             plan-621-2572：收敛为统一 IconButton + Tooltip */}
-        {panelAvailable && (
-          <IconButton
-            className="titlebar-btn"
-            icon={<IconTerminal size={16} />}
-            title={t("titlebar.terminal_btn")}
-            onClick={() => usePanelStore.getState().openNewTab("terminal")}
-          />
-        )}
+        {panelAvailable && <SessionHeaderUtilities sid={currentSessionId} />}
         </>
         )}
         {/* plan-20261025-shell：右面板开关与「最小化 / 最大化 / 关闭」已移到全局固定层 WindowControls——
@@ -370,8 +498,23 @@ export function TitleBar({ leftCollapsed, settings = false, page = false, panelA
         confirmLabel={t("common.delete")}
         cancelLabel={t("common.cancel")}
         danger
-        onConfirm={async () => { if (session) await deleteSession(session.id); setConfirmDelete(false); }}
-        onCancel={() => setConfirmDelete(false)}
+        busy={deleting}
+        onConfirm={async () => {
+          if (deleteLock.current) return;
+          const bound = owner();
+          if (!bound) { setConfirmDelete(false); return; }
+          deleteLock.current = true;
+          setDeleting(true);
+          try {
+            await deleteSession(bound.id);
+            setConfirmDelete(false);
+          } finally {
+            deleteLock.current = false;
+            setDeleting(false);
+          }
+        }}
+        returnFocusRef={cancelDeleteTarget}
+        onCancel={() => { cancelDeleteTarget.current = moreBtnRef.current; setConfirmDelete(false); }}
       />
     </div>
   );

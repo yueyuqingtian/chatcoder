@@ -1,3 +1,4 @@
+import { oldStatus, CompactFacts, CompactTitle, CompactWindow } from "../../plugins/MessageCardStatus";
 /** CompactCard（v30.1）：上下文压缩块卡片——工具调用统计风格。
  *
  * 由 context_compressor 落库的 SUMMARY 消息（content.checkpoint === true）渲染：
@@ -11,7 +12,9 @@
 import { memo, useState } from "react";
 import type { MessageOut } from "../../api/client";
 import { api } from "../../api/client";
-import { useChatStore } from "../../store/chat";
+import { useCardOwner } from "../../plugins/MessageCardScope";
+import { draftOwner } from "../../store/drafts";
+import { useScoped } from "./convoScope";
 import { MarkdownContent } from "../MarkdownContent";
 import { IconChevronRight, IconCompress, IconRotateCcw } from "../icons";
 import { ChatCollapse } from "./ChatCollapse";
@@ -48,6 +51,13 @@ function restoredLine(m: MessageOut): { role: string; text: string } {
 }
 
 export const CompactCard = memo(function CompactCard({ msg }: { msg: MessageOut }) {
+  const {id,key}=useCardOwner();
+  const checkpoint=String((msg.content as Record<string,unknown>).compaction_id??"");
+  return <OwnedCheckpoint key={[key,msg.id,msg.turn_id,checkpoint].join("/")} msg={msg}
+    sessionId={msg.session_id===id?id:null}/>;
+});
+
+function OwnedCheckpoint({msg,sessionId}:{msg:MessageOut;sessionId:number|null}){
   const c = msg.content as Record<string, unknown>;
   const [open, setOpen] = useState(false);
   const [restoredMsgs, setRestoredMsgs] = useState<MessageOut[] | null>(null);
@@ -55,8 +65,7 @@ export const CompactCard = memo(function CompactCard({ msg }: { msg: MessageOut 
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sessionId = useChatStore((s) => s.currentSessionId);
-  const refreshMessages = useChatStore((s) => s.refreshMessages);
+  const refreshMessages=useScoped("refreshMessages");
 
   const inner = extractCheckpointText(String(c.text ?? ""));
   const compactionId = String(c.compaction_id ?? "");
@@ -69,6 +78,7 @@ export const CompactCard = memo(function CompactCard({ msg }: { msg: MessageOut 
   const restored = c.restored === true;
   const trigger = String(c.trigger ?? "pressure");
   const triggerLabel = trigger === "context-overflow" ? "溢出恢复" : "压力触发";
+  const legacy=oldStatus();
 
   const toggle = () => {
     const next = !open;
@@ -77,19 +87,24 @@ export const CompactCard = memo(function CompactCard({ msg }: { msg: MessageOut 
     if (next && restoredMsgs == null && compactionId && sessionId != null && !loadingMsgs) {
       setLoadingMsgs(true);
       setError(null);
+      const owns=draftOwner(String(sessionId));
       api.getCompactedMessages(sessionId, compactionId)
-        .then((msgs) => setRestoredMsgs(msgs))
+        .then((msgs) => {
+          if(owns())setRestoredMsgs(msgs.filter(m=>m.session_id===sessionId));
+        })
         .catch((e) => setError(String(e)))
         .finally(() => setLoadingMsgs(false));
     }
   };
 
   const handleRestore = () => {
-    if (restoring || compactionId == null || sessionId == null) return;
+    if (restoring || !compactionId || sessionId == null) return;
+    const owns=draftOwner(String(sessionId));
     setRestoring(true);
     setError(null);
     api.restoreCompaction(sessionId, compactionId)
       .then(() => {
+        if(!owns())return;
         setOpen(false);
         setRestoredMsgs(null);
         void refreshMessages();
@@ -100,47 +115,50 @@ export const CompactCard = memo(function CompactCard({ msg }: { msg: MessageOut 
 
   return (
     <div className={`compact-card${open ? " open" : ""}${restored ? " restored" : ""}`}>
+      {!legacy ? <CompactTitle open={open} index={index} count={shadowedIds.length} saved={savedTokens}
+        trigger={restored ? "已还原" : triggerLabel} toggle={toggle} /> :
       <div
-        className={`tc-row compact-card-row${open ? " expanded" : ""} has-output`}
+        className={`compact-card-row${open ? " expanded" : ""}`}
         role="button"
         tabIndex={0}
+        aria-expanded={open}
         onClick={toggle}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
         }}
       >
-        <span className="tc-icon"><IconCompress size={16} /></span>
-        <span className="tc-verb">上下文压缩{index > 0 ? ` #${index}` : ""}</span>
-        <span className="tc-query">
-          {shadowedIds.length > 0 && `${shadowedIds.length} 条消息 · `}
-          节省 {savedTokens.toLocaleString()} tokens
+        <span className="compact-card-icon"><IconCompress size={14} /></span>
+        <span className="compact-card-title">{restored ? "上下文已还原" : "上下文已自动压缩"}</span>
+        <span className={`compact-card-chevron${open ? " open" : ""}`}>
+          <IconChevronRight size={13} />
         </span>
-        <span className="compact-card-trigger">{restored ? "已还原" : triggerLabel}</span>
-        <span className={`tc-chevron${open ? " open" : ""}`}>
-          <IconChevronRight size={14} />
-        </span>
-      </div>
+      </div>}
       {/* plan-20261019-motion-sweep：展开 / 收起走 ChatCollapse（消息流内联展开块的统一容器）；
           此前是 `{open && …}` 条件渲染，点一下整块瞬间出现 / 消失。 */}
       <ChatCollapse open={open}>
-        <div className="compact-card-body">
+        <div className="compact-card-body" data-reading={legacy ? undefined : "vue"}>
+          {!legacy ? <CompactFacts index={index} ids={shadowedIds} tokens={shadowedTokens}
+            memory={sessionMemoryCount} restored={restored} canRead={Boolean(compactionId && sessionId != null)} /> :
           <div className="compact-card-meta">
-            {shadowedIds.length > 0 && <span>遮蔽 {shadowedIds.length} 条消息（ID {shadowedIds[0]}…{shadowedIds[shadowedIds.length - 1]}）</span>}
-            {shadowedTokens > 0 && <span>被压缩消息原占用 {shadowedTokens.toLocaleString()} tokens</span>}
+            {index > 0 && <span>#{index}</span>}
+            <span className="compact-card-trigger">{restored ? "已还原" : triggerLabel}</span>
+            {shadowedIds.length > 0 && <span>{shadowedIds.length} 条消息（ID {shadowedIds[0]}…{shadowedIds[shadowedIds.length - 1]}）</span>}
+            {savedTokens > 0 && <span>节省 {savedTokens.toLocaleString()} tokens</span>}
+            {shadowedTokens > 0 && <span>原占用 {shadowedTokens.toLocaleString()} tokens</span>}
             {sessionMemoryCount > 0 && (
               <span>已归档 {sessionMemoryCount} 条会话记忆（memory_search 可按需检索）</span>
             )}
-            {index > 0 && <span>AI 可用 compaction_view 按 # {index} 查看压缩前消息</span>}
-          </div>
+            {index > 0 && <span>AI 可用 compaction_view 按 #{index} 查看压缩前消息</span>}
+          </div>}
           {!restored && (
             <div className="compact-card-actions">
-              <button type="button" className="compact-card-restore-btn" onClick={handleRestore} disabled={restoring}>
+              <button type="button" className="compact-card-restore-btn" onClick={handleRestore} disabled={restoring || !compactionId || sessionId == null}>
                 <IconRotateCcw size={11} />
                 {restoring ? "还原中…" : "还原被压缩消息"}
               </button>
             </div>
           )}
-          <div className="compact-card-subtitle">Checkpoint 摘要</div>
+          <div className="compact-card-subtitle">{legacy ? "Checkpoint 摘要" : "压缩摘要"}</div>
           <MarkdownContent>{inner}</MarkdownContent>
           <div className="compact-card-subtitle">压缩前消息（原文）</div>
           {loadingMsgs ? (
@@ -148,10 +166,13 @@ export const CompactCard = memo(function CompactCard({ msg }: { msg: MessageOut 
           ) : error ? (
             <div className="compact-card-loading">{error}</div>
           ) : restoredMsgs == null ? (
-            <div className="compact-card-loading">被压缩消息保留在会话中，AI 可按索引查看（compaction_view）。</div>
+            <div className="compact-card-loading">{legacy
+              ? "被压缩消息保留在会话中，AI 可按索引查看（compaction_view）。"
+              : "此处暂时无法查看压缩前的原文。"}</div>
           ) : restoredMsgs.length === 0 ? (
-            <div className="compact-card-loading">该压缩块没有遮蔽消息。</div>
+            <div className="compact-card-loading">{legacy ? "该压缩块没有遮蔽消息。" : "这份摘要没有对应的原文。"}</div>
           ) : (
+            !legacy ? <CompactWindow id={compactionId} count={restoredMsgs.length} get={i => restoredLine(restoredMsgs[i])} /> :
             <div className="compact-restored-list">
               {restoredMsgs.map((m) => {
                 const { role, text } = restoredLine(m);
@@ -168,7 +189,7 @@ export const CompactCard = memo(function CompactCard({ msg }: { msg: MessageOut 
       </ChatCollapse>
     </div>
   );
-});
+}
 
 /** v30: "压缩中"进度卡——compact.started 后消息流尾部展示，完成后消失。
  *  plan-238-1188: 复用工具行规格（tc-row）——16px 图标 / tc-verb 流光动词 /

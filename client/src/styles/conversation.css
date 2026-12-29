@@ -572,7 +572,9 @@
 @container co-room (max-width: 720px) {
   .co-tb-left .cc-mode-chip { max-width: 9em; }
   .co-tb-right .co-ms-name { max-width: 8em; }
-  .co-tb-left .co-mode-label, .co-live-items:has(.co-live-chip + .co-live-chip) :is(.ui-badge, small) { display: none; }
+  /* 只看行内并列项。不要把 :has() 连到无正向限制的 :not() 后代，
+     否则 Chromium 可在无关的文字更新上重算整个应用树。 */
+  .co-tb-left .co-mode-label, .co-live-items > .co-live-chip:not(:only-child) :is(.ui-badge, small) { display: none; }
 }
 @container co-room (max-width: 560px) {
   .co-tb-right .co-ms-effort, .co-bottom .cc-under small { display: none; }
@@ -581,7 +583,7 @@
   .co-toolbar .cc-chip, .co-toolbar .co-ms-trigger { padding-inline: 5px; }
   .co-tb-left .cc-mode-chip { max-width: 7em; }
   .co-composer .co-tb-right .co-ms-name { max-width: 6em; }
-  .co-live-items:has(.co-live-chip + .co-live-chip) .co-live-chip > :not(svg,b,.co-spin) { display: none; }
+  .co-live-items > .co-live-chip:not(:only-child) > :not(svg,b,.co-spin) { display: none; }
   .co-live-items .co-live-chip { flex-shrink: 0; }
 }
 @container co-room (max-width: 460px) {

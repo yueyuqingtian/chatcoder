@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import { createMessageLocations } from "../../frontend/src/core/messageLocations.ts";
 
 function parsed(file: string) {
   const source = readFileSync(new URL(file, import.meta.url), "utf8");
@@ -22,7 +23,7 @@ function run(source: string, deps: Record<string, unknown>) {
   return new Function(...Object.keys(deps), compiled)(...Object.values(deps));
 }
 
-const host = parsed("../src/browserAgent/host.ts");
+const host = parsed("../src/browserAgent/host.microapps.ts");
 const functions = ["microappReadyProbe", "microappCallOp"].map((name) => declaration(host, name).getText(host)).join("\n");
 const buckets: Record<string, { tabs: Array<{ id: string; uid: string; meta: { appId: string; version: string } }> }> = {
   "1": { tabs: [{ id: "microapp", uid: "session-a", meta: { appId: "demo-app", version: "1.0.0" } }] },
@@ -45,12 +46,12 @@ const before = calls.length;
 await assert.rejects(invoke("3", { appId: "demo-app", version: "1.0.0", autoOpen: false }), /当前会话没有/);
 assert.equal(calls.length, before, "没有本会话实例时不得借用其它会话");
 
-const flow = parsed("../src/components/chat/MessageFlow.tsx");
+const flow = parsed("../src/components/chat/MessageFlow.viewport.tsx");
 const findLoaded = declaration(flow, "indexOfRemoteMatch") as ts.VariableDeclaration;
-const entries = [{ kind: "turn", turnId: 10, items: [{ kind: "text", msg: { id: 90 } }] }];
+const entries = [{ kind: "turn" as const, turnId: 10, items: [{ kind: "text", msg: { id: 90 } }] }];
 function searchIndex(ids: number[], id: number) {
   const locate = run(`return (${findLoaded.initializer!.getText(flow)});`, {
-    entries, loadedMessageIds: new Set(ids), useCallback: (fn: unknown) => fn,
+    entries, locations: createMessageLocations(entries), loadedMessageIds: new Set(ids), useCallback: (fn: unknown) => fn,
   }) as (match: { id: number; turn_id: number }) => number;
   return locate({ id, turn_id: 10 });
 }

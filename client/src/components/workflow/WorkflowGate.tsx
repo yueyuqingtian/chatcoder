@@ -8,6 +8,9 @@ import type { WorkflowProgramOut } from "../../api/client";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useWorkflowStore, type GateDecision } from "../../store/workflow";
 import { Badge, Button, Collapse, Tooltip } from "../ui";
+import { DecisionBody, IssuesBody } from "../../plugins/WorkflowControlsPort";
+import { nativeWorkflow, type WorkflowChoice } from "../../../../frontend/src/core/workflowControls";
+import { sameWorkflow } from "../../../../frontend/src/core/workflowReads";
 import { flowTitleOf, gateOf } from "./workflowModel";
 
 interface IssueItem {
@@ -90,6 +93,7 @@ function PathList({ label, paths, command }: { label: string; paths: string[]; c
 export function IssueList({ issues, limit }: { issues: IssueItem[]; limit: number }) {
   const [all, setAll] = useState(false);
   if (issues.length === 0) return null;
+  if (nativeWorkflow) return <IssuesBody items={issues} limit={limit} />;
   const sorted = [...issues].sort(
     (a, b) => (SEVERITY_RANK[a.severity ?? "minor"] ?? 3) - (SEVERITY_RANK[b.severity ?? "minor"] ?? 3),
   );
@@ -128,8 +132,13 @@ export function IssueList({ issues, limit }: { issues: IssueItem[]; limit: numbe
 }
 
 /** 把引用写进聊天输入框并聚焦：补充说明、附件与图片都在输入框里完成 */
-function askInComposer(text: string) {
-  window.dispatchEvent(new CustomEvent("chatcoder:composer-prefill", { detail: { text } }));
+async function askInComposer(text: string, sessionId: number, compact: boolean) {
+  // 右栏和聊天内的卡片共用引用逻辑，只有右栏需要让出被遮挡的输入区域。
+  const { useChatStore } = await import("../../store/chat");
+  if (useChatStore.getState().currentSessionId !== sessionId) return;
+  useChatStore.setState({ composerBackfill: {
+    key: String(sessionId), text, attachments: [], quoteSource: compact ? "workflow-card" : "right-panel",
+  } });
 }
 
 interface GateView {
@@ -151,10 +160,13 @@ export function WorkflowGate({ snap, compact = false }: { snap: WorkflowProgramO
   const gate = gateOf(snap);
   const busy = useWorkflowStore((s) => !!s.busy[snap.run.id]);
   const decideGate = useWorkflowStore((s) => s.decideGate);
-  const [confirmAbort, setConfirmAbort] = useState(false);
+  const [abortTarget, setAbortTarget] = useState<string | null>(null);
   if (!gate) return null;
 
   const { flowKey, node } = gate;
+  const token = JSON.stringify([snap.run.id, snap.run.plan_rev, snap.run.last_seq, flowKey, node.id, node.rework_round]);
+  const confirmAbort = abortTarget === token;
+  const setConfirmAbort = (open:boolean) => setAbortTarget(open ? token : null);
   const payload = (node.conflict ?? null) as GatePayload | null;
   // 旧数据里评估待定没有载荷，按评估处理
   const kind = payload?.kind ?? (node.kind === "review" ? "review" : "conflict");
@@ -226,8 +238,55 @@ export function WorkflowGate({ snap, compact = false }: { snap: WorkflowProgramO
   }
 
   const decide = (decision: GateDecision) => {
+    const state = useWorkflowStore.getState();
+    const current = state.snapshots[snap.run.id];
+    const latest = current && gateOf(current);
+    if (!current || !sameWorkflow(current.run, snap.run) || latest?.flowKey !== flowKey || latest.node.id !== node.id) {
+      useWorkflowStore.setState({error:"待确认的步骤已变化，请先核对最新状态。"});
+      return;
+    }
     void decideGate(snap.run.id, flowKey, node.key, decision, "");
   };
+  const abort = (
+    <ConfirmDialog
+        open={confirmAbort}
+        title="中止这个子工作流？"
+        message={
+          kind === "integration"
+            ? "中止后该子工作流停止，并入主工作区的改动不会发生；它的工作树会被移除，但分支保留，便于之后查看。"
+            : "中止后该子工作流停止，已完成的改动保留在工作区，其它子工作流不受影响。"
+        }
+        confirmLabel="中止"
+        danger
+        onCancel={() => setConfirmAbort(false)}
+        onConfirm={() => {
+          setConfirmAbort(false);
+          decide("abort");
+        }}
+      />
+  );
+  if (nativeWorkflow) {
+    const secondary = view.secondary;
+    const actions: WorkflowChoice[] = [{
+      key: view.primary.decision, label: view.primary.label, variant:"primary",
+      onClick: () => decide(view.primary.decision),
+    }];
+    if (secondary) actions.push({
+      key: secondary.decision, label: secondary.label, variant:"secondary",
+      onClick: () => decide(secondary.decision),
+    });
+    actions.push({key:"abort",label:"中止",variant:"danger-ghost",onClick:()=>setConfirmAbort(true)});
+    const scope = kind==="scope_violation" ?
+      {title:"越界改动的文件",paths:payload?.paths??[],command:payload?.command} :
+      kind==="integration" && payload?.files?.length ? {title:"冲突文件",paths:payload.files} : undefined;
+    return <>
+      <DecisionBody token={token} compact={compact} busy={busy} location={where} title={view.title} hint={view.hint}
+        badge={compact && kind==="review"?undefined:view.badge} actions={actions}
+        issues={kind==="review"?issues:undefined} scope={scope} conflict={kind==="conflict" && payload?payload:undefined}
+        quote={()=>void askInComposer(view.quote,snap.run.session_id,compact)} />
+      {abort}
+    </>;
+  }
 
   return (
     <section className={"wf-gate" + (compact ? " is-compact" : "")} aria-label="等待你确认">
@@ -265,27 +324,12 @@ export function WorkflowGate({ snap, compact = false }: { snap: WorkflowProgramO
           </Button>
         </div>
         <Tooltip content="在输入框里补充要求、指出误判，可附图片或文件" side="top">
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => askInComposer(view.quote)}>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void askInComposer(view.quote, snap.run.session_id, compact)}>
             补充说明
           </Button>
         </Tooltip>
       </div>
-      <ConfirmDialog
-        open={confirmAbort}
-        title="中止这个子工作流？"
-        message={
-          kind === "integration"
-            ? "中止后该子工作流停止，并入主工作区的改动不会发生；它的工作树会被移除，但分支保留，便于之后查看。"
-            : "中止后该子工作流停止，已完成的改动保留在工作区，其它子工作流不受影响。"
-        }
-        confirmLabel="中止"
-        danger
-        onCancel={() => setConfirmAbort(false)}
-        onConfirm={() => {
-          setConfirmAbort(false);
-          decide("abort");
-        }}
-      />
+      {abort}
     </section>
   );
 }

@@ -1,0 +1,18 @@
+{
+  "name": "chatcoder-cordis-runtime",
+  "version": "0.2.0-rc.2",
+  "private": true,
+  "description": "Runtime matching dsh-v0.2.0-rc.2 for ChatCoder's Cordis host",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@deepseek-ai/cordis": "4.0.4",
+    "@deepseek-ai/cordis-plugin-include": "1.0.9",
+    "@deepseek-ai/cordis-plugin-loader": "1.0.5",
+    "js-yaml": "4.3.3",
+    "semver": "7.8.6"
+  },
+  "overrides": {
+    "@deepseek-ai/cosmokit": "1.8.5",
+    "@deepseek-ai/schemastery": "3.18.4"
+  }
+}

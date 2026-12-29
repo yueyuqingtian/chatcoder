@@ -3,16 +3,18 @@
 plan-20261021-usage-update：新增 /usage/records —— 按调用逐条列出（时间 / 供应商 / 账号 / 模型 /
 token / 首字 / 耗时 / 速度），分页，口径与 /usage/stats 的区间、供应商筛选一致。
 """
+import asyncio
 import math
+import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.persistence.database import get_db
-from app.services import usage_service
+from app.services import usage_rollup, usage_service
 
 router = APIRouter(prefix="/usage", tags=["usage"])
 
@@ -53,6 +55,62 @@ def _resolve_range(start: str | None, end: str | None, days: int) -> tuple[date,
             _local_midnight_utc_naive(end_d + timedelta(days=1)))
 
 
+_EPOCH = datetime(1970, 1, 1)
+
+
+def _local_bucket(created: datetime) -> tuple[str, int]:
+    # 数据库常规值是 UTC naive。先取整秒再调用操作系统的本地时区规则，
+    # 保留微秒边界，避免 SQLite 日期函数在午夜前进行毫秒四舍五入。
+    if created.tzinfo is None:
+        distance = created - _EPOCH
+        try:
+            local = time.localtime(distance.days * 86400 + distance.seconds)
+            return f"{local.tm_year:04d}-{local.tm_mon:02d}-{local.tm_mday:02d}", local.tm_hour
+        except (ValueError, OverflowError, OSError):
+            pass
+    stamp = created if created.tzinfo else created.replace(tzinfo=timezone.utc)
+    try:
+        local_dt = stamp.astimezone()
+    except (ValueError, OverflowError, OSError):
+        # Windows CRT 和 astimezone() 均不支持部分负时间戳。仅该异常路径请求本地历法。
+        import sys
+        if sys.platform != "win32":
+            raise
+        local_dt = usage_rollup.windows_local(stamp)
+    return local_dt.date().isoformat(), local_dt.hour
+
+
+def _activity_batch(batch) -> dict[str, int]:
+    result: dict[str, int] = defaultdict(int)
+    for created, prompt, completion in batch:
+        result[_local_bucket(created)[0]] += (prompt or 0) + (completion or 0)
+    return result
+
+
+async def _activity_only(db: AsyncSession, provider: str | None, t_start: datetime) -> dict:
+    """plan-20261216-native-qa：首页只需全历史本地日总量，不读取计费、模型和速度。"""
+    from app.persistence.models.usage_record import UsageRecord
+
+    want = (provider or "").strip()
+    condition = _provider_condition(want) if want else None
+    reduced = await usage_rollup.activity(db, condition, _local_bucket, t_start)
+    if reduced is not None:
+        return {"daily_all": [{"date": d, "tokens": n} for d, n in sorted(reduced.items())]}
+    stmt = select(UsageRecord.created_at, UsageRecord.prompt_tokens, UsageRecord.completion_tokens)
+    if condition is not None:
+        stmt = stmt.where(condition)
+    result: dict[str, int] = defaultdict(int)
+    rows = await db.stream(stmt)
+    try:
+        async for batch in rows.partitions(2048):
+            # 保留 UTC 小数秒和历史时区标记；不以 SQLite 毫秒四舍五入跨越本地零点。
+            for key, count in (await asyncio.to_thread(_activity_batch, batch)).items():
+                result[key] += count
+    finally:
+        await rows.close()
+    return {"daily_all": [{"date": d, "tokens": n} for d, n in sorted(result.items())]}
+
+
 @router.get("/stats")
 async def usage_stats(
     start: str | None = Query(default=None, description="自定义起始日期 YYYY-MM-DD"),
@@ -62,6 +120,7 @@ async def usage_stats(
     # 这样单测直接调用本函数时不会拿到 Query 对象，FastAPI 侧行为不变。
     provider: str | None = None,
     db: AsyncSession = Depends(get_db),
+    view: str | None = None,
 ):
     """全软件 token 用量统计。
 
@@ -74,6 +133,9 @@ async def usage_stats(
 
     # ── 时间区间（本地日期，闭区间）──
     start_d, end_d, today, t_start, t_end = _resolve_range(start, end, days)
+
+    if view == "activity":
+        return await _activity_only(db, provider, t_start)
 
     # plan-20261118-runtime-question-cache：同一次投影服务区间统计和全量热力图，避免全量 ORM 和重复读库。
     name = func.coalesce(func.nullif(UsageRecord.model_name, ""), Model.name, "")
@@ -97,52 +159,66 @@ async def usage_stats(
     info: dict[str, dict] = {}
     latest: dict[str, tuple[datetime, int]] = {}
 
-    rows = await db.stream(stmt)
-    try:
-        async for batch in rows.partitions(2048):
-            for rid, dt, mid, mname, pname, p, c, reason, cached in batch:
-                comparable = dt.replace(tzinfo=None) if dt.tzinfo else dt
-                in_range = t_start <= comparable < t_end
-                if in_range and pname:
-                    all_providers.add(pname)
-                if want and pname != want:
-                    continue
-                local = (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone()
-                d = local.date().isoformat()
-                p, c, reason, cached = p or 0, c or 0, reason or 0, cached or 0
-                tokens = p + c
-                all_map[d] += tokens
-                if not in_range:
-                    continue
-                calls += 1
-                total["prompt"] += p
-                total["completion"] += c
-                total["reasoning"] += reason
-                total["cached"] += cached
-                key = str(mid) if mid is not None else f"name::{mname or '未知模型'}"
-                slot = by_model.get(key)
-                if slot is None:
-                    slot = by_model[key] = dict.fromkeys((*total, "calls"), 0)
-                slot["prompt"] += p
-                slot["completion"] += c
-                slot["reasoning"] += reason
-                slot["cached"] += cached
-                slot["calls"] += 1
-                if key not in latest or (comparable, rid) >= latest[key]:
-                    latest[key] = (comparable, rid)
-                    shown_name = mname or ("未知模型" if mid is None else "")
-                    display = f"{pname}/{shown_name}" if pname else (shown_name or "未知模型")
-                    info[key] = {"model": shown_name, "provider_name": pname, "display_name": display}
-                daily_map[d][0] += tokens
-                daily_map[d][1] += 1
-                daily_by_model[key][d] += tokens
-                if single_day:
-                    h = local.hour
-                    hourly_map[h][0] += tokens
-                    hourly_map[h][1] += 1
-                    hourly_by_model[key][h] += tokens
-    finally:
-        await rows.close()
+    def consume(batch, rolled=False):
+        nonlocal calls
+        for row in batch:
+            if rolled:
+                rid, dt, mid, mname, pname, p, c, reason, cached, n, bucket = row
+            else:
+                rid, dt, mid, mname, pname, p, c, reason, cached = row
+                n = 1
+            comparable = dt.replace(tzinfo=None) if dt.tzinfo else dt
+            in_range = t_start <= comparable < t_end
+            if in_range and pname:
+                all_providers.add(pname)
+            if want and pname != want:
+                continue
+            # plan-20261217-db：分桶校验已取得最后一笔的本地日/时，无须再次调用系统历法。
+            d, hour = bucket if rolled else _local_bucket(dt)
+            p, c, reason, cached = p or 0, c or 0, reason or 0, cached or 0
+            tokens = p + c
+            all_map[d] += tokens
+            if not in_range:
+                continue
+            calls += n
+            total["prompt"] += p
+            total["completion"] += c
+            total["reasoning"] += reason
+            total["cached"] += cached
+            key = str(mid) if mid is not None else f"name::{mname or '未知模型'}"
+            slot = by_model.get(key)
+            if slot is None:
+                slot = by_model[key] = dict.fromkeys((*total, "calls"), 0)
+            slot["prompt"] += p
+            slot["completion"] += c
+            slot["reasoning"] += reason
+            slot["cached"] += cached
+            slot["calls"] += n
+            if key not in latest or (comparable, rid) >= latest[key]:
+                latest[key] = (comparable, rid)
+                shown_name = mname or ("未知模型" if mid is None else "")
+                display = f"{pname}/{shown_name}" if pname else (shown_name or "未知模型")
+                info[key] = {"model": shown_name, "provider_name": pname, "display_name": display}
+            daily_map[d][0] += tokens
+            daily_map[d][1] += n
+            daily_by_model[key][d] += tokens
+            if single_day:
+                h = hour
+                hourly_map[h][0] += tokens
+                hourly_map[h][1] += n
+                hourly_by_model[key][h] += tokens
+
+    reduced = await usage_rollup.stats(db, name, provider_name, _local_bucket, t_start, t_end, single_day)
+    if reduced is not None:
+        await asyncio.to_thread(consume, reduced, True)
+    else:
+        rows = await db.stream(stmt)
+        try:
+            async for batch in rows.partitions(2048):
+                # 按游标原顺序串行累加，保留相同 token 总量下的展示顺序；不占用事件循环。
+                await asyncio.to_thread(consume, batch)
+        finally:
+            await rows.close()
 
     by_model_out = [
         {"key": k, **info[k], **v, "total": v["prompt"] + v["completion"]}
@@ -187,7 +263,7 @@ async def usage_stats(
     perf_conds = [UsageRecord.created_at >= t_start, UsageRecord.created_at < t_end]
     if want:
         perf_conds.append(_provider_condition(want))
-    perf = await _perf_summary(db, perf_conds)
+    _, perf = await _summary_and_count(db, perf_conds)
 
     return {
         "total": {**total, "total": total["prompt"] + total["completion"], "calls": calls},
@@ -223,7 +299,7 @@ def _provider_condition(want: str):
     from app.persistence.models.usage_record import UsageRecord
 
     legacy_model_ids = (
-        select(Model.id).join(Provider, Provider.id == Model.provider_id).where(Provider.name == want)
+        select(Model.id).join(Provider, Provider.id == Model.provider_id).where(Provider.name == want).correlate(None)
     )
     return or_(
         UsageRecord.provider_name == want,
@@ -234,7 +310,7 @@ def _provider_condition(want: str):
     )
 
 
-async def _perf_summary(db: AsyncSession, conds: list) -> dict:
+async def _summary_and_count(db: AsyncSession, conds: list) -> tuple[int, dict]:
     """区间内的平均首字 / 平均速度（调用记录表与统计总览共用同一口径）。
 
     - 平均首字：所有有实测首字计时的记录；
@@ -242,18 +318,20 @@ async def _perf_summary(db: AsyncSession, conds: list) -> dict:
     """
     from app.persistence.models.usage_record import UsageRecord
 
-    ttft_avg = (await db.execute(
-        select(func.avg(UsageRecord.first_token_ms)).where(*conds, UsageRecord.first_token_ms.is_not(None))
-    )).scalar()
-    sp = (await db.execute(
-        select(func.count(), func.sum(UsageRecord.completion_tokens), func.sum(UsageRecord.gen_ms)).where(
-            *conds, UsageRecord.first_token_ms.is_not(None), UsageRecord.gen_ms > 0,
-            UsageRecord.completion_tokens >= usage_service.MIN_TOKENS_MEASURED,
-        )
+    measured = and_(UsageRecord.first_token_ms.is_not(None), UsageRecord.gen_ms > 0,
+                    UsageRecord.completion_tokens >= usage_service.MIN_TOKENS_MEASURED)
+    count, ttft_avg, speed_calls, speed_tokens, speed_ms = (await db.execute(
+        select(
+            func.count(),
+            func.avg(UsageRecord.first_token_ms),
+            func.count(case((measured, 1))),
+            func.sum(case((measured, UsageRecord.completion_tokens))),
+            func.sum(case((measured, UsageRecord.gen_ms))),
+        ).where(*conds)
     )).one()
-    speed_calls, speed_tokens, speed_ms = int(sp[0] or 0), int(sp[1] or 0), int(sp[2] or 0)
+    speed_tokens, speed_ms = int(speed_tokens or 0), int(speed_ms or 0)
     avg_speed = round(speed_tokens / (speed_ms / 1000), 1) if speed_calls and speed_ms > 0 else None
-    return {
+    return int(count), {
         "avg_first_token_ms": int(ttft_avg) if ttft_avg is not None else None,
         "avg_speed": avg_speed,
         "speed_calls": speed_calls,
@@ -299,26 +377,24 @@ async def usage_records(
     if want:
         conds.append(_provider_condition(want))
 
-    total = (await db.execute(select(func.count()).select_from(UsageRecord).where(*conds))).scalar() or 0
+    total, summary = await _summary_and_count(db, conds)
     pages = max(1, math.ceil(total / page_size))
-
+    # 页面只读展示与估算字段；不加载整条 Model、Provider 或其它用量字段。
     rows = (await db.execute(
-        select(UsageRecord).where(*conds)
+        select(
+            UsageRecord.id, UsageRecord.created_at, UsageRecord.session_id, UsageRecord.turn_id,
+            UsageRecord.agent_id, UsageRecord.prompt_tokens, UsageRecord.cached_tokens,
+            UsageRecord.completion_tokens, UsageRecord.reasoning_tokens, UsageRecord.first_token_ms,
+            UsageRecord.gen_ms, UsageRecord.credential_label, UsageRecord.credential_hint,
+            func.coalesce(func.nullif(UsageRecord.model_name, ""), Model.name, "未知模型").label("model"),
+            func.coalesce(func.nullif(UsageRecord.provider_name, ""), Provider.name, "").label("provider"),
+        )
+        .outerjoin(Model, Model.id == UsageRecord.model_id)
+        .outerjoin(Provider, Provider.id == Model.provider_id)
+        .where(*conds)
         .order_by(UsageRecord.created_at.desc(), UsageRecord.id.desc())
         .limit(page_size).offset((page - 1) * page_size)
-    )).scalars().all()
-
-    # 历史流水的供应商名 / 模型名回填（model_id → Model → Provider）
-    ids = {r.model_id for r in rows if r.model_id is not None}
-    model_map: dict[int, tuple[str, str]] = {}
-    if ids:
-        mrows = (await db.execute(select(Model).where(Model.id.in_(ids)))).scalars().all()
-        pids = {m.provider_id for m in mrows if m.provider_id is not None}
-        prov: dict[int, str] = {}
-        if pids:
-            prov = {p.id: p.name for p in (await db.execute(
-                select(Provider).where(Provider.id.in_(pids)))).scalars().all()}
-        model_map = {m.id: (m.name, prov.get(m.provider_id, "")) for m in mrows}
+    )).all()
 
     # 没有实测首字计时的记录，按会话消息时间戳估算整次请求耗时
     need_est = [r for r in rows if r.first_token_ms is None and (r.completion_tokens or 0) >= usage_service.MIN_TOKENS_ESTIMATED]
@@ -326,7 +402,6 @@ async def usage_records(
 
     items = []
     for r in rows:
-        fallback_model, fallback_provider = model_map.get(r.model_id, ("", "")) if r.model_id is not None else ("", "")
         measured = r.first_token_ms is not None and r.gen_ms is not None
         est_s = None if measured else elapsed_map.get(r.id)
         speed = (
@@ -336,8 +411,8 @@ async def usage_records(
         items.append({
             "id": r.id,
             "time": _iso_utc(r.created_at),
-            "provider": r.provider_name or fallback_provider or "",
-            "model": r.model_name or fallback_model or "未知模型",
+            "provider": r.provider or "",
+            "model": r.model or "未知模型",
             "account": r.credential_label or "",
             "account_hint": r.credential_hint or "",
             "prompt": r.prompt_tokens or 0,
@@ -352,8 +427,6 @@ async def usage_records(
             "estimated": (not measured) and speed is not None,
             "session_id": r.session_id,
         })
-
-    summary = await _perf_summary(db, conds)
 
     return {
         "total": total,

@@ -260,7 +260,9 @@ export type FileChange = {
 };
 
 /** Git 状态覆盖整个工作区，不能把会话开始前或别人写的文件归因到成员。 */
-export function collectChanges(rows: Round[], git: GitStatusOut | null, root: string): FileChange[] {
+export function collectChanges(
+  rows: readonly Round[], git: GitStatusOut | null, root: string, earlier: readonly FileChange[] = [],
+): FileChange[] {
   const changes = new Map<string, FileChange>();
   function ensure(path: string): FileChange {
     const key = pathKey(path, root);
@@ -268,13 +270,18 @@ export function collectChanges(rows: Round[], git: GitStatusOut | null, root: st
     changes.set(key, entry);
     return entry;
   }
-  for (const r of rows.slice().reverse()) {
-    for (const job of r.jobs) {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    for (const job of rows[i].jobs) {
       for (const path of changedByJob(job, root)) {
         const change = ensure(path);
         if (!change.agents.includes(job.agent)) change.agents.push(job.agent);
       }
     }
+  }
+  // 之前的记录不包含 Git 归因，按原先倒序追加；每次合并都独立创建结果，不能污染历史缓存。
+  for (const old of earlier) {
+    const item = ensure(old.path);
+    for (const agent of old.agents) if (!item.agents.includes(agent)) item.agents.push(agent);
   }
   if (git) for (const section of ["staged", "unstaged", "untracked", "conflicts"] as const) {
     for (const file of git[section] ?? []) {

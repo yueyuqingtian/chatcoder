@@ -1,3 +1,4 @@
+import { oldStatus, PlanTitle, ReadPlan } from "../../plugins/MessageCardStatus";
 /** PlanCard: 计划确认卡（流式紧凑卡片，按时间线固定持久化，执行中/执行后不消失）
  *
  * plan-20261020-pts（按用户给的参考图）：扁平白卡，无阴影——
@@ -11,6 +12,9 @@ import { IconArrowRight, IconCheck, IconCopy, IconFileText } from "../icons";
 import { MarkdownContent } from "../MarkdownContent";
 import { Button, Collapse, IconButton, Tooltip } from "../ui";
 import { useChatStore } from "../../store/chat";
+import { useCardOwner, usePlanLength, useSideDecision } from "../../plugins/MessageCardScope";
+import { useScoped, useScopedGetter } from "./convoScope";
+import { draftOwner } from "../../store/drafts";
 import { usePanelStore } from "../../store/panel";
 import { api, type MessageOut } from "../../api/client";
 
@@ -35,32 +39,30 @@ function cleanPlanDoc(md: string): string {
   return md.replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/^\s+/, "");
 }
 
-export const PlanCard = memo(function PlanCard({
-  turnId,
-  fallbackPlan,
-  embedded = false,
-  msg,
-}: {
+type PlanProps = {
   turnId?: number | null;
   fallbackPlan?: any;
   /** 是否内嵌在 TurnGroup 内部（为 true 时外层不带 .turn-group 容器避免重复间距） */
   embedded?: boolean;
   /** plan-865: 时间线 PLAN 消息（预览/确认）——按数据库位置直驱卡片，无需 plansByTurn 兜底 */
   msg?: MessageOut | null;
+};
+export const PlanCard = memo(function PlanCard(props: PlanProps) {
+  const {id,side,key}=useCardOwner();
+  const {msg,turnId}=props;
+  if (msg && (msg.session_id!==id || (msg.turn_id!=null && msg.turn_id!==turnId))) return null;
+  return <OwnedPlan key={[key,turnId,msg?.id].join("/")} {...props} side={side} sessionId={id}/>;
+});
+
+function OwnedPlan({turnId,fallbackPlan,embedded=false,msg,side,sessionId}:PlanProps & {
+  side:number|null;sessionId:number|null;
 }) {
-  const plansByTurn = useChatStore((s) => s.plansByTurn);
-  const pendingPlan = useChatStore((s) => s.pendingPlan);
+  const plansByTurn=useScoped("plansByTurn");
+  const pendingPlan=useScoped("pendingPlan");
+  const getScoped=useScopedGetter();
+  const decision=useSideDecision(side,turnId);
   const currentProjectId = useChatStore((s) => s.currentProjectId);
-  const runningTurnId = useChatStore((s) => s.runningTurnId);
-  /** plan-334-1661 S1：只订阅「流式正文总长度」（数字）。
-   *  此前订阅整个 streamingBuffers map——该 map 每次 flush（约每帧）换新引用，
-   *  卡片于是每帧重渲染；改为数字比较后，长度不变即不触发重渲染。 */
-  const streamLen = useChatStore((s) => {
-    let n = 0;
-    const m = s.streamingBuffers;
-    for (const k in m) n += m[k].length;
-    return n;
-  });
+  const runningTurnId=useScoped("runningTurnId");
   // plan-282-1434（B1）：确认/取消动作由卡片自身承载（原先只有输入框上方横幅持有）
   const confirmPlanTurn = useChatStore((s) => s.confirmPlanTurn);
   const dismissPlan = useChatStore((s) => s.dismissPlan);
@@ -107,6 +109,7 @@ export const PlanCard = memo(function PlanCard({
   /** plan-334-1661 S1：规划流式文本按 STREAM_TEXT_THROTTLE_MS 节流读入本地 state，
    *  替代原先「渲染期 Object.values(...).join("") + 每帧随 map 变化重渲染」。
    *  依赖 streamLen（数字）：节流窗口内的多次 flush 只读取一次。 */
+  const streamLen=usePlanLength(side,!!plan && isPlanningStream);
   const [streamText, setStreamText] = useState("");
   const lastStreamSyncRef = useRef(0);
   useEffect(() => {
@@ -117,12 +120,16 @@ export const PlanCard = memo(function PlanCard({
     const wait = Math.max(0, STREAM_TEXT_THROTTLE_MS - (performance.now() - lastStreamSyncRef.current));
     const timer = window.setTimeout(() => {
       lastStreamSyncRef.current = performance.now();
-      setStreamText(Object.values(useChatStore.getState().streamingBuffers).join(""));
+      const current=getScoped();
+      if(current.runningTurnId===turnId && current.currentSessionId===sessionId)
+        setStreamText(Object.values(current.streamingBuffers).join(""));
     }, wait);
     return () => window.clearTimeout(timer);
   }, [streamLen, isPlanningStream]);
 
-  const [fileContent, setFileContent] = useState<string>("");
+  const [snapshot,setSnapshot]=useState<{key:string;content:string} | null>(null);
+  const fileKey=plan ? JSON.stringify([currentProjectId,planDocPath]) : "";
+  const fileContent=snapshot?.key===fileKey?snapshot.content:"";
   const contentRef = useRef<HTMLDivElement>(null);
   const [isOverflowing, setIsOverflowing] = useState(false);
   /** 右上复制按钮的反馈：复制成功后 1.5 秒内显示对勾 */
@@ -138,11 +145,12 @@ export const PlanCard = memo(function PlanCard({
     // plan-334-1661 S1：规划流式期间卡片展示的就是实时流式文本，无需读取文档；
     // 此前依赖 streamText（每帧变化）⇒ 规划期间**每帧一次** readProjectFile 请求。
     // 现在只在「非规划流式」阶段读一次（进入待确认 / 执行中 / 执行结束各一次）。
-    if (!isPlanningStream && currentProjectId && planDocPath) {
+    if (!isPlanningStream && currentProjectId && planDocPath && fileKey && sessionId!=null) {
+      const owns=draftOwner(String(sessionId));
       api
         .readProjectFile(currentProjectId, planDocPath)
         .then((res) => {
-          if (active && res?.content) setFileContent(res.content);
+          if (active && owns()) setSnapshot({key:fileKey,content:res?.content??""});
         })
         .catch(() => {});
     }
@@ -152,10 +160,10 @@ export const PlanCard = memo(function PlanCard({
     // plan-633: 依赖含 isRunningThisTurn--执行结束（runningTurnId 离开本 turn）时重读计划 md，
     // 卡片展示 AI 执行期间更新过的最新文档内容（执行中保持挂载时快照）。
     // plan-334-1661 S1: 依赖由 streamText 改为 isPlanningStream（布尔），去掉每帧抖动源。
-  }, [currentProjectId, planDocPath, isPlanningStream, isRunningThisTurn]);
+  }, [currentProjectId, planDocPath, fileKey, sessionId, isPlanningStream, isRunningThisTurn]);
 
   // displayMarkdown 需在条件 return 之前计算：溢出检测 useEffect 依赖它（hooks 顺序约束）
-  const planMarkdown = cleanPlanDoc(streamText || fileContent);
+  const planMarkdown = cleanPlanDoc((isPlanningStream && streamText) || fileContent);
   const displayMarkdown =
     planMarkdown || `已在 \`${planDocPath}\` 生成方案文档，点击「查看完整计划」可在右侧面板预览。`;
 
@@ -194,6 +202,7 @@ export const PlanCard = memo(function PlanCard({
       data-state={state}
       aria-label={`计划：${title}`}
     >
+      {!oldStatus() ? <PlanTitle status={status} copied={copied} copy={() => void copyPlan()} /> :
       <div className="plan-card-head">
         <span className="plan-card-label">
           {/* 计划文档用「文档」图形。原先用 IconClipboard，它映射到 antd 的 snippets
@@ -215,7 +224,7 @@ export const PlanCard = memo(function PlanCard({
           title={copied ? "已复制" : "复制计划"}
           onClick={() => void copyPlan()}
         />
-      </div>
+      </div>}
 
       <div className="plan-card-body">
         <div ref={contentRef} className={"plan-card-preview" + (isOverflowing ? " is-faded" : "")}>
@@ -224,6 +233,7 @@ export const PlanCard = memo(function PlanCard({
           <MarkdownContent cache={!(isPlanningStream && streamText)}>{displayMarkdown}</MarkdownContent>
         </div>
         {/* 正文被截断时悬浮在渐隐区上方；短计划不截断，按钮跟在正文后面，不压字 */}
+        {!oldStatus() ? <ReadPlan path={planDocPath} open={openFullPlan} /> :
         <div className="plan-card-float">
           <Tooltip content={planDocPath} side="top">
             <Button variant="primary" size="md" pill onClick={openFullPlan}>
@@ -231,7 +241,7 @@ export const PlanCard = memo(function PlanCard({
               <IconArrowRight size={14} />
             </Button>
           </Tooltip>
-        </div>
+        </div>}
       </div>
 
       {/* plan-282-1434（B1）：确认动作收在卡片内部——仅"待确认"状态展开，
@@ -240,11 +250,21 @@ export const PlanCard = memo(function PlanCard({
           只依赖 store 的 pendingPlan 会让按钮点了没反应。 */}
       <Collapse open={Boolean(isAwaiting)} lazy>
         <div className="plan-card-decide">
+          {side!=null ? <>
+            <span role="status" className="plan-card-decide-hint">
+              {decision.notice || (decision.available ? "确认后在此侧边会话执行计划" : "请刷新侧边会话以核对计划状态")}
+            </span>
+            {decision.available && <div className="plan-card-actions">
+              <Button variant="secondary" size="sm" disabled={decision.busy} onClick={() => void decision.decide(false)}>取消</Button>
+              <Button variant="primary" size="sm" disabled={decision.busy} onClick={() => void decision.decide(true)}>确认执行</Button>
+            </div>}
+          </> : <>
           <span className="plan-card-decide-hint">确认后将按此计划开始执行</span>
           <div className="plan-card-actions">
             <Button variant="secondary" size="sm" onClick={() => void dismissPlan(turnId ?? undefined)}>取消</Button>
             <Button variant="primary" size="sm" onClick={() => void confirmPlanTurn(true, turnId ?? undefined)}>确认执行</Button>
           </div>
+          </>}
         </div>
       </Collapse>
     </div>
@@ -252,4 +272,4 @@ export const PlanCard = memo(function PlanCard({
 
   if (embedded) return cardNode;
   return <div className="turn-group">{cardNode}</div>;
-});
+}

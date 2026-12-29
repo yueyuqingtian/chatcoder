@@ -1,0 +1,686 @@
+/* ═══════════════════════════════════════════════════════════
+ * v6 动效体系 · 毛玻璃 · 渐变点缀
+ * 原则：只动 transform/opacity；入场 ease-out ≤ 300ms；
+ *       品牌紫罗兰渐变只用于"关键时刻"（发送/进度/品牌/流光）。
+ * ═══════════════════════════════════════════════════════════ */
+/* ── 基础动效工具 ── */
+.spinning { animation: spin var(--dur-spin) linear infinite; }
+/* motion.ts 动画类（进入动画，both 保持终态） */
+.anim-fade-in { animation: anim-fade-in var(--dur-view) var(--ease-emphasized-decel) both; }
+.anim-slide-up { animation: anim-slide-up var(--dur-view) var(--ease-emphasized-decel) both; }
+.anim-slide-in-left { animation: anim-slide-in-left var(--dur-view) var(--ease-emphasized-decel) both; }
+.anim-scale-in { animation: anim-scale-in var(--dur-view) var(--ease-emphasized-decel) both; }
+@keyframes anim-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes anim-slide-up { from { opacity: 0; transform: translateY(calc(8px * var(--motion-dist))); } to { opacity: 1; transform: none; } }
+@keyframes anim-slide-in-left { from { opacity: 0; transform: translateX(calc(-10px * var(--motion-dist))); } to { opacity: 1; transform: none; } }
+@keyframes anim-scale-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+/* plan-353-1738 M5（S10）：`.view-enter` / `.view-enter-slow` / `@keyframes view-enter`
+   已删除——全仓无挂载点（页面切换早已统一走 ui/PageTransition 的 ui-page-in-* 关键帧），
+   属死样式。 */
+/* ── 消息流动效 ── */
+/* plan-334-1661 S7：`.mf-entry-new` 与 `@keyframes msg-in` 已删除——全仓无挂载点
+   （原注释写“仅对真正新增的条目挂”，但组件侧始终未实现），属死样式。 */
+/* plan-flow-redesign：运行态工具/状态专属文字流动扫光效果（仅用于正在执行的工具、运行中子代理动作与底部加载状态） */
+.text-flow {
+  color: var(--text-2);
+}
+.text-shine {
+  background: linear-gradient(
+    100deg,
+    var(--shine-base, var(--text-2)) 0%,
+    var(--shine-base, var(--text-2)) 36%,
+    var(--shine-peak, var(--text-1)) 50%,
+    var(--shine-base, var(--text-2)) 64%,
+    var(--shine-base, var(--text-2)) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: text-shine-sweep var(--dur-flow-shine) linear infinite;
+}
+@keyframes text-shine-sweep {
+  0% { background-position: 120% 0; }
+  100% { background-position: -100% 0; }
+}
+/* plan-282-1421（第4项）：流式三点光标及其配套动效全部移除——
+   `.stream-caret` 三点光标、`.breath-pulse` 三点呼吸光斑、`@keyframes breath-3`
+   与 `.turn-status-line` 的呼吸点语义重复且不同步；进行中统一由状态行
+   （.thinking-breath-dot + status-pulse）表达，全站只保留一套语言。 */
+/* ── 跳转底部悬浮按钮 */
+/* plan-248-1258 M1: 展开/收起动画统一由 ChatCollapse（.tc-collapse）承担，
+   此处不再对 .tc-output 单独挂入场动画（双重动画会显得生硬）。 */
+/* 跳转底部悬浮按钮 */
+.mf-jump-bottom {
+  position: absolute; right: 22px; bottom: 14px; z-index: 20;
+  width: 30px; height: 30px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  box-shadow: var(--shadow-md); color: var(--text-2); cursor: pointer;
+  transition: color var(--dur-fast), transform var(--dur-fast), box-shadow var(--dur-fast);
+  animation: anim-scale-in var(--dur-med) var(--ease-spring) both;
+}
+.mf-jump-bottom:hover { color: var(--text-1); transform: translateY(-2px); box-shadow: var(--shadow-pop); }
+.mf-jump-bottom:active { transform: translateY(0) scale(0.95); }
+/* v41: 跳转底部悬浮按钮（MessageFlow 类名重构后的等价规则） */
+.flow-scroll-bottom-btn {
+  position: absolute; right: 22px; bottom: 14px; z-index: 20;
+  width: 30px; height: 30px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  box-shadow: var(--shadow-md); color: var(--text-2); cursor: pointer;
+  transition: color var(--dur-fast), transform var(--dur-fast), box-shadow var(--dur-fast);
+  animation: anim-scale-in var(--dur-med) var(--ease-spring) both;
+}
+.flow-scroll-bottom-btn:hover { color: var(--text-1); transform: translateY(-2px); box-shadow: var(--shadow-pop); }
+.flow-scroll-bottom-btn:active { transform: translateY(0) scale(0.95); }
+/* v2.2: turn 导航器（对齐 ZCode turnNavigator）：右侧悬浮 ‹ › + 当前 turn 序号 */
+.mf-turn-nav {
+  position: absolute; right: 22px; top: 12px; z-index: 20;
+  display: flex; align-items: center; gap: 2px;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  border-radius: 999px; padding: 2px; box-shadow: var(--shadow-md);
+}
+.mf-turn-nav-idx { min-width: 34px; text-align: center; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+/* 空态首页分层入场 */
+.empty-state > * { animation: anim-slide-up var(--dur-slow) var(--ease-out) both; }
+.empty-state > *:nth-child(2) { animation-delay: 60ms; }
+.empty-state > *:nth-child(3) { animation-delay: var(--dur-2); }
+.empty-state > *:nth-child(4) { animation-delay: 170ms; }
+.empty-state > *:nth-child(5) { animation-delay: 210ms; }
+/* ── 发送与状态控件：中性高对比，降低大面积品牌光晕 ── */
+.es-send, .composer-send {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--accent-contrast);
+}
+:root[data-theme="dark"] .es-send, :root[data-theme="dark"] .composer-send { color: var(--color-neutral-950); }
+.es-send:hover:not(:disabled), .composer-send:hover:not(:disabled):not(.stop) {
+  background: var(--accent-hover);
+}
+.es-send:active:not(:disabled), .composer-send:active:not(:disabled):not(.stop) { transform: translateY(0) scale(0.94); }
+/* 停止态保持红色，不要渐变 */
+.composer-send.stop { background: var(--error); box-shadow: none; }
+.composer-send.stop:hover { background: var(--error); filter: brightness(1.1); }
+.todo-float-progress-fill { background: var(--accent); }
+/* 标题栏品牌徽标：中性圆角方块，和导航层保持同一视觉重量 */
+.titlebar-brand-icon {
+  width: 22px; height: 22px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--r-md);
+  background: var(--text-1);
+  color: var(--bg-sidebar);
+  box-shadow: none;
+  flex-shrink: 0;
+}
+.titlebar-brand-icon svg { stroke-width: 1.55; }
+.titlebar-brand { font-size: 12px; font-weight: 600; color: var(--text-1); letter-spacing: 0.3px; }
+/* 待办浮窗运行中 spinner 用中性灰 */
+.todo-float-item .status-icon.running { border-color: var(--text-2); border-top-color: transparent; }
+/* 侧栏置顶图标 */
+.sb-pin svg { stroke-width: 1.5; }
+/* ── 对话排版偏好接线（store/ui.ts 下发的 CSS 变量） ── */
+.turn-agent-text { font-family: var(--chat-font, var(--font-sans)); }
+.turn-user-bubble { max-width: var(--chat-bubble-w, 75%); font-family: var(--chat-font, var(--font-sans)); }
+/* v13 task card redesign: data-driven sections, no progress dashboard, no child expansion. */
+.todo-float { width: min(288px, calc(100% - 40px)); border-radius: var(--r-pop); background: var(--bg-main); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(20,24,32,.10), 0 2px 6px rgba(20,24,32,.06); }
+.todo-float-head { min-height: 42px; padding: 0 12px; background: var(--bg-main); border-bottom: 1px solid var(--border); }
+.todo-float-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.todo-float-head .todo-float-count, .todo-float-head .todo-float-progress, .todo-float-head .todo-float-cancelled { display: none; }
+.todo-float-section { padding: 10px 12px 9px; border-bottom: 1px solid var(--border); }
+.todo-float-section:last-child { border-bottom: 0; }
+.todo-float-section-title { padding: 0 4px 5px; color: var(--text-3); font-size: 11px; line-height: 1.4; }
+.todo-float-list { max-height: 260px; overflow-y: auto; padding: 0; }
+.todo-float-item { width: 100%; min-height: 32px; padding: 6px 4px; border-radius: var(--r-md); gap: 8px; text-align: left; background: transparent; border: 0; color: var(--text-1); }
+.todo-float-item:hover { background: var(--bg-hover); transform: none; box-shadow: none; }
+.todo-float-item .todo-item-step, .todo-item-chevron, .todo-item-detail { display: none !important; }
+.todo-item-status { width: 14px; height: 14px; flex: 0 0 14px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
+.todo-item-status.pending { border: 1.5px solid var(--border-strong); }
+.todo-item-status.running { border: 0; }
+.todo-item-status.done { background: var(--success-soft); color: var(--success); animation: todo-check-pop var(--dur-4) var(--ease-out); }
+.todo-item-status.failed { background: var(--error-soft); color: var(--error); }
+.todo-item-status.cancelled { background: var(--bg-hover); color: var(--text-3); }
+.todo-item-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.todo-float-overview { display: none; }
+.todo-float-actions, .ts-proposal-actions { display: flex; gap: 6px; padding: 9px 12px; border-top: 1px solid var(--border); }
+.todo-float-actions button, .ts-proposal-actions button { min-height: 28px; padding: 4px 9px; border: 1px solid var(--border); border-radius: var(--r-md); background: transparent; color: var(--text-2); cursor: pointer; font-size: 11px; }
+.todo-float-actions button:hover, .ts-proposal-actions button:hover { background: var(--bg-hover); color: var(--text-1); }
+.todo-float-actions .todo-proposal-primary, .ts-proposal-actions .ts-proposal-primary { background: var(--text-1); border-color: var(--text-1); color: var(--bg-main); }
+.todo-float-actions .todo-proposal-primary:hover, .ts-proposal-actions .ts-proposal-primary:hover { opacity: .86; }
+
+/* v2.2: 提案步骤可编辑（删除/重命名/上下移/新增） */
+.todo-proposal-edit-row { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.todo-proposal-edit-row .todo-item-index { flex: 0 0 18px; text-align: right; color: var(--text-3); font-size: 11px; }
+.todo-proposal-input {
+  flex: 1; min-width: 0; height: 26px; padding: 2px 8px;
+  border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--bg-main); color: var(--text-1); font-size: 12px; outline: none;
+}
+/* plan-230-1144 M5.2: focus 统一至 focus.css */
+.todo-proposal-op {
+  width: 22px; height: 22px; flex: 0 0 22px; padding: 0;
+  border: 1px solid var(--border); border-radius: var(--r-ctl);
+  background: transparent; color: var(--text-3); cursor: pointer; font-size: 12px; line-height: 1;
+}
+.todo-proposal-op:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+.todo-proposal-op:disabled { opacity: .35; cursor: default; }
+.todo-proposal-op.danger:hover:not(:disabled) { color: var(--error); border-color: var(--error); }
+.todo-proposal-add {
+  margin: 4px 0 2px 22px; padding: 3px 8px;
+  border: 1px dashed var(--border-strong); border-radius: var(--r-md);
+  background: transparent; color: var(--text-3); cursor: pointer; font-size: 11px;
+}
+.todo-proposal-add:hover { color: var(--text-1); border-color: var(--accent); }
+
+/* 无障碍：偏好减少动态 → 动画瞬时完成（保留状态可见性） */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* —— 任务卡片（zcode 风格）：进程计数 / 进度条 / 步骤行状态 —— */
+.todo-float-progress-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 16px 8px; border-bottom: 1px solid var(--border);
+}
+.todo-float-progress-label { color: var(--text-3); font-size: 11px; }
+.todo-float-progress-count {
+  color: var(--success); font-size: 11px; font-weight: 600;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.todo-float-progress-bar {
+  flex: 1; height: 4px; min-width: 48px; border-radius: 999px;
+  background: var(--border-light); overflow: hidden;
+}
+.todo-float-progress-bar .todo-float-progress-fill { height: 100%; background: var(--success); transition: width var(--dur-med) var(--ease-out); border-radius: 999px; }
+.todo-float-step { min-width: 0; }
+.todo-float-item .todo-item-index {
+  width: 16px; flex: 0 0 16px; color: var(--text-3); font-size: 10px;
+  font-variant-numeric: tabular-nums; text-align: right;
+}
+.todo-float-item .todo-item-dep { flex-shrink: 0; color: var(--text-3); font-size: 10px; }
+.todo-float-item .todo-item-activity {
+  flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-3); font-size: 10px;
+}
+.todo-float-item.running .todo-item-text { font-weight: 600; }
+.todo-item-retry {
+  flex-shrink: 0; padding: 1px 7px; border: 1px solid var(--border); border-radius: var(--r-ctl);
+  color: var(--text-2); font-size: 10px; cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast);
+}
+.todo-item-retry:hover { background: var(--bg-hover); color: var(--text-1); }
+.todo-item-note {
+  margin: 2px 4px 6px 26px; padding: 6px 8px; border-radius: var(--r-md);
+  background: var(--error-soft); color: var(--error); font-size: 11px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-word;
+}
+
+/* —— 对话内嵌执行清单卡片（TodoBlock） —— */
+.todo-block {
+  margin: 8px 0; border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--bg-main); overflow: hidden;
+}
+.todo-block-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 7px 12px; border: none; border-bottom: 1px solid var(--border);
+  background: transparent; cursor: pointer;
+}
+.todo-block-title { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 11px; font-weight: 600; }
+.todo-block-count { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.todo-block-progress { height: 3px; background: var(--bg-hover); }
+.todo-block-progress-fill { height: 100%; background: var(--success); border-radius: 0 2px 2px 0; transition: width var(--dur-4) var(--ease-out); }
+.todo-block-list { max-height: 220px; overflow-y: auto; padding: 6px 12px 8px; }
+.todo-block-item { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.todo-block-box {
+  width: 13px; height: 13px; flex: 0 0 13px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1.5px solid var(--border-strong); border-radius: var(--r-sm);
+}
+.todo-block-box.completed { background: var(--success-soft); border-color: var(--success); color: var(--success); }
+.todo-block-box.in_progress { border-color: var(--text-2); }
+.todo-block-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-1); }
+.todo-block-item.completed .todo-block-text { color: var(--text-3); text-decoration: line-through; }
+.todo-block-item.in_progress .todo-block-text { font-weight: 600; }
+.todo-block .todo-spinner { width: 9px; height: 9px; border-width: 1.5px; }
+.todo-float-from-prev {
+  margin-left: 6px; padding: 1px 6px; border-radius: var(--r-md);
+  background: var(--bg-hover); color: var(--text-3);
+  font-size: 10px; font-weight: 400;
+}
+
+/* v2.2 (对齐 zcode 3.11): 系统分割线（模型切换等 divider） */
+.turn-item-divider {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 4px; color: var(--text-3); font-size: 11px;
+}
+/* plan-20261017-ux-overhaul 阶段 D：文字排布不变（居中小字），线条统一为「已工作 N 秒」计时条下方那条线——
+   同色（边框色 80%）、同粗细，消息流里所有分割线只有这一种线型。 */
+.turn-divider-line { flex: 1; height: 1px; background: color-mix(in oklab, var(--border) 80%, transparent); }
+.turn-divider-text { white-space: nowrap; }
+
+/* v2.2 (对齐 zcode 3.14): AskUserQuestion 选项卡 */
+.question-card { max-width: 460px; }
+.question-item { margin-bottom: 12px; }
+.question-text { font-size: 13px; color: var(--text-1, #e6e6e6); margin-bottom: 6px; line-height: 1.5; }
+.question-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.question-option {
+  /* plan-621-2572: 清理非令牌 6px fallback，统一走 --r-sm */
+  padding: 5px 12px; border-radius: var(--r-sm); font-size: 12px;
+  border: 1px solid var(--border, #333); background: transparent; color: var(--text-2, #aaa); cursor: pointer;
+}
+.question-option.active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.question-option:hover { border-color: var(--accent); }
+.question-custom {
+  margin-top: 6px; width: 100%; padding: 6px 10px; font-size: 12px;
+  border: 1px solid var(--border, #333); border-radius: var(--r-sm);
+  background: var(--bg-elevated, #1e1e1e); color: var(--text-1, #e6e6e6); outline: none;
+}
+/* plan-230-1144 M5.2: focus 统一至 focus.css */
+
+/* ══ v1.1: 外观设置消费（此前变量只写不读） ══ */
+/* 左侧面板字号/图标/聚焦色 */
+.sidebar.sb { font-size: var(--sidebar-fs, 14px); }
+.sidebar.sb .sb-nav-icon svg,
+.sidebar.sb .sb-icon-btn svg,
+.sidebar.sb .sb-project-slot svg,
+.sidebar.sb .sb-session-slot svg,
+.sidebar.sb .sb-session svg,
+.sidebar.sb .sb-user-settings svg,
+.sidebar.sb .sb-nav-arrow svg { width: var(--sidebar-icon, 16px); height: var(--sidebar-icon, 16px); }
+.sidebar.sb .sb-session.active .sb-session-title { color: var(--sidebar-focus, var(--text-1)); }
+.sidebar.sb .sb-nav-item.active { background: var(--sidebar-selected); }
+
+/* ══════════════════════════════════════════════════════════════════
+   plan-26-126：毛玻璃（唯一玻璃模式）——**仅左侧面板**（+ 启动加载页，见 electron/loading.html）
+   --------------------------------------------------------------
+   范围（N1）：只做左列。顶部标题栏 / 中间面板 / 右侧面板 / 设置页 / 菜单 / 弹窗 / composer
+               一律回到基础不透明样式（撤销上一轮的四层玻璃覆盖）。
+   前提：玻璃开启时窗口底保持透明，让 DWM 材质从最底层透上来。由于只有左列是玻璃面，
+        其余面板自身不透明，视觉上也就只有左列轻微透出桌面。
+   ══════════════════════════════════════════════════════════════════ */
+
+/* ① 窗口底与外框：玻璃开启时必须透明（DWM 材质 / 桌面从这里透上来）。
+   两个历史坑，务必保持现状：
+     * `[data-glass="on"] html` 这类写法**永远不匹配**——data-glass 挂在 <html> 自身，
+       html 不可能是自身属性的后代，必须写成 :root[data-glass="on"]；
+     * 透明**不得与 data-maximized 耦合**，否则最大化/全屏后 body 落回不透明底色，
+       会把 DWM 材质整个盖住（这正是"点最大化就透不出桌面"的根因之一）。
+   注：这里**不能**给 .app-shell / .app-body 铺不透明底——那会把桌面挡住、左面板玻璃失效。
+     接缝问题改由面板自身解决（见下方 .app-pane-right 的 background-clip 修正）。 */
+:root[data-glass="on"],
+:root[data-glass="on"] body,
+:root[data-glass="on"] #root { background: transparent; }
+:root[data-glass="on"] .app-shell { background: transparent; border-color: transparent; }
+
+/* ② 左列：唯一的玻璃面。
+   承载层 = .app-pane-left（左列容器）；.sidebar.sb 必须透明，避免"容器 + 侧栏"双层底色叠色。
+   同时**撤销**上一轮擅自加的横线与材质覆盖（N7/N8）：
+     * 曾给 .sb-head 加过 `inset 0 -1px 0` 发丝线 → 用户看到"左侧面板顶部多了一条横线"；
+     * 曾把 .sb-head 并入顶栏材质组 → 顶部条与侧栏**底色不同**，形成材质断层。
+   现在 .sb-head / .sb-list / .sb-userbar 均无自己的底色与横线，左列自顶到底一种材质。 */
+[data-glass="on"] .app-pane-left {
+  background: color-mix(in srgb, var(--frost-left-tint) calc(var(--frost-left-alpha, 0.9) * 100%), transparent);
+}
+[data-glass="on"] .sidebar.sb { background: transparent; box-shadow: none; }
+
+/* ③ 左/中分割线：保留基础样式的 1px `border-right`（宽度与占位不动 ⇒ 布局零位移），
+   玻璃态下只替换**颜色**为中性的 --frost-divider。
+   为何必须如此（N9/N10，上一轮的教训）：曾把 border 置 transparent 并由"发丝线"接替，
+   于是该 1px 像素列**直接显示窗口底**（DWM 材质 + 桌面壁纸），颜色不可控：
+     * 浅色壁纸下与相邻面板亮度接近 ⇒ 用户看到"分割线完全看不见"；
+     * 深色壁纸下是一条由壁纸决定的偏亮细线 ⇒ 用户看到"彩色线"。
+   现在线画在 .app-pane-left **自身底之上**，颜色可预期：浅色可见、深色中性，绝不发彩。
+   补充（用户反馈"竖线有时候能看见有时候看不见"）：12% 这档在**非整数缩放屏**
+   （本机 1.5×，1 DIP = 1.5 物理px）上，线宽落在半物理像素会被抗锯齿稀释，
+   有效对比度只剩声明的六成上下，于是同一档颜色在浅色壁纸上时浓时淡。
+   故线条**粗细不变**（仍是 1px，布局零位移），只把颜色换成更实的 --frost-seam。 */
+/* 接缝线的绘制（含玻璃态颜色）已整体迁到 .resize-handle::after（见接缝绘制区）；
+   面板侧不再有 box-shadow——上一轮 inset 阴影被子元素盖住，导致"分割线完全看不见"。 */
+
+/* ③-b 中/右接缝（修"中间和右侧面板间一条透明线"，以及用户反馈的"竖线有时看得见有时看不见"）——
+   两个叠加的根因：
+     ① `background-clip: padding-box`：背景不画在 border 区域，那条 1px `border-left`
+        直接叠在透明父容器上 → 透出窗口底/桌面，颜色由壁纸决定（浅壁纸下几乎看不见）；
+     ② 非整数缩放屏（本机 1.5×）：1px 边框落在半物理像素上，DIP→物理换算后仅覆盖约
+        1.5 个物理设备像素，边缘被抗锯齿**按比例稀释**（实测有效对比度只有声明值的
+        六成上下）——于是同一档颜色在不同宽度/位置下时浓时淡，"有时看不见"。
+   修法（不新增元素、不改宽度、布局零位移）：
+     * 背景回到 border-box，让这 1px 变成"面板底色 + 边框色"，不再受壁纸影响；
+     * 颜色换成更实的接缝专用档 --frost-seam —— 与左接缝同口径：非整数缩放屏上
+       1px 会被抗锯齿按比例稀释，用同一档颜色保证两条接缝**视觉一致**。 */
+[data-glass="on"] .app-pane-right { background-clip: border-box; }
+
+/* 接缝兜底重绘（.seam-repaint）已移除：线改为分隔条独立元素绘制（自带独立合成层 +
+   整数像素对齐）后，不再需要"松手一帧切换绘制实现"的强制重绘技巧。 */
+
+/* 以下为上一轮"四层玻璃材质"（L1 侧栏 / L2 顶栏+右面板 / L3 主内容 / L4 浮层）的移除说明：
+   该四层结构已于 plan-26-126 M1 **整体撤除**——范围收敛为"仅左面板"（N1）。
+   现状：.titlebar / .right-panel / .app-main / .message-flow* / .settings-page-overlay /
+        .settings-sidebar / .context-menu / .ui-dialog / .composer-box / .message-search-bar
+        全部走基础不透明样式（不再有玻璃覆盖）。
+   材质 token 相应收敛为左面板专用（--frost-left-tint / --frost-left-alpha，见 tokens.css）。
+   此处不再保留任何非左面板的玻璃规则，避免后续误加回来造成范围回涨。 */
+/* ══ ④ 交互态（H5，范围收敛到左列）：柔和 frosted 高亮，不再是突兀白块 ══
+   问题：玻璃态下侧栏选中项走 --bg-active（深色档 = 白 10%），在轻微半透明的侧栏上
+   就是一块突兀的"白块"，与材质割裂；且同一侧栏曾同时存在两套高亮语言
+   （--bg-active 与 --sidebar-focus 14% 混色）。
+   统一为：选中态走 --frost-selected（柔和混色 + 5% 内描边），文字色**不突变**
+   （保持 --text-1，不再切成纯白），hover 取选中色的 60% 以保证 hover < selected。
+   覆盖：侧栏会话、侧栏导航（含设置侧栏复用项）。关闭玻璃时完全不受影响。 */
+:root[data-glass="on"] .sb-session.active,
+:root[data-glass="on"] .sb-nav-item.active {
+  background: var(--frost-selected);
+  box-shadow: inset 0 0 0 1px var(--frost-selected-line);
+  color: var(--text-1);
+}
+/* 侧栏会话标题：不再因选中切成 --sidebar-focus（白/品牌色），避免与材质割裂 */
+:root[data-glass="on"] .sidebar.sb .sb-session.active :is(.sb-session-title, .sb-session-actions) {
+  color: var(--text-1);
+}
+/* hover 淡于 selected（按选中色的 60% 混合），保证层级单调 */
+:root[data-glass="on"] .sb-session:not(.active):hover,
+:root[data-glass="on"] .sb-nav-item:not(.active):hover,
+:root[data-glass="on"] .sb-project:hover,
+:root[data-glass="on"] .sb-user-settings:hover,
+:root[data-glass="on"] .sb-view-switch button:hover,
+:root[data-glass="on"] .sb-icon-btn:hover {
+  background: var(--sidebar-hover);
+}
+
+/* ══ ④-b 左列"选中/当前"态全量覆盖（用户反馈：三处聚焦时没适配玻璃）══
+   问题：④ 只覆盖了 .sb-session 与 .sb-nav-item，左列里还有三处"选中/当前"语义的
+   元素仍走各自的不透明底（--bg-hover / --bg-elevated / --bg-active），
+   在半透明的玻璃面上就是三块突兀的实心方块，与材质割裂：
+     1. 底部设置入口  .sb-user-settings.active   —— 图标菜单里"设置"页处于当前页；
+     2. 分组|项目切换 .sb-view-switch button.active（及其容器 .sb-view-switch 的 --bg-hover 底槽）；
+     3. 项目行"聚焦"  .sb-project.current       —— 当前项目（本轮选中项目）。
+   统一到与 ④ 同一套语言：选中走 --frost-selected + 5% 内描边，文字色不突变；
+   分段控件的**底槽**（未选中区）改用比选中更淡的 40%，保证"槽 < 选中项"层级单调。
+   关闭玻璃时这些规则不命中，基础样式完全不受影响。 */
+:root[data-glass="on"] .sb-user-settings.active,
+:root[data-glass="on"] .sb-project.current {
+  background: var(--frost-selected);
+  box-shadow: inset 0 0 0 1px var(--frost-selected-line);
+  color: var(--text-1);
+}
+/* 分段切换：底槽淡、选中项实（选中项基础样式带 1px 阴影，这里换成内描边统一语言） */
+:root[data-glass="on"] .sb-view-switch {
+  background: color-mix(in srgb, var(--frost-selected) 40%, transparent);
+}
+:root[data-glass="on"] .sb-view-switch button.active {
+  background: var(--frost-selected);
+  box-shadow: inset 0 0 0 1px var(--frost-selected-line);
+  color: var(--text-1);
+}
+/* 排序按钮的 active（菜单展开中）与上面同族 */
+:root[data-glass="on"] .sb-icon-btn.active {
+  background: var(--frost-selected);
+  color: var(--text-1);
+}
+/* 其余左列"悬停即高亮"的小控件统一到同一套 hover 语言（此前各自走 --bg-hover 实心灰）：
+   顶部前进/后退、项目行内的「+」「更多」「归档」、「显示更多」、行内操作按钮。 */
+:root[data-glass="on"] .sidebar.sb .sb-nav-arrow:hover:not(:disabled),
+:root[data-glass="on"] .sidebar.sb .sb-more-btn:hover,
+:root[data-glass="on"] .sidebar.sb .sb-project-actions:hover,
+:root[data-glass="on"] .sidebar.sb .sb-session-actions:hover {
+  background: var(--sidebar-hover);
+  color: var(--text-1);
+}
+
+/* 系统无可用模糊后端时：由 ui.ts 直接把 --frost-left-alpha 提到 0.97 近实
+   （内联自定义属性优先级高于样式表，因此降级只能在 JS 侧落地），
+   data-glass-degraded 仅作为状态标记，不向用户展示任何后端/诊断文案。 */
+
+/* ══════════════════════════════════════════════════════════════════
+   plan-308-1555 M6c：窗口圆角（修"缩小后变直角边框"）
+   --------------------------------------------------------------
+   无边框窗口（frame:false）Windows **不会**自动加圆角，必须：
+     * 主进程用 DWMWA_WINDOW_CORNER_PREFERENCE 让 DWM 画圆角（见 main.cjs）；
+     * 并在最大化/全屏时置 DONOTROUND（否则四角会露出桌面）；
+     * 渲染层据 data-maximized 决定 CSS 圆角，避免"系统直角 + CSS 圆角"打架产生黑边。
+   ══════════════════════════════════════════════════════════════════ */
+
+/* 有原生圆角时：圆角由 DWM 绘制，但**内容不得越出圆角**。
+ *
+ * plan-387-1825 A9：修复「小窗下四周有覆盖不全的白底」。
+ * 根因是 plan-31-151 S1 改回 `frame:true + titleBarStyle:"hidden"` 后，
+ * 留下一条 frame:false 时代的遗留规则：
+ *   `:root[data-native-corners="1"][data-maximized="0"] body { background: transparent }`
+ *   —— 它当时是为「四角透桌面」而设。但现在：
+ *   · 玻璃**开启**时：DWM 的 acrylic 铺满整个窗口矩形（只在圆角处被裁掉），
+ *     body 透明是正确的，透出来的是桌面材质，不会发白；
+ *   · 玻璃**关闭**时：窗口没有任何材质，而构造期的 backgroundColor 是
+ *     不透明主题浅色（见 main.cjs 的 `#f2f3f7`），body 透明就等于把
+ *     这层近白色直接露在圆角矩形之外 —— 正是用户看到的「四周白底」。
+ *
+ * 因此只在**玻璃关闭**时给 body 回填主题实色（跟随 data-theme，自动适配深/浅）；
+ * 玻璃开启时保持透明，毛玻璃照旧。`:not()` 让本规则特异性高于上方
+ * `:root[data-platform="win32"][data-glass="on"] body`，无需依赖书写顺序。
+ *
+ * 注：`.app-shell` 在原生圆角下**仍保持铺满、不画 CSS 圆角**——圆角由 DWM 裁剪，
+ * CSS 再画一层会出现双层圆角错位（这是 plan-26-116 既有结论，不要改回去）。
+ * 白底的根因只在 body 透明、圆角矩形外无任何内容填充这一处。
+ */
+/* plan-114-450：默认已不自绘窗口圆角，本规则作为显式防线保留（防止其他规则误加回来） */
+:root[data-native-corners="1"] .app-shell { border-radius: 0; border: none; }
+:root[data-native-corners="1"][data-maximized="0"]:not([data-glass="on"]) body { background: var(--bg-sidebar); }
+
+/* 无原生圆角时（老系统/其他平台）：退回 CSS 圆角 + 透明外框，四角透桌面。
+   plan-114-450：这里是**唯一**的窗口圆角与边框来源（窗口级 1px 描边已从默认规则迁入本分支），
+   四角由本分支自绘；有原生圆角的平台不命中本规则，仍由 DWM 绘制。 */
+:root[data-native-corners="0"] .app-shell {
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+:root[data-native-corners="0"] body { background: transparent; }
+
+/* 最大化/全屏：一定是直角（与系统 DONOTROUND 对齐），且不留缝隙。
+   plan-26-126 P5（修"全屏四周看到桌面边缘色"）：
+     根因是贴合口径——setBounds 设的是**窗口外框**，而 frame:false 窗口在 Windows 上
+     仍带一圈不可见 resize 边框，可见内容因此内缩约 1px；玻璃态窗口透明，这圈就露桌面。
+     主进程已改用 setContentBounds（客户区精确贴合 workArea），此处配合把圆角/边框清零。
+   注：**不能**在这里给 .app-shell 铺不透明底——最大化时左面板仍需玻璃。 */
+:root[data-maximized="1"] .app-shell {
+  border-radius: 0 !important;
+  border: none !important;
+  outline: none !important;
+}
+
+/* plan-26-116：液态玻璃/折射版已移除，面板材质统一由上方「毛玻璃材质规范」区块承担。 */
+
+/* 消息流气泡不叠加 backdrop-filter（桌面模糊由系统材质承担，重复模糊是卡顿源） */
+[data-glass="on"] .message-flow-wrap,
+[data-glass="on"] .turn-user-bubble {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   plan-24-106 M4：玻璃开启时的持续动画降级
+   --------------------------------------------------------------
+   依据（R5-5）：玻璃态下窗口底层有系统材质（DWM acrylic / ACCENT / vibrancy）
+   在持续合成，此时**装饰性的无限循环动画**会不断触发重绘，是"开了玻璃就很卡"
+   的可感来源。这里只降级**纯装饰**的呼吸/脉冲类（skeleton 占位、goal pill、浏览器
+   镜像横幅），刻意保留：
+     * spinner / session-spin —— 用户据此判断"正在进行中"，是功能反馈而非装饰；
+     * 思考 ticker —— 由 rAF 驱动，属内容区真实活动指示。
+   与既有 --motion / prefers-reduced-motion 机制一致，只是把触发条件扩展到"玻璃开启"。
+   ══════════════════════════════════════════════════════════════════ */
+:root[data-glass="on"] .usage-skeleton-card,
+:root[data-glass="on"] .usage-skeleton-block,
+:root[data-glass="on"] .goal-pill-label {
+  animation: none !important;
+}
+
+
+
+
+/* v1.1: 使用统计页总览卡 */
+.usage-overview-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px; margin-bottom: 16px;
+}
+.usage-overview-card {
+  padding: 14px 16px; border-radius: var(--r-md, 8px);
+  background: var(--bg-elevated); border: 1px solid var(--border);
+}
+
+/* ── v40.1: 消息流统一垂直节奏（思考/工具/文本同一 flex 容器、单一 gap 机制） ──
+   行高 = 正文行高（--fs-md × --chat-line-height，同一 token 派生，随外观设置同步）；
+   项间距统一 = --flow-gap（随字号缩放）；段落上下 margin 之和 = gap，节距处处一致。
+   注意：margin 复位必须覆盖折叠容器内的孙级项（.turn-flow 后代选择器）。 */
+.turn-flow { display: flex; flex-direction: column; gap: var(--flow-gap); min-width: 0; padding-bottom: 12px; }
+.turn-flow > * { margin: 0; }
+.turn-flow .turn-item { margin: 0; }
+.turn-flow .compact-card { margin: 0; }
+/* 问题11: 统一 margin 复位——间距只由 --flow-gap（.turn-flow gap）控制，
+   覆盖折叠容器内/注入消息下的孙级项，消除工具/思考/文本行间距不一致 */
+.turn-flow .turn-process-container,
+.turn-flow .tool-flat,
+.turn-flow .tc-row,
+.turn-flow .tc-node,
+.turn-flow .turn-subagents,
+.turn-flow .turn-item-user > .turn-subagents,
+.turn-flow .turn-worktime,
+.turn-flow .turn-item-summary,
+.turn-flow .turn-item-error { margin: 0; }
+.turn-flow > .turn-process-container.collapsed { margin: calc(var(--flow-gap) / -2) 0; } /* 折叠后不叠加双倍间隙 */
+.turn-group .tc-row { color: var(--text-2); }
+
+/* 流式尾部（StreamingText）首行间距与消息流内行间距一致：
+   上方 turn 的 padding-bottom(12px)+margin(4px)=16px，扣回 8px 后净间距=--flow-gap */
+.turn-flow.streaming-tail { margin-top: calc(-1 * var(--flow-gap)); }
+
+/* plan-511-2182：流式尾部状态槽位。
+   「等待响应」与「正在思考」放进同一个 grid 单元叠放，切换只做透明度、不卸载节点：
+   槽位在任何时刻都至少被一行撑住，高度恒为一行。这样两次提交之间不会出现
+   「状态行先消失（高度少一行）→ 思考行再出现（高度多一行）」的中间窗口，
+   虚拟列表测不到尾部高度变化，贴底跟随也就不会二次修正、消息流不再抖动。 */
+.stream-state-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  min-width: 0;
+  margin-bottom: 0;
+  transition:
+    grid-template-rows var(--dur-3) var(--ease-emphasized-decel),
+    margin-bottom var(--dur-3) var(--ease-emphasized-decel);
+}
+/* 有正文且无思考：槽位折叠为 0 行；同时把它在 flex gap 中占的那一份间距抵消掉，
+   避免正文上方凭空多出一段空行 */
+.stream-state-slot[data-empty="true"] {
+  grid-template-rows: 0fr;
+  margin-bottom: calc(var(--flow-gap) * -1);
+}
+/* 两层共用同一个网格单元（grid-area 1/1），隐藏层仍占一行，槽位高度因此稳定 */
+.stream-state-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+/* 承接 plan-20261213-shared-flow：槽位展开时同样放宽裁切边，避免思考行外扩的悬停底色与圆角被裁掉 */
+.stream-state-slot:not([data-empty="true"]) .stream-state-grid {
+  overflow: clip;
+  overflow-clip-margin: var(--action-inset-x);
+}
+.stream-state-layer {
+  grid-area: 1 / 1;
+  min-width: 0;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity var(--dur-2) var(--ease-standard),
+    visibility 0s linear 0s;
+}
+.stream-state-layer[data-show="false"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  /* 退场先淡出，透明度过渡结束后才隐藏，避免淡出途中被瞬间截断 */
+  transition:
+    opacity var(--dur-2) var(--ease-standard),
+    visibility 0s linear var(--dur-2);
+}
+/* 槽位内思考行只做透明度：motion.css 的纵向入场位移会让两层交叉过渡时出现轻微上跳，
+   这里用更高的特异性（.stream-state-slot 前缀，0,3,0 > 0,2,0）在 global.css 中压掉它，
+   不依赖加载顺序、也不使用 !important */
+.stream-state-slot .tc-collapse > .tc-collapse-inner { transform: none; }
+/* plan-511-2182：隐藏层仍在格内占位（这正是槽位高度稳定的原因），但它不参与绘制，
+   内部的常驻循环动画（呼吸点 / 状态行 pulse）也就不该继续跑——与 motion.css 对折叠态
+   「不可见即停动画」的口径一致，避免流式期间白跑合成、和产字渲染抢帧预算。 */
+.stream-state-layer[data-show="false"] * { animation: none !important; }
+/* plan-511-2182：槽位内的状态行必须与思考行**等高**，否则叠放后仍是「矮行 → 高行」的高度变化。
+   两者行盒并不天然相同：状态行字号 12px（12 × --chat-line-height = 26.4px），
+   思考行字号 --fs-md 13px（13 × --chat-line-height = 28.6px），差 2.2px。
+   这里按 .tc-row 同一公式（--fs-md × --chat-line-height）给状态行补 min-height 对齐，
+   只作用于槽位内部，正文下方那条尾部状态行不受影响。 */
+.stream-state-slot .turn-status-line {
+  min-height: calc(var(--fs-md, 13px) * var(--chat-line-height, 2.2));
+}
+
+/* 问题2: 文本块首末块级元素 margin 归零——间距只由 --flow-gap 控制，
+   消除"文本块↔工具/思考块/文本块"与"工具↔工具"之间的视觉差异
+   （md-p/h1~h6/ul/ol/代码块等首末元素统一处理，流式 tail 与落库共用） */
+.turn-flow .turn-item-text .md-body > :first-child { margin-top: 0; }
+.turn-flow .turn-item-text .md-body > :last-child { margin-bottom: 0; }
+
+/* v19: 操作合并行——运行中动词滚动动效 */
+.tc-verb-roll { display: inline-flex; overflow: hidden; max-width: 60%; animation: tc-roll-in var(--dur-4) var(--ease-out); }
+@keyframes tc-roll-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* v19: +N -M 数字滚动动效（问题1：方向区分——add 往上滚 / del 往下滚） */
+.tc-stat-roll { display: inline-flex; overflow: hidden; }
+.tc-stat-roll.tc-roll-up { animation: tc-roll-up var(--dur-4) var(--ease-out); }
+.tc-stat-roll.tc-roll-down { animation: tc-roll-down var(--dur-4) var(--ease-out); }
+@keyframes tc-roll-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes tc-roll-down { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+.tc-change-stat { display: inline-flex; gap: 5px; align-items: center; flex-shrink: 0; }
+
+/* v19: 内联 diff（写操作行展开） */
+.tc-diff { margin: 0; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.tc-diff-line.add { color: var(--ok, #3fb950); background: color-mix(in srgb, var(--ok, #3fb950) 10%, transparent); }
+.tc-diff-line.del { color: var(--danger, #f85149); background: color-mix(in srgb, var(--danger, #f85149) 10%, transparent); }
+.tc-diff-line.ctx { color: var(--text-3); }
+.tc-diff-trunc { color: var(--text-3); margin-top: 4px; }
+/* plan-89-387: 内联 diff 头部——口径（本次变更 / 该轮累计）与行数统计 */
+.tc-diff-wrap { display: block; }
+.tc-diff-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 11px; color: var(--text-3); flex-wrap: wrap; }
+.tc-diff-stat { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.tc-diff-stat .tc-add { color: var(--success); }
+.tc-diff-stat .tc-del { color: var(--error); }
+.tc-diff-note { color: var(--text-3); }
+.tc-diff-empty { color: var(--text-3); font-size: 11px; }
+
+/* v19: 子代理卡片（消息流） */
+.tc-subagent-row .tc-query { color: var(--text-1); font-weight: 600; }
+/* 失败原因行：缩进 = 行内图标槽（13px）+ 行内间距（7px），与子代理名称左对齐 */
+.tc-subagent-error { font-size: 11px; line-height: 1.5; padding: 1px 0 3px calc(13px + 7px); color: var(--danger, #e5484d); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-status.ok { color: var(--ok, #3fb950); display: inline-flex; }
+
+/* v19: 子代理详情面板（右面板，复用消息流样式） */
+.subagent-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.subagent-panel-top { flex-shrink: 0; border-bottom: 1px solid var(--border); }
+/* 头部两行：第一行「图标 + 名称 + 计数」，第二行「状态 + 元信息」。
+   每组图标与文字包在同一个 nowrap 容器里，窄面板下只省略、不拆行（此前 flex-wrap 会把图标与文字分到两行）。 */
+.subagent-panel-head { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px 8px; flex-shrink: 0; min-width: 0; }
+.subagent-panel-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.subagent-panel-icon { display: inline-flex; flex-shrink: 0; color: var(--text-2); }
+.subagent-panel-name { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text-1); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.subagent-panel-count { flex-shrink: 0; font-size: 11px; line-height: 20px; color: var(--text-3); white-space: nowrap; }
+.subagent-panel-facts { display: flex; align-items: center; min-width: 0; font-size: 11px; line-height: 16px; color: var(--text-3); white-space: nowrap; overflow: hidden; }
+.subagent-panel-facts > * { flex-shrink: 0; }
+.subagent-panel-facts > .subagent-panel-status { flex-shrink: 0; white-space: nowrap; min-width: 0; }
+.subagent-panel-facts > .subagent-panel-meta { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.subagent-panel-facts > * + *::before { content: "·"; margin: 0 6px; opacity: 0.6; }
+.subagent-panel-status { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.subagent-panel-status svg { flex-shrink: 0; }
+.subagent-panel-status[data-state="wait"] { color: var(--text-2); }
+.subagent-panel-status[data-state="ok"] { color: var(--success); }
+.subagent-panel-status[data-state="fail"] { color: var(--error); }
+.subagent-panel-status-text { overflow: hidden; text-overflow: ellipsis; }

@@ -1,4 +1,6 @@
 /** plan-20261213-agy-events：各子代理使用独立的展开状态；委派调用返回并不等于子任务完成。 */
+import { legacyRoom } from "../../plugins/RoomRolesBridge";
+import { AgentPort } from "../../plugins/RoomRolesAgents";
 import { useId, useState } from "react";
 import { ChatCollapse } from "../chat/ChatCollapse";
 import { IconChevronRight } from "../icons";
@@ -88,6 +90,8 @@ export function AgentList({ job }: { job: Job }) {
   if (!children.length && !messages?.length && !delegations) return null;
   const names = childLabels(children);
   if (job.context_id) names.set(job.context_id, "主代理");
+  if(!legacyRoom())return <AgentPort key={job.job_id??job.context_id??job.agent}
+    children={children} names={names} messages={messages} session={job.context_id} delegations={delegations}/>;
   return (
     <section className="co-process co-delegates" aria-label="子代理">
       <div className="co-delegate-caption">

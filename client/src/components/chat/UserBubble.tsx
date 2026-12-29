@@ -3,9 +3,10 @@
  *  · 折叠态底部渐隐（mask，不叠色块，深浅主题通吃）+ 居中圆形箭头按钮，点击展开 / 收起；
  *  · 展开/收起只改单个气泡高度，由消息流虚拟器的尺寸测量补偿滚动位置；
  *  · 展开状态按消息 id 存在模块级 Map（会话内保持，不落库）。附件卡 / 引用芯片不参与折叠。 */
+import { UserPort,nativeUser } from "../../plugins/UserMessagePort";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { IconChevronDown } from "../icons";
-import { MessageFileCards, RefChips, TokenText, attachmentsOf, refsOf, stripRefLines } from "./AttachmentCard";
+import { MessageFileCards, RefChips, TokenText, attachmentsOf, refsOf, stripRefLines, fmtSize, isImageAtt } from "./AttachmentCard";
 import { msgText } from "./timeline";
 import type { MessageOut } from "../../api/client";
 import { Button, Tooltip } from "../ui";
@@ -18,6 +19,8 @@ export function UserBubble({ msg }: { msg: MessageOut }) {
   const content = msg.content as Record<string, unknown>;
   const refs = refsOf(content);
   const text = stripRefLines(msgText(content), refs.length > 0);
+  if(nativeUser)return <UserPort text={text} identity={msg.id} session={msg.session_id}
+    files={attachmentsOf(content).filter(a=>!isImageAtt(a))} refs={refs} size={fmtSize}/>;
   return (
     <PromptBubble text={text} identity={msg.id}>
       <MessageFileCards atts={attachmentsOf(content)} sessionId={msg.session_id} messageId={msg.id} />
@@ -32,6 +35,11 @@ export function PromptBubble({ text, identity, children }: {
   identity: string | number;
   children?: React.ReactNode;
 }) {
+  if(nativeUser&&!children)return <UserPort text={text} identity={identity}/>;
+  return <LegacyPrompt text={text} identity={identity}>{children}</LegacyPrompt>;
+}
+
+function LegacyPrompt({text,identity,children}:{text:string;identity:string|number;children?:React.ReactNode}) {
   /** plan-631-2594：不依赖布局的下限判据（见 userBubbleClamp）——明细见下方测量注释。
    *  只作兜底，真正的边界判定仍交给像素测量（宽度变化时它会重新量）。 */
   const longByText = useMemo(() => isLongUserMessage(text), [text]);
@@ -43,57 +51,46 @@ export function PromptBubble({ text, identity, children }: {
    *  首次测出「超长」时的那次折叠（挂载即发生）若也走过渡，每条长消息出现时都会从全高「缩」到 6 行。 */
   const [animate, setAnimate] = useState(false);
 
-  // 判定是否超长：用「行高 × 行数」换算像素阈值，宽度变化（窗口缩放、右面板折叠）时重新判定
+  // 避免每一条虚拟行在挂载时通过 scrollHeight 强制刷新整列布局。
+  // 明确超长由文本兜底直接折叠。边界文本必须有首次可见测量，且不受运动门控影响。
   useLayoutEffect(() => {
     const el = textRef.current;
-    if (!el) { setOverflow(longByText); return; }
-    let frame = 0;
-    let retryTimer = 0;
-    let retries = 0;
-    let disposed = false;
-    const measure = () => {
-      const lh = parseFloat(getComputedStyle(el).lineHeight) || 24;
-      const limit = lh * COLLAPSE_LINES;
-      // 折叠态 scrollHeight 即全文高度；展开态 clientHeight 也是全文高度，二者取大
-      const tall = Math.max(el.scrollHeight, el.clientHeight) > limit + 2;
-      setOverflow(longByText || tall);
-    };
-    // plan-631-2594：首次判定**无条件**执行。
-    // 此前首次测量与 ResizeObserver 回调共用 isBusy() 门控——面板折叠过渡、窗口运动期间
-    // 挂载的长消息会把这次唯一的初始测量整个跳过；若此后不再出现 busy 翻转（或翻转发生在
-    // 订阅之前），overflow 就永久停在 false：长消息不折叠、「展开全文」按钮也不渲染，
-    // 正是用户反馈的「有时候长消息没用折叠」。首次读一次 scrollHeight 只是一次布局读，
-    // 代价远小于让整条长消息裸奔。
-    measure();
-
-    /** 运动期（拖拽 / 面板过渡 / 窗口移动）不测量，避免强制同步布局；
-     *  但必须**自己**排重试——只依赖 busy 翻转通知会漏掉「测量被跳过之后再无翻转」的情况。 */
-    let missed = false;
-    const schedule = () => {
-      if (disposed) return;
-      if (isBusy()) {
-        missed = true;
-        if (!retryTimer && retries < 40) {
-          retries++;
-          retryTimer = window.setTimeout(() => { retryTimer = 0; schedule(); }, 120);
-        }
-        return;
-      }
-      missed = false;
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure(); });
-    };
-
-    const ro = new ResizeObserver(schedule);
+    if (!el || longByText) { setOverflow(longByText); return; }
+    let first = true, missed = false, disposed = false, timer = 0;
+    function measurePrompt() {
+      if (disposed || !el || !el.isConnected || !el.clientWidth) return;
+      const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
+      // 收起后仍须看完整 scrollHeight，不能用观察器报告的六行裁切高度清除状态。
+      const tall = Math.max(el.scrollHeight, el.clientHeight) > line * COLLAPSE_LINES + 2;
+      first = missed = false;
+      setOverflow(tall);
+    }
+    function delayed() {
+      if (disposed || timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        if (!first && isBusy()) { missed = true; return; }
+        measurePrompt();
+      }, 120);
+    }
+    const ro = new ResizeObserver(entries => {
+      if (disposed || !entries[0]?.contentRect.width) return;
+      if (timer) { clearTimeout(timer); timer = 0; }
+      if (!first && isBusy()) { missed = true; delayed(); return; }
+      measurePrompt();
+    });
     ro.observe(el);
-    // busy 结束的瞬间补测一次（只补「确实被跳过」的那次，避免运动结束后整屏气泡重复测量）
-    const off = subscribe((busy) => { if (!busy && missed) schedule(); });
-
+    delayed();
+    const off = subscribe(busy => {
+      if (busy || !missed) return;
+      if (timer) { clearTimeout(timer); timer = 0; }
+      delayed();
+    });
     return () => {
       disposed = true;
       ro.disconnect();
       off();
-      if (retryTimer) window.clearTimeout(retryTimer);
-      if (frame) cancelAnimationFrame(frame);
+      if (timer) clearTimeout(timer);
     };
   }, [text, longByText]);
 

@@ -242,7 +242,9 @@
   --color-code-string: #9dcaae;
   --color-code-number: #9fbfe7;
   --color-code-title: #c3ace5;
+  --color-code-function: #c3ace5;
   --color-code-variable: #e2b589;
+  --color-code-type: #e2b589;
   --color-code-tag: #91c9cd;
 
   --color-terminal-bg: var(--color-neutral-950);

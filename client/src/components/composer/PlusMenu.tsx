@@ -1,3 +1,4 @@
+import { oldMenus,ModeChoices,ExtensionOpener,arrowMenu } from "../../plugins/ComposerMenuFloats";
 /** 输入框「+」浮窗（plan-20261009-ui U2，参考图4）。
  *
  * 结构：执行模式（智能体 / 计划 / 只读 / 目标 + 自定义）→ 分隔 → 插件 ›、技能 ›、连接器 ›。
@@ -42,6 +43,8 @@ export function PlusMenu({
   exts: Record<ExtKind, ExtItem[]>;
   onPickExt: (kind: ExtKind, item: ExtItem) => void;
 }) {
+  const legacy=oldMenus();
+  const opener=useRef<HTMLButtonElement|null>(null);
   const [sub, setSub] = useState<ExtKind | null>(null);
   const openTimer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
@@ -74,8 +77,11 @@ export function PlusMenu({
       className="cc-plus-pop"
       role="menu"
       aria-label="输入选项"
-      ignoreRefs={anchorRefs}
+      ignoreRefs={anchorRefs} onKeyDown={legacy?undefined:arrowMenu}
     >
+      {!legacy?<ModeChoices label="执行模式" active={mode} leave={()=>{clearTimers();setSub(null);}}
+        rows={modes.map(item=>({key:item.name,label:item.label,description:item.desc,kbd:item.kbd,
+          pick:()=>{onModeChange(item.name);onClose();}}))}/>:<>
       <div className="pop-label">执行模式</div>
       {modes.map((m) => {
         const active = m.name === mode;
@@ -100,7 +106,7 @@ export function PlusMenu({
             </span>
           </button>
         );
-      })}
+      })}</>}
 
       <div className="pop-sep" />
 
@@ -109,6 +115,8 @@ export function PlusMenu({
         const isOpen = sub === kind;
         return (
           <div key={kind} className="cc-ext-row" onMouseEnter={() => hoverRow(kind)} onMouseLeave={leaveRow}>
+            {!legacy?<ExtensionOpener kind={kind} title={label} count={items.length} open={isOpen}
+              toggle={(el,force)=>{clearTimers();opener.current=el;setSub(force||!isOpen?kind:null);}}/>:
             <button
               type="button"
               role="menuitem"
@@ -124,13 +132,16 @@ export function PlusMenu({
                 {items.length > 0 && <span className="cc-ext-count">{items.length}</span>}
                 <IconChevronRight size={14} />
               </span>
-            </button>
+            </button>}
             <ExtensionPicker
               open={open && isOpen}
               kind={kind}
               items={items}
               onPick={(it) => { onPickExt(kind, it); onClose(); }}
-              onClose={() => setSub(null)}
+              onClose={() => {
+                clearTimers();setSub(null);
+                if(!legacy&&opener.current?.isConnected)opener.current.focus({preventScroll:true});
+              }}
               onLeaveMenu={onClose}
             />
           </div>

@@ -1,41 +1,105 @@
 /** ContextMenu - 统一上下文菜单（三个点触发） */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./Button";
 import { Popover } from "./Popover";
+import { pointMenuBounds } from "../../../../frontend/src/core/pointMenu";
 
 export interface MenuItem {
   label: string;
   onClick: () => void;
   danger?: boolean;
   icon?: ReactNode;
+  /** 右键菜单项要把焦点交给另一个面板时设为 false。取消菜单一律回原位置。 */
+  restoreFocus?: boolean;
+}
+
+type PointItemsProps = { items: MenuItem[]; onClose(): void; view?: PointMenuView };
+export type PointMenuView = React.ComponentType<{
+  rows: readonly Pick<MenuItem, "label" | "danger">[]; pick(index: number): void;
+}>;
+
+/** 菜单真正挂载后再接住键盘。外层 open 时，退场状态机可能还没有挂载子树。 */
+function PointMenuItems({ open, items, onClose, view: View }: PointItemsProps & { open: boolean }) {
+  const region = useRef<HTMLDivElement>(null);
+  const restore = useRef(true);
+  // 等提交完成后再接管/归还；布局清理期间的 focus 会被 React 的提交后选区还原撤销。
+  useEffect(() => {
+    if (!open) return;
+    const item = region.current?.querySelector<HTMLElement>('[role="menuitem"]');
+    const menu = item?.closest('[role="menu"]');
+    if (!item || !menu) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    restore.current = true;
+    item.focus({ preventScroll: true });
+    return () => {
+      // 取消时回到原控件。点击别处或把焦点显式交给主输入区时，不要再抢回。
+      if (restore.current && menu.contains(document.activeElement) && previous?.isConnected) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [open, View]);
+
+  function pick(index: number) {
+    const item = items[index];
+    if (!open || !item) return;
+    restore.current = item.restoreFocus !== false;
+    onClose();
+    item.onClick();
+  }
+
+  // 兼容调用方以 ReactNode 自定义图标；不把它或回调对象交给显示插件。
+  return <div ref={region} style={{ display: "contents" }}>
+    {View && !items.some(item => item.icon != null)
+      ? <View rows={items.map(({ label, danger }) => ({ label, danger }))} pick={pick} />
+      : items.map((item, i) => (
+        <Button key={item.label} role="menuitem" size="sm" variant={item.danger ? "danger" : "ghost"}
+          icon={item.icon} onClick={() => pick(i)}>
+          {item.label}
+        </Button>
+      ))}
+  </div>;
+}
+
+const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
+
+function usePointViewport(open: boolean) {
+  const [size, setSize] = useState(viewport);
+  useLayoutEffect(() => {
+    if (!open) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const next = viewport();
+      setSize(old => old.width === next.width && old.height === next.height ? old : next);
+    };
+    const resize = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    measure();
+    window.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [open]);
+  return size;
 }
 
 /** plan-771-3177：虚拟列表行可能在滚动时卸载，菜单锚定窗口坐标。 */
-export function PointContextMenu({ point, items, onClose }: {
+export function PointContextMenu({ point, items, onClose, view }: PointItemsProps & {
   point: { x: number; y: number } | null;
-  items: MenuItem[];
-  onClose: () => void;
 }) {
   const position = useRef({ x: 0, y: 0 });
   const menuItems = useRef<MenuItem[]>([]);
-  const root = useRef<HTMLDivElement>(null);
   if (point) { position.current = point; menuItems.current = items; }
   const open = point != null;
-  useEffect(() => {
-    if (!open) return;
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const frame = requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
-    return () => {
-      cancelAnimationFrame(frame);
-      // 已经切到弹窗或行内输入时，交由新控件决定焦点。
-      if (root.current?.contains(document.activeElement) && previous?.isConnected) previous.focus();
-    };
-  }, [open]);
+  const { width, height } = usePointViewport(open);
+  const bounds = pointMenuBounds(position.current, width, height);
   return createPortal(
-    <div ref={root} className="point-menu-anchor" style={{ left: position.current.x, top: position.current.y }}>
-      <Popover open={open} onClose={onClose} placement="bottom-start" className="point-menu" role="menu"
+    <div className="point-menu-anchor" style={{ left: bounds.x, top: bounds.y }}>
+      <Popover open={open} onClose={onClose} placement={bounds.placement} geometryKey={bounds.geometryKey}
+        className="point-menu" role="menu"
+        style={{ maxHeight: `min(70vh, 360px, calc(${bounds.room}px - var(--pop-gap, 6px)))`, maxWidth: "calc(100vw - 16px)" }}
         onKeyDown={(event) => {
           if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
           const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
@@ -44,12 +108,7 @@ export function PointContextMenu({ point, items, onClose }: {
           const current = buttons.indexOf(document.activeElement as HTMLElement);
           buttons[(current + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length].focus();
         }}>
-        {menuItems.current.map((item) => (
-          <Button key={item.label} role="menuitem" size="sm" variant={item.danger ? "danger" : "ghost"}
-            icon={item.icon} onClick={() => { onClose(); item.onClick(); }}>
-            {item.label}
-          </Button>
-        ))}
+        <PointMenuItems open={open} items={menuItems.current} onClose={onClose} view={view} />
       </Popover>
     </div>,
     document.body,

@@ -1,3 +1,4 @@
+import { ThinkingSummary,oldThinking } from "../../plugins/MessageCardThinking";
 /** plan-20261114-message-flow：历史思考只展示已落库内容，实时思考由活动过程组承接。
  *  默认收起，展开使用统一动画容器；不单独计时，箭头紧随内容并在悬停或键盘聚焦时显示。
  */
@@ -7,7 +8,7 @@ import { IconChevronRight } from "../icons";
 import { ThinkingTicker } from "./ThinkingTicker";
 import { ThinkingExpanded } from "./ThinkingExpanded";
 import { ChatCollapse } from "./ChatCollapse";
-import { useChatStore } from "../../store/chat";
+import { useFlowValue } from "./convoScope";
 import { thinkingKey, liveThinkingKey, useFlowExpand } from "../../store/flowExpand";
 
 export const ThinkingBlock = memo(function ThinkingBlock({ text, active, turnId, agentId, msgId, expandKey, autoOpen, usage }: {
@@ -29,7 +30,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ text, active, turnId,
   // thinkingBuffers[agentId]，任一思考在流式时会让它们逐帧重渲染。不需要时选择器返回常量
   // undefined，zustand 用 Object.is 比较引用，不相等才通知，因此这些块彻底脱离该更新流。
   const needStream = active && !text;
-  const streamText = useChatStore((s) => (needStream && agentId != null ? s.thinkingBuffers[agentId] : undefined));
+  const streamText = useFlowValue((s) => (needStream && agentId != null ? s.thinkingBuffers[agentId] : undefined));
   const displayText = text || streamText || "";
   // v40: active 且尚未落库 = 思考中（首 token 到达前也显示「正在思考」+ 占位）
   const isThinking = active;
@@ -41,7 +42,8 @@ export const ThinkingBlock = memo(function ThinkingBlock({ text, active, turnId,
 
   return (
     <div className="tc-node thinking-node">
-      <div
+      {!oldThinking()?<ThinkingSummary text={active&&!open?displayText:""} active={active} open={open}
+        usage={usage} toggle={()=>setOpen(!open)}/>:<div
         className={`tc-row has-output thinking-row${open ? " expanded" : ""}${active ? " active" : ""}`}
         onClick={() => setOpen(!open)}
         role="button" tabIndex={0} aria-expanded={open}
@@ -66,7 +68,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ text, active, turnId,
         <span className={`tc-chevron${open ? " open" : ""}`}>
           <IconChevronRight size={11} />
         </span>
-      </div>
+      </div>}
       <ChatCollapse open={open}>
         <ThinkingExpanded text={displayText} />
       </ChatCollapse>

@@ -20,6 +20,7 @@ import { api, type GitBranchesOut, type GitLogEntry } from "../../../api/client"
 import { notify } from "../../../store/toast";
 import { Row, ToolCardEdgeContext, useOverflow } from "./ToolCardSections";
 import { layoutGraph, type GraphRow } from "./gitGraph";
+import { classicPanels, GitRowsPort } from "../../../plugins/SessionPanels";
 import { openGitPanel, type GitSectionData, type ToolCardActions } from "./useToolCardData";
 
 /** 分支弹窗里远程分支最多列出的条数（输入搜索词时放宽） */
@@ -63,7 +64,7 @@ export const GitToolSection = memo(function GitToolSection({ data, actions }: {
   actions: ToolCardActions;
 }) {
   const edgeRef = useContext(ToolCardEdgeContext);
-  const branchRowRef = useRef<HTMLButtonElement>(null);
+  const branchRowRef = useRef<HTMLButtonElement | null>(null);
   const branchTextRef = useRef<HTMLSpanElement>(null);
   const [branchOpen, setBranchOpen] = useState(false);
   const [newBranchOpen, setNewBranchOpen] = useState(false);
@@ -77,6 +78,8 @@ export const GitToolSection = memo(function GitToolSection({ data, actions }: {
 
   return (
     <>
+      {!classicPanels ? <GitRowsPort data={data} branchOpen={branchOpen}
+        bind={node => { branchRowRef.current = node; }} toggle={() => setBranchOpen(v => !v)} /> : <>
       <Row
         icon={<IconFileDiff size={16} />}
         text="更改"
@@ -126,6 +129,7 @@ export const GitToolSection = memo(function GitToolSection({ data, actions }: {
         onClick={openGitPanel}
       />
 
+      </>}
       <BranchPopup
         open={branchOpen}
         anchorRef={branchRowRef}
@@ -203,7 +207,7 @@ function BranchPopupBody({ data, actions, onClose, onNewBranch, onGraph, onDirty
   onGraph: () => void;
   onDirty: (info: { name: string; files: string[] }) => void;
 }) {
-  const { projectId, repo } = data;
+  const { projectId, sessionId, repo } = data;
   const [query, setQuery] = useState("");
   const [branches, setBranches] = useState<GitBranchesOut | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -217,11 +221,11 @@ function BranchPopupBody({ data, actions, onClose, onNewBranch, onGraph, onDirty
     let cancelled = false;
     setBranches(null);
     setLoadError(null);
-    api.gitBranches(projectId, { repo: repo.rel })
+    api.gitBranches(projectId, { repo: repo.rel, sessionId, freshness: "refresh" })
       .then((b) => { if (!cancelled) setBranches(b); })
       .catch((e) => { if (!cancelled) setLoadError(errText(e)); });
     return () => { cancelled = true; };
-  }, [projectId, repo.rel]);
+  }, [projectId, sessionId, repo.rel]);
 
   const q = query.trim().toLowerCase();
   const { locals, remotes } = useMemo(() => {
@@ -250,7 +254,7 @@ function BranchPopupBody({ data, actions, onClose, onNewBranch, onGraph, onDirty
     setBusy(name);
     setError(null);
     try {
-      const res = await api.gitBranch(projectId, "checkout", name, { onDirty: onDirtyChoice }, { repo: repo.rel });
+      const res = await api.gitBranch(projectId, "checkout", name, { onDirty: onDirtyChoice }, { repo: repo.rel, sessionId });
       if (res.switched === false && res.reason === "dirty") {
         onDirty({ name, files: res.files ?? [] });
         return;
@@ -269,7 +273,7 @@ function BranchPopupBody({ data, actions, onClose, onNewBranch, onGraph, onDirty
     } finally {
       setBusy(null);
     }
-  }, [projectId, repo.rel, actions, onClose, onDirty]);
+  }, [projectId, sessionId, repo.rel, actions, onClose, onDirty]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -382,7 +386,7 @@ function NewBranchDialog({ open, data, actions, onClose }: {
   actions: ToolCardActions;
   onClose: () => void;
 }) {
-  const { projectId, repo } = data;
+  const { projectId, sessionId, repo } = data;
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -405,7 +409,7 @@ function NewBranchDialog({ open, data, actions, onClose }: {
     setBusy(true);
     setError(null);
     try {
-      await api.gitBranch(projectId, "create", trimmed, {}, { repo: repo.rel });
+      await api.gitBranch(projectId, "create", trimmed, {}, { repo: repo.rel, sessionId });
       actions.refreshGit(true);
       announceGitChanged();
       notify.success(`已创建并切换到 ${trimmed}`);
@@ -457,7 +461,7 @@ function DirtySwitchDialog({ info, data, actions, onClose }: {
   actions: ToolCardActions;
   onClose: () => void;
 }) {
-  const { projectId, repo } = data;
+  const { projectId, sessionId, repo } = data;
   const [busy, setBusy] = useState<"stash" | "discard" | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (info) { setBusy(null); setError(null); } }, [info]);
@@ -467,7 +471,7 @@ function DirtySwitchDialog({ info, data, actions, onClose }: {
     setBusy(choice);
     setError(null);
     try {
-      const res = await api.gitBranch(projectId, "checkout", info.name, { onDirty: choice }, { repo: repo.rel });
+      const res = await api.gitBranch(projectId, "checkout", info.name, { onDirty: choice }, { repo: repo.rel, sessionId });
       actions.refreshGit(true);
       announceGitChanged();
       onClose();
@@ -555,7 +559,7 @@ const GraphCell = memo(function GraphCell({ row, head }: { row: GraphRow; head: 
 });
 
 function GitGraphDialog({ open, data, onClose }: { open: boolean; data: GitSectionData; onClose: () => void }) {
-  const { projectId, repo } = data;
+  const { projectId, sessionId, repo } = data;
   const [commits, setCommits] = useState<GitLogEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [more, setMore] = useState(true);
@@ -567,7 +571,7 @@ function GitGraphDialog({ open, data, onClose }: { open: boolean; data: GitSecti
     setLoading(true);
     setError(null);
     try {
-      const page = await api.gitLog(projectId, GRAPH_PAGE, skip, { repo: repo.rel });
+      const page = await api.gitLog(projectId, GRAPH_PAGE, skip, { repo: repo.rel, sessionId });
       if (mine !== seqRef.current) return;
       setCommits((prev) => (skip === 0 ? page : [...prev, ...page]));
       setMore(page.length === GRAPH_PAGE);
@@ -576,7 +580,7 @@ function GitGraphDialog({ open, data, onClose }: { open: boolean; data: GitSecti
     } finally {
       if (mine === seqRef.current) setLoading(false);
     }
-  }, [projectId, repo.rel]);
+  }, [projectId, sessionId, repo.rel]);
 
   // 每次打开都重新读取第一页；关闭后作废在途请求
   useEffect(() => {

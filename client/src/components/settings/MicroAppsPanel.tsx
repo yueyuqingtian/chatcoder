@@ -18,14 +18,16 @@ import {
 } from "react";
 import {
   api,
-  type CommunityAppOut, type CommunityListOut, type MicroAppOut,
 } from "../../api/client";
 import {
   communityBridge, communityBridgeAvailable, communityErrorText,
   type CommunityProgress,
 } from "../../api/community";
 import { usePanelStore, bucketSessionId } from "../../store/panel";
-import { useMicroAppsStore } from "../../store/microapps";
+import { beginMicroWrite,installedVersion,reloadMicroApps,useMicroAppsStore } from "../../store/microapps";
+import { formatBytes,microLookup,microRows,type MicroAppRow,type MicroShelf } from "../../../../frontend/src/market/microCatalog";
+import { useMicroDirectories } from "./useMicroDirectories";
+import { LegacyCardWindow } from "./LegacyCardWindow";
 import { describeExtError, useMicroappsExtStore } from "../../store/microappsExt";
 import { notify } from "../../store/toast";
 import { injectMicroAppRef } from "../../utils/microappInject";
@@ -36,37 +38,6 @@ import { Badge, Button, Empty, Input, Menu, Tooltip } from "../ui";
 import {
   IconArrowUpRight, IconBox, IconDownload, IconExternalLink, IconMoreHorizontal, IconPuzzle, IconTrash,
 } from "../icons";
-
-/** 一行 = 一个（appId, version）：本机已装的排前面，社区独有（未装）的排后面。 */
-interface MicroAppRow {
-  key: string;
-  appId: string;
-  name: string;
-  version: string;
-  description: string;
-  perms: string[];
-  sizeBytes: number;
-  /** 本机是否已装该 appId（装了就能注入 / 查看界面） */
-  installed: boolean;
-  /** 社区索引里是否有同名同版本（有才能撤回——没发布过的条目撤不回来） */
-  published: boolean;
-  /** 作者标识（社区条目有；本地手写的没有，D15 不可验证） */
-  author?: string;
-  /** 来源：本机库的 `.origin.json`，社区独有条目固定 community */
-  source: "local" | "import" | "community";
-  /** plan-external-microapps：外置微应用（自带前后端与进程）——在网格里与普通微应用同款展示，
-   *  唯一差别是点卡片=打开界面（它的进程由宿主按需拉起） */
-  external?: boolean;
-}
-
-/** 体积展示：库管理与社区条目都用这一份，避免两处口径不同（100MB 上限是硬约束） */
-function formatBytes(n?: number | null): string {
-  const v = Number(n) || 0;
-  if (v <= 0) return "—";
-  if (v < 1024) return `${v} B`;
-  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
-  return `${(v / 1024 / 1024).toFixed(1)} MB`;
-}
 
 /** 发布进度阶段 → 中文（主进程的 stage 名见 community-github.cjs） */
 const STAGE_TEXT: Record<string, string> = {
@@ -94,13 +65,14 @@ const SOURCE_BADGE: Record<MicroAppRow["source"], { label: string; tone: "neutra
   community: { label: "社区", tone: "info" },
 };
 
-export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; reloadToken?: number }) {
-  const [local, setLocal] = useState<MicroAppOut[]>([]);
-  const [community, setCommunity] = useState<CommunityListOut | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  /** 社区读失败的提示（社区不可用不该影响本机库的展示，所以单独一条而不是整页错误） */
-  const [communityError, setCommunityError] = useState<string | null>(null);
+export function MicroAppsPanel({query,reloadToken=0,render}:{
+  query:string;reloadToken?:number;render?:(s:MicroShelf)=>import("react").ReactNode;
+}){
+  const {local,community,loading,canInstall:ready,load,info,localError,communityError}=useMicroDirectories(reloadToken);
+  const operation=useMicroAppsStore(s=>s.operation);
+  const canInstall=ready&&!operation;
+  const busy=operation?.kind==="install"?operation.key:null;
+  const opening=useRef(new Set<string>());
 
   // ── 发布 / 撤回 ───────────────────────────────────────────
   const [publishTarget, setPublishTarget] = useState<MicroAppRow | null>(null);
@@ -127,136 +99,45 @@ export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; relo
   /** 进度订阅的取消函数：弹窗关闭 / 卸载时必须退订，否则监听越积越多 */
   const unsubRef = useRef<(() => void) | null>(null);
 
-  const loadExt = useCallback(async () => {
-    const store = useMicroappsExtStore.getState();
-    if (!store.available) return;
-    await store.load(true);
-  }, []);
-
   /** 外置微应用：点卡片 = 打开界面。先让主进程把进程拉起来拿到真实地址，再开独立窗口。 */
   const openExtInterface = async (row: MicroAppRow) => {
-    if (extBusy === row.key) return;
+    if(opening.current.has(row.key))return;
     const store = useMicroappsExtStore.getState();
     const item = store.resolve(row.appId);
     if (item && !item.valid) {
       notify.error(`微应用声明不完整：${item.problems.join("；")}`);
       return;
     }
-    if (item?.state === "running" && item.url) {
-      await openMicroAppWindow({ appId: row.appId, version: row.version, externalUrl: item.url, name: row.name });
-      return;
-    }
+    if(!item||!row.external)return;
+    opening.current.add(row.key);
     setExtBusy(row.key);
     try {
+      if(item.state==="running"&&item.url){
+        await openMicroAppWindow({appId:row.appId,version:row.version,externalUrl:item.url,name:row.name});
+        return;
+      }
       const res = await store.start(row.appId);
       if (!res.ok || !res.url) {
         notify.error(describeExtError(String(res.error || "")));
         return;
       }
       await openMicroAppWindow({ appId: row.appId, version: row.version, externalUrl: res.url, name: row.name });
+    }catch{
+      notify.error("未能打开微应用，请在「已安装」核对运行状态。");
     } finally {
-      setExtBusy(null);
+      opening.current.delete(row.key);
+      setExtBusy(active=>active===row.key?null:active);
     }
   };
 
-  const load = useCallback(async (opts?: { refresh?: boolean }) => {
-    setLoading(true);
-    try {
-      const [localRes, communityRes] = await Promise.allSettled([
-        api.listMicroApps(),
-        api.listCommunityApps({ refresh: opts?.refresh }),
-        // plan-external-microapps：外置清单与上面两路并行取，互不阻塞——
-        // 社区断网不该让外置条目也显示不出来
-        loadExt(),
-      ]);
-      if (localRes.status === "fulfilled") setLocal(localRes.value?.apps ?? []);
-      else setLocal([]);
-      if (communityRes.status === "fulfilled") {
-        setCommunity(communityRes.value);
-        setCommunityError(null);
-      } else {
-        // 社区读不到（未配置 / 断网）时保留上一次的列表，只提示原因：
-        // 本机库照常可用，不因为社区挂了就整页空白
-        setCommunityError(String(communityRes.reason));
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-  /** 顶部刷新按钮 / 导入成功后由父组件递重载信号（微应用不走市场分页，没有自己的刷新入口）。
-   *  只在信号真的变化时重拉：初始 0 不触发（首帧已由上面的 load 拉过一次）。 */
-  useEffect(() => {
-    if (reloadToken > 0) void load({ refresh: true });
-  }, [reloadToken, load]);
-  useEffect(() => () => { unsubRef.current?.(); }, []);
-
-  /** 合并本机 + 社区为一张表：同一 appId 只出一行（已装优先），社区独有的标「可安装」。 */
-  const rows = useMemo<MicroAppRow[]>(() => {
-    const out: MicroAppRow[] = [];
-    const communityApps: CommunityAppOut[] = community?.apps ?? [];
-    for (const m of local) {
-      const hit = communityApps.find((c) => c.appId === m.appId && c.version === m.version);
-      out.push({
-        key: `local:${m.appId}@${m.version}`,
-        appId: m.appId,
-        name: m.name || m.appId,
-        version: m.version,
-        description: m.description || "",
-        perms: m.perms ?? [],
-        sizeBytes: m.sizeBytes ?? 0,
-        installed: true,
-        published: Boolean(hit),
-        author: (m.origin?.authorName as string) || (m.origin?.authorId as string) || undefined,
-        source: (m.origin?.source as MicroAppRow["source"]) || "local",
-      });
-    }
-    // 外置微应用与普通微应用同一张卡片网格、同一套字段（用户要求：别给它单独一套样式）。
-    // 它没有「安装/移除/发布」语义，所以卡片里只有名称、说明、版本与来源，**不渲染任何操作按钮**；
-    // 点卡片本体即打开界面（进程由宿主按需拉起，见 openExtInterface）。
-    for (const x of extItems) {
-      out.push({
-        key: `ext:${x.id}`,
-        appId: x.id,
-        name: x.name || x.id,
-        version: x.version || "1.0.0",
-        // 声明不完整时把问题当说明显示：这是用户唯一能看到的线索，不能藏起来
-        description: x.valid ? x.description || "" : x.problems.join("；"),
-        perms: [],
-        sizeBytes: 0,
-        installed: true,
-        published: false,
-        source: "local",
-        external: true,
-      });
-    }
-    const installedKeys = new Set(local.map((m) => `${m.appId}@${m.version}`));
-    for (const c of communityApps) {
-      if (installedKeys.has(`${c.appId}@${c.version}`)) continue;
-      out.push({
-        key: `community:${c.appId}@${c.version}`,
-        appId: c.appId,
-        name: c.name || c.appId,
-        version: c.version,
-        description: c.desc || "",
-        perms: c.perms ?? [],
-        sizeBytes: Number(c.size) || 0,
-        installed: false,
-        published: true,
-        author: c.authorName || c.authorId,
-        source: "community",
-      });
-    }
-    return out;
-  }, [local, community, extItems]);
-
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      `${r.name} ${r.appId} ${r.description}`.toLowerCase().includes(q));
-  }, [rows, query]);
+  useEffect(()=>()=>{unsubRef.current?.();},[]);
+  const rows=useMemo(()=>microRows(local,extItems,community?.apps??[]),[local,extItems,community]);
+  const search=useMemo(()=>microLookup(rows),[rows]);
+  const visible=useMemo(()=>search(query),[search,query]);
+  const warnings:string[]=[];
+  if(localError)warnings.push("本机库未能读取，请刷新后再安装。");
+  if(communityError)warnings.push("无法读取社区，本机库不受影响。请刷新后再试。");
+  if(extAvailable&&extError)warnings.push("外置微应用清单读取失败："+describeExtError(extError));
 
   /** 注入到输入框：写草稿 + 通知已挂载的输入框（两条通道见 utils/microappInject），
    *  **不打开面板**——注入 ≠ 打开界面（§7 P1 验收）。 */
@@ -281,20 +162,19 @@ export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; relo
 
   /** 社区安装：装完默认不启用 → 重新拉一次本机库把它变成「已安装」行。 */
   const installFromCommunity = async (row: MicroAppRow) => {
-    setBusy(row.key);
-    try {
-      await api.installCommunityApp(row.appId, row.version);
+    if(!canInstall||row.installed||row.external||!rows.includes(row))return;
+    const release=beginMicroWrite("install",row.key);
+    if(!release)return;
+    try{
+      const result=await api.installCommunityApp(row.appId,row.version);
+      // 同一份新目录同时供市场、命令菜单与工具卡使用，不再额外请求社区和桌面目录。
+      const next=await reloadMicroApps(true);
+      if(result?.ok===false||result?.appId!==row.appId||result.version!==row.version
+        ||result.enabled!==false||!installedVersion(next,row.appId,row.version))throw Error();
       notify.success(`已安装「${row.name}」${row.version}：默认不打开界面，需要时点「查看界面」`);
-      await load();
-      // plan-693-2868 回归修复：装完必须强制刷新 `/` 菜单与工具卡共用的那份清单
-      // （store/microapps.ts），否则新应用要重启应用才出现在菜单里。
-      // 与 InstalledPanel 的删除路径对称（那边删除后也要 load(true)）。
-      await useMicroAppsStore.getState().load(true);
-    } catch (e) {
-      notify.error(`安装失败：${String(e)}`);
-    } finally {
-      setBusy(null);
-    }
+    }catch{
+      notify.error("未能确认安装结果。请在「已安装」核对，避免重复安装。");
+    }finally{release();}
   };
 
   /** 社区仓库（`owner/repo`）：发布 / 撤回时**显式**传给主进程。
@@ -434,26 +314,13 @@ export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; relo
 
   return (
     <div className="mkt-microapp">
-      {/* 社区状态说明：网格上方一行提示。刷新不在这里——统一用拓展页顶栏那个按钮，
-          它已通过 reloadToken 把信号递进来（MarketPanel 的 refresh，plan-693-2868），
-          两处各放一个刷新按钮只会让位置与文案对不上。 */}
-      <div className="mkt-microapp-hint">
-        {community?.enabled === false
-          ? "社区未配置：只显示本机库里的微应用（在「设置 → 拓展 → 微应用」里填社区仓库地址可打开社区）"
-          : community?.stale
-            ? `社区暂不可达，以下为上次缓存的内容（${community.staleSeconds ? `约 ${Math.round(community.staleSeconds / 60)} 分钟前` : "过期缓存"}）`
-            : "本机已装的微应用可直接注入对话；社区条目点「安装」后进本机库"}
-      </div>
-
-      {communityError && (
-        <div className="mkt-microapp-warn">无法读取社区：{communityError}（本机库不受影响）</div>
-      )}
-
-      {/* 外置清单读取失败：只提示这一次失败原因，不再解释「自带前后端与进程、目录在哪」——
-          外置微应用在界面上就是一个普通微应用，用户不需要知道它的实现形态。 */}
-      {extAvailable && extError && (
-        <div className="mkt-microapp-warn">外置微应用清单读取失败：{describeExtError(extError)}</div>
-      )}
+      {render?render({rows:visible,query,loading,busy,extBusy,info,warnings,hasBridge,canInstall,
+        canPublish:community?.enabled!==false,withdrawing,open:openInterface,inject,
+        openExternal:row=>void openExtInterface(row),install:row=>void installFromCommunity(row),
+        publish:row=>void openPublish(row),withdraw:setWithdrawTarget,
+      }):<>
+      <div className="mkt-microapp-hint" role="status">{info}</div>
+      {warnings.map(text=><div key={text} className="mkt-microapp-warn" role="alert">{text}</div>)}
 
       {/* 首屏骨架：形状与真实卡片一致（复用 market.css 的 .mkt-sk 系列），避免加载完成时整页跳动 */}
       {loading && visible.length === 0 && (
@@ -483,7 +350,7 @@ export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; relo
           title={query.trim() ? `没有匹配「${query.trim()}」的微应用` : "还没有微应用"}
           desc={query.trim()
             ? "换个关键词试试，或者在对话里让 AI 帮你创建一个"
-            : "让 AI 帮你创建一个，或从设置 → 拓展里导入 .ccapp 包"}
+            : "点上方「导入微应用包」选择 .ccapp 或 .zip 文件，也可以让 AI 帮你创建。"}
         />
       )}
 
@@ -493,16 +360,18 @@ export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; relo
            · 外置微应用 = 一个普通微应用，**整张卡片可点**即打开界面（卡片内没有任何按钮）；
            · 本机库 / 社区条目仍是「只让操作区响应」（它们没有详情弹窗，整卡可点会看起来像能点却没事发生）。 */}
       {visible.length > 0 && (
-        <div className={"mkt-grid" + (loading ? " is-loading" : "")}>
-          {visible.map((row, i) => {
+        <LegacyCardWindow count={visible.length} pending={loading} draw={i=>{
+            const row=visible[i]!;
             const openable = Boolean(row.external);
             return (
             <div
               key={row.key}
+              role={openable?"button":"listitem"}
+              aria-setsize={openable?undefined:visible.length} aria-posinset={openable?undefined:i+1}
               className={"mkt-card" + (openable ? " is-openable" : "") + (extBusy === row.key ? " is-busy" : "")}
               style={{ ["--i" as string]: Math.min(i, 11) }}
               {...(openable ? {
-                role: "button" as const,
+                "data-at": i,
                 tabIndex: 0,
                 "aria-label": `打开 ${row.name}`,
                 onClick: () => void openExtInterface(row),
@@ -519,7 +388,8 @@ export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; relo
                 </span>
                 <span className="mkt-card-title">
                   <Tooltip content={`${row.appId}@${row.version} · ${formatBytes(row.sizeBytes)}`}>
-                    <span className="mkt-card-name">{row.name}</span>
+                    <span className="mkt-card-name" tabIndex={openable?undefined:0}
+                        aria-label={row.name+" · "+row.appId+"@"+row.version+" · "+formatBytes(row.sizeBytes)}>{row.name}</span>
                   </Tooltip>
                   {row.author && <span className="mkt-card-author">{row.author}</span>}
                 </span>
@@ -532,7 +402,7 @@ export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; relo
                   {row.published && <Badge size="xs" tone="success">已发布</Badge>}
                   {row.perms.length > 0 && (
                     <Tooltip content={`声明权限：${row.perms.join("、")}`}>
-                      <Badge size="xs" tone="neutral">权限 {row.perms.length} 项</Badge>
+                      <Badge size="xs" tone="neutral" tabIndex={0} aria-label={"声明权限："+row.perms.join("、")}>权限 {row.perms.length} 项</Badge>
                     </Tooltip>
                   )}
                 </span>
@@ -545,7 +415,7 @@ export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; relo
                   {row.installed ? (
                     <>
                       <Tooltip content="把微应用引用放进输入框（不打开右侧面板）">
-                        <Button variant="secondary" size="xs" onClick={() => inject(row)}>
+                        <Button variant="secondary" size="xs" data-at={i} onClick={() => inject(row)}>
                           注入到输入框
                         </Button>
                       </Tooltip>
@@ -588,7 +458,8 @@ export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; relo
                         variant="primary"
                         size="xs"
                         icon={<IconDownload size={12} />}
-                        loading={busy === row.key}
+                        disabled={busy!==null||!canInstall}
+                        data-at={i} loading={busy === row.key}
                         onClick={() => void installFromCommunity(row)}
                       >
                         安装
@@ -600,10 +471,10 @@ export function MicroAppsPanel({ query, reloadToken = 0 }: { query: string; relo
               </div>
             </div>
             );
-          })}
-        </div>
+        }}/>
       )}
 
+      </>}
       {/* ── 发布弹窗（含首次的 PAT 引导，D36）── */}
       <Modal
         open={publishTarget !== null}

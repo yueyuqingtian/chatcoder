@@ -1,8 +1,9 @@
 import { usePanelStore } from "../../store/panel";
+import { createPortal } from "react-dom";
 /** 主对话小窗（plan-20261016-ux 问题 10）：右侧面板全屏时，右下角浮出当前会话的精简对话，可直接发送。
  *
  * 三种状态（记住用户上次的选择）：
- *  - 隐藏：右下角小胶囊（对话图标 + 运行指示），点击打开，可拖到任意位置；
+ *  - 隐藏：工具栏小胶囊（对话图标 + 运行指示），点击打开，可拖到任意位置；
  *  - 打开：浮窗；点击浮窗外部或按 Esc 收回胶囊——与其它浮层同一交互；标题栏可拖动浮窗；
  *  - 常驻：浮窗一直显示，点击外部不收起，只能手动收起。
  *
@@ -22,6 +23,8 @@ import { useUiStore } from "../../store/ui";
 import { resolveEnterDelivery, resolveSendButtonState, type MessageDelivery } from "../composer/queueDelivery";
 import { useDraftsStore, normalizeDraftMode } from "../../store/drafts";
 import { useMergedStreamText } from "../../store/streamMerged";
+import { dragMini } from "../../../../frontend/src/core/miniDrag";
+import { MiniEntryPort, MiniHeadPort } from "../../plugins/MiniChromePort";
 import { openGallery } from "../../store/gallery";
 import { MarkdownContent } from "../MarkdownContent";
 import { StreamingMarkdown } from "../chat/StreamingMarkdown";
@@ -34,7 +37,7 @@ import { StickyBottom } from "../chat/stickyBottom";
 import { IconArrowDown, IconFileText, IconMessageSquare, IconMinus, IconOperationCluster, IconPaperclip, IconPin, IconSpinner, IconX } from "../icons";
 import { IconSendStop } from "../iconkit/MorphIcons";
 import { Button, Tooltip } from "../ui";
-import type { MessageOut } from "../../api/client";
+import { miniHistory } from "../../../../frontend/src/core/miniHistory";
 
 type MiniState = "hidden" | "open" | "pinned";
 const STATE_KEY = "chatcoder.miniChat";
@@ -42,16 +45,15 @@ const WIN_ANCHOR_KEY = "chatcoder.miniChat.anchor";
 const PILL_ANCHOR_KEY = "chatcoder.miniChat.pillAnchor";
 /** 只渲染最近这么多条（小窗是「看一眼、补一句」的场景，完整历史在主界面） */
 const MAX_ITEMS = 40;
-/** 拖动阈值：指针移动超过该距离才视为拖动，否则仍是点击 */
-const DRAG_THRESHOLD = 4;
 /** 锚点到视口边缘的最小留白 */
 const EDGE = 8;
 
 function loadState(): MiniState {
   try {
     const v = localStorage.getItem(STATE_KEY);
-    return v === "hidden" || v === "pinned" ? v : "open";
-  } catch { return "open"; }
+    // 新用户进入工具全屏时先保留完整工作区。已明确选择展开／常驻时照旧。
+    return v === "pinned" || v === "open" ? v : "hidden";
+  } catch { return "hidden"; }
 }
 
 /** 锚点：距视口右、下边缘的距离（窗口缩放后仍贴住同一角） */
@@ -61,11 +63,10 @@ const DEFAULT_ANCHOR: Anchor = { right: 16, bottom: 16 };
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(Math.max(v, lo), Math.max(lo, hi));
 }
-function clampAnchor(a: Anchor): Anchor {
-  return {
-    right: clamp(a.right, EDGE, window.innerWidth - 120),
-    bottom: clamp(a.bottom, EDGE, window.innerHeight - 120),
-  };
+function clampAnchor(a: Anchor, w = 1, h = 1): Anchor {
+  const right = clamp(a.right, EDGE, window.innerWidth - w - EDGE);
+  const bottom = clamp(a.bottom, EDGE, window.innerHeight - h - EDGE);
+  return right === a.right && bottom === a.bottom ? a : { right, bottom };
 }
 function loadAnchor(key: string): Anchor {
   try {
@@ -78,132 +79,46 @@ function saveAnchor(key: string, a: Anchor) {
   try { localStorage.setItem(key, JSON.stringify(a)); } catch { /* 存储不可用时只在本次生效 */ }
 }
 
-/** 拖动：指针按下后超过阈值才开始移动；移动中直接写 DOM（不走 React 重渲染），松手后换算回锚点并保存 */
+/** 投影与位置持久化在宿主，指针事务不依赖 React，也不订阅消息流。 */
 function useAnchorDrag(anchor: Anchor, setAnchor: (a: Anchor) => void, storageKey: string) {
   const ref = useRef<HTMLElement | null>(null) as MutableRefObject<HTMLElement | null>;
-  const drag = useRef<{ id: number; sx: number; sy: number; left: number; top: number; w: number; h: number; moved: boolean } | null>(null);
-  /** 刚结束一次拖动：紧随其后的 click 不应触发（胶囊拖动松手不展开） */
+  const drag = useRef<ReturnType<typeof dragMini> | null>(null);
   const justDragged = useRef(false);
+  useLayoutEffect(() => () => drag.current?.cancel(), []);
 
-  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
-    if (e.button !== 0) return;
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement> | PointerEvent) => {
     const el = ref.current;
-    if (!el) return;
-    // 标题栏里的按钮、输入框仍照常响应，不参与拖动
-    const hit = (e.target as HTMLElement).closest("button, input, textarea, select, a, [data-no-drag]");
+    if (!el || e.button !== 0 || !e.isPrimary || drag.current || !(e.currentTarget instanceof HTMLElement)) return;
+    const hit = (e.target as Element).closest("button, input, textarea, select, a, [data-no-drag]");
     if (hit && hit !== el) return;
-    const r = el.getBoundingClientRect();
-    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, left: r.left, top: r.top, w: r.width, h: r.height, moved: false };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    // 标题拖动不能让浏览器先将焦点从草稿框转到 body；否则取消时选区还在却不能接着写。
+    if (el !== e.currentTarget && el.contains(document.activeElement)) e.preventDefault();
+    justDragged.current = false;
+    drag.current = dragMini(el, e.currentTarget, e, (suppressClick, r) => {
+      drag.current = null;
+      justDragged.current = suppressClick;
+      if (!r) return;
+      const next = clampAnchor({right:window.innerWidth - r.right, bottom:window.innerHeight - r.bottom}, r.width, r.height);
+      setAnchor(next);
+      saveAnchor(storageKey, next);
+    });
   };
-  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
-    const d = drag.current;
-    const el = ref.current;
-    if (!d || !el || d.id !== e.pointerId) return;
-    const dx = e.clientX - d.sx;
-    const dy = e.clientY - d.sy;
-    if (!d.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-    d.moved = true;
-    el.classList.add("is-dragging");
-    el.style.left = `${clamp(d.left + dx, EDGE, window.innerWidth - d.w - EDGE)}px`;
-    el.style.top = `${clamp(d.top + dy, EDGE, window.innerHeight - d.h - EDGE)}px`;
-    el.style.right = "auto";
-    el.style.bottom = "auto";
-  };
-  const finish = (e: ReactPointerEvent<HTMLElement>) => {
-    const d = drag.current;
-    const el = ref.current;
-    if (!d || d.id !== e.pointerId) return;
-    drag.current = null;
-    if (!d.moved || !el) return;
-    el.classList.remove("is-dragging");
-    const r = el.getBoundingClientRect();
-    const next = clampAnchor({ right: window.innerWidth - r.right, bottom: window.innerHeight - r.bottom });
-    // 清掉手写的定位，交还给 React 的锚点样式
-    el.style.left = "";
-    el.style.top = "";
-    el.style.right = "";
-    el.style.bottom = "";
-    justDragged.current = true;
-    window.setTimeout(() => { justDragged.current = false; }, 0);
-    setAnchor(next);
-    saveAnchor(storageKey, next);
-  };
-
   return {
-    ref,
-    justDragged,
+    ref, justDragged,
     style: { right: anchor.right, bottom: anchor.bottom } as const,
-    handlers: { onPointerDown, onPointerMove, onPointerUp: finish, onPointerCancel: finish },
+    handlers: {
+      onPointerDown,
+      onPointerMove: (e: ReactPointerEvent<HTMLElement> | PointerEvent) => drag.current?.move(e),
+      onPointerUp: (e: ReactPointerEvent<HTMLElement> | PointerEvent) => drag.current?.up(e),
+    },
   };
-}
-
-type MiniItem =
-  | { kind: "user"; messageId: number; sessionId: number; key: string; text: string; atts: AttachmentInfo[] }
-  | { kind: "ai"; key: string; text: string }
-  | { kind: "tools"; key: string; count: number; last: string }
-  | { kind: "image"; key: string; url: string; title: string }
-  | { kind: "error"; key: string; text: string };
-
-/** 主线程消息 → 小窗条目：工具调用按段合并，思考 / 工具结果 / 系统消息不展示 */
-function buildItems(messages: MessageOut[]): MiniItem[] {
-  const out: MiniItem[] = [];
-  let tools = 0;
-  let toolsKey = "";
-  let lastTool = "";
-  const flushTools = () => {
-    if (tools > 0) out.push({ kind: "tools", key: toolsKey, count: tools, last: lastTool });
-    tools = 0;
-  };
-  for (const m of messages) {
-    if (m.thread_id != null) continue;
-    const content = (m.content ?? {}) as Record<string, unknown>;
-    if (m.sender_type === "user") {
-      flushTools();
-      const text = msgText(m.content).trim();
-      const atts = attachmentsOf(content);
-      if (text || atts.length > 0) out.push({ kind: "user", key: `u${m.id}`, text, atts, messageId: m.id, sessionId: m.session_id });
-      continue;
-    }
-    if (m.sender_type !== "agent") continue;
-    if (m.msg_type === "tool_call") {
-      // 建议工具只为生成建议卡，不计入「执行了 N 个操作」
-      if (content.tool === "suggest_next_task" || content.tool === "SuggestNextTask") continue;
-      if (tools === 0) toolsKey = `t${m.id}`;
-      tools++;
-      lastTool = typeof content.tool === "string" ? content.tool : "";
-      continue;
-    }
-    if (m.msg_type === "text" && !content.thinking) {
-      const text = msgText(m.content).trim();
-      if (!text) continue;
-      flushTools();
-      out.push({ kind: "ai", key: `a${m.id}`, text });
-      continue;
-    }
-    if (m.msg_type === "error") {
-      flushTools();
-      out.push({ kind: "error", key: `e${m.id}`, text: msgText(m.content).trim() || "执行出错" });
-      continue;
-    }
-    // 工具产出的截图（浏览器 / 桌面）：小窗里以缩略图呈现，点击放大
-    if (m.msg_type === "tool_result") {
-      const img = (content.image ?? null) as { url?: unknown; title?: unknown } | null;
-      if (img && typeof img.url === "string" && img.url) {
-        flushTools();
-        out.push({ kind: "image", key: `i${m.id}`, url: img.url, title: typeof img.title === "string" ? img.title : "截图" });
-      }
-    }
-  }
-  flushTools();
-  return out.slice(-MAX_ITEMS);
 }
 
 function isImageAtt(a: AttachmentInfo): boolean {
   return a.type === "image" || (a.mime_type ?? "").startsWith("image/");
 }
 
-export function MiniChat() {
+export function MiniChat({native=false}:{native?:boolean}) {
   const [state, setState] = useState<MiniState>(loadState);
   const setMini = (next: MiniState) => {
     setState(next);
@@ -211,14 +126,15 @@ export function MiniChat() {
   };
   const currentSessionId = useChatStore((s) => s.currentSessionId);
   const session = useCurrentSession();
-  const messages = useChatStore((s) => s.messages);
+  const open = state !== "hidden";
+  const messages = useChatStore((s) => open ? s.messages : null);
   const isRunning = useChatStore((s) => s.isRunning || s.runningTurnId != null);
-  const turnStatus = useChatStore((s) => s.turnStatus);
+  const turnStatus = useChatStore((s) => open ? s.turnStatus : null);
   /** 运行中的工具数（实时）：工具结果落库前也能看到「正在执行」 */
-  const liveTools = useChatStore((s) => Object.keys(s.runningToolResults).length);
-  const queued = useChatStore((s) => s.queuedInputs.length);
-  const streamText = useMergedStreamText();
-  const items = useMemo(() => buildItems(messages), [messages]);
+  const liveTools = useChatStore((s) => open ? Object.keys(s.runningToolResults).length : 0);
+  const queued = useChatStore((s) => open ? s.queuedInputs.length : 0);
+  const streamText = useMergedStreamText(open && isRunning);
+  const items = useMemo(() => messages ? miniHistory(messages,MAX_ITEMS,msgText,attachmentsOf) : [], [messages]);
   const shownStream = useMemo(() => (isRunning ? rewriteDsmlForStream(streamText) : ""), [isRunning, streamText]);
 
   const [input, setInput] = useState("");
@@ -228,7 +144,29 @@ export function MiniChat() {
   const [winAnchor, setWinAnchor] = useState<Anchor>(() => loadAnchor(WIN_ANCHOR_KEY));
   const [pillAnchor, setPillAnchor] = useState<Anchor>(() => loadAnchor(PILL_ANCHOR_KEY));
   const winDrag = useAnchorDrag(winAnchor, setWinAnchor, WIN_ANCHOR_KEY);
-  const pillDrag = useAnchorDrag(pillAnchor, setPillAnchor, PILL_ANCHOR_KEY);
+  const [docked, setDocked] = useState(() => pillAnchor === DEFAULT_ANCHOR);
+  const [dock, setDock] = useState<HTMLElement | null>(null);
+  const moveFocus = useRef<"entry" | "box" | null>(null);
+  const pillDrag = useAnchorDrag(pillAnchor, (a) => {
+    setDocked(false);
+    setPillAnchor(a);
+  }, PILL_ANCHOR_KEY);
+
+  // 右栏由插件懒加载。仅等待首次挂载，不观察消息流，也不改变既有拖动锚点。
+  useLayoutEffect(() => {
+    if (!docked || currentSessionId == null) return;
+    const panel = document.querySelector(".app-pane-right");
+    if (!panel) return;
+    const attach = () => {
+      const target = panel.querySelector<HTMLElement>(".rp-chat-dock");
+      if (target) setDock(target);
+      return !!target;
+    };
+    if (attach()) return;
+    const observer = new MutationObserver(() => { if (attach()) observer.disconnect(); });
+    observer.observe(panel, {childList:true, subtree:true});
+    return () => observer.disconnect();
+  }, [currentSessionId, docked]);
 
   const rootRef = useRef<HTMLDivElement | null>(null) as MutableRefObject<HTMLDivElement | null>;
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -244,17 +182,29 @@ export function MiniChat() {
       if (f) setUnseen(false);
     },
   }));
-  const open = state !== "hidden";
+  useLayoutEffect(() => {
+    if (!open && moveFocus.current === "entry") pillDrag.ref.current?.focus({preventScroll:true});
+    if (open && moveFocus.current === "box") taRef.current?.focus({preventScroll:true});
+    moveFocus.current = null;
+  }, [open, pillDrag.ref]);
 
-  // 视口缩小后把锚点收回可视区（小窗与胶囊共用同一条规则）
-  useEffect(() => {
+  // 首次挂载与实际尺寸改变时按当前外框避让。不能把 380×540 的对话当成 120×120。
+  useLayoutEffect(() => {
+    const el = open ? rootRef.current : !docked ? pillDrag.ref.current : null;
+    if (!el) return;
     const onResize = () => {
-      setWinAnchor((a) => clampAnchor(a));
-      setPillAnchor((a) => clampAnchor(a));
+      const w = el.offsetWidth, h = el.offsetHeight;
+      if (w && h) (open ? setWinAnchor : setPillAnchor)((a) => clampAnchor(a, w, h));
     };
+    onResize();
+    const observer = new ResizeObserver(onResize);
+    observer.observe(el);
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open, docked, pillDrag.ref]);
 
   // 打开（非常驻）时：点击浮窗外部或 Esc 收回胶囊
   useEffect(() => {
@@ -266,7 +216,11 @@ export function MiniChat() {
       if ((t as HTMLElement | null)?.closest?.("[data-radix-popper-content-wrapper], [role='dialog']")) return;
       setMini("hidden");
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMini("hidden"); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (rootRef.current?.contains(document.activeElement)) moveFocus.current = "entry";
+      setMini("hidden");
+    };
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
     return () => {
@@ -308,6 +262,7 @@ export function MiniChat() {
     ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`;
   }, [input, open]);
 
+  const queueMessageMode = useUiStore((s) => s.queueMessageMode);
   if (currentSessionId == null) return null;
 
   const addFiles = async (files: File[]) => {
@@ -342,12 +297,11 @@ export function MiniChat() {
     openGallery(imgs.map((a) => ({ url: resolveFileUrl(a.url), name: a.filename, size: a.size })), Math.max(0, imgs.indexOf(list[idx])));
   };
 
-  const queueMessageMode = useUiStore((s) => s.queueMessageMode);
-
   const send = (deliveryOverride?: MessageDelivery) => {
     const text = input.trim();
     if (!text && atts.length === 0) return;
     const st = useChatStore.getState();
+    if (st.currentSessionId !== currentSessionId) return;
     const mode = normalizeDraftMode(session?.permission_mode);
     // 深度按会话隔离：会话记录（服务端持久化）优先，其次本会话草稿，最后才回落全局最近值
     const effort = session?.reasoning_effort
@@ -362,6 +316,7 @@ export function MiniChat() {
   };
   const stop = () => {
     const st = useChatStore.getState();
+    if (st.currentSessionId !== currentSessionId) return;
     if (st.isRunning) void st.cancelTurn();
     void st.stopSessionExecution();
   };
@@ -380,17 +335,29 @@ export function MiniChat() {
     || (liveTools > 0 ? `正在执行 ${liveTools} 个操作` : shownStream ? "处理中…" : "等待响应…");
 
   if (!open) {
-    return (
+    const inBar = docked && dock?.isConnected;
+    const show = (detail: number) => {
+      if (pillDrag.justDragged.current && detail !== 0) return;
+      if (detail === 0) moveFocus.current = "box";
+      setMini("open");
+    };
+    if (native) {
+      const button = <MiniEntryPort running={isRunning} grip={pillDrag.handlers}
+        anchor={inBar ? undefined : pillDrag.style}
+        element={(el) => { pillDrag.ref.current = el; }} open={show}/>;
+      return inBar && dock ? createPortal(button, dock) : button;
+    }
+    const entry = (
       <button
         ref={pillDrag.ref as RefObject<HTMLButtonElement>}
         type="button"
         className="mini-chat-pill"
-        style={pillDrag.style}
+        style={inBar ? undefined : pillDrag.style}
         onPointerDown={pillDrag.handlers.onPointerDown}
         onPointerMove={pillDrag.handlers.onPointerMove}
         onPointerUp={pillDrag.handlers.onPointerUp}
-        onPointerCancel={pillDrag.handlers.onPointerCancel}
-        onClick={() => { if (!pillDrag.justDragged.current) setMini("open"); }}
+        onClick={(e) => show(e.detail)}
+        aria-haspopup="dialog"
         aria-label="打开对话小窗（可拖动）"
       >
         <IconMessageSquare size={16} />
@@ -398,6 +365,8 @@ export function MiniChat() {
         {isRunning && <IconSpinner size={12} />}
       </button>
     );
+    const trigger = <Tooltip content="打开主对话，可拖出工具栏" side="bottom">{entry}</Tooltip>;
+    return inBar && dock ? createPortal(trigger, dock) : entry;
   }
 
   return (
@@ -408,12 +377,16 @@ export function MiniChat() {
       role="dialog"
       aria-label="主对话小窗"
     >
+      {native ? <MiniHeadPort title={session?.title || ""} running={isRunning}
+        grip={winDrag.handlers} queued={queued} pinned={state==="pinned"}
+        toggle={() => setMini(state==="pinned"?"open":"pinned")}
+        hide={() => { moveFocus.current = "entry"; setMini("hidden"); }}
+      /> : (
       <div
         className="mini-chat-head"
         onPointerDown={winDrag.handlers.onPointerDown}
         onPointerMove={winDrag.handlers.onPointerMove}
         onPointerUp={winDrag.handlers.onPointerUp}
-        onPointerCancel={winDrag.handlers.onPointerCancel}
       >
         <IconMessageSquare size={16} />
         <span className="mini-chat-title">{session?.title || "当前对话"}</span>
@@ -432,11 +405,15 @@ export function MiniChat() {
           </button>
         </Tooltip>
         <Tooltip content="收起" side="bottom">
-          <button type="button" className="ui-icon-btn mini-chat-btn" aria-label="收起对话小窗" onClick={() => setMini("hidden")}>
+          <button type="button" className="ui-icon-btn mini-chat-btn" aria-label="收起对话小窗" onClick={() => {
+            moveFocus.current = "entry";
+            setMini("hidden");
+          }}>
             <IconMinus size={15} />
           </button>
         </Tooltip>
       </div>
+      )}
       <div className="mini-chat-body" ref={bodyRef}>
         <div className="mini-chat-flow" ref={flowRef}>
           {items.length === 0 && !shownStream && (

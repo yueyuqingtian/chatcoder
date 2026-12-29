@@ -10,6 +10,8 @@
  */
 import { useEffect, useMemo, useState } from "react";
 
+import { ChangeListPort } from "../../plugins/TranscriptExtrasFiles";
+import { legacyExtras } from "../../plugins/TranscriptExtras";
 import { api, type FileChangeOut } from "../../api/client";
 import { useChatStore } from "../../store/chat";
 import { usePanelStore } from "../../store/panel";
@@ -27,10 +29,6 @@ import {
 } from "../icons";
 import { Button, Collapse, Dialog, Menu, Tooltip, type MenuEntry } from "../ui";
 import { FileBadge, splitFilePath } from "./FileBadge";
-
-/** 模块级 in-flight 去重：同一轮可能在消息流与折叠区同时挂载，只允许发一次请求。
- *  键为 `${turnId}:${整组签名}`——续跑轮并入后签名变化属于另一次请求，不能被旧请求挡住。 */
-const inflight = new Set<string>();
 
 /** 用户手动展开过的轮次：消息流是虚拟列表，卡片滚出视口再滚回会重新挂载——
  *  默认折叠后若不记住，用户点开看文件的卡片一滚动就会自己收起。 */
@@ -127,11 +125,13 @@ export function TurnChangesCard({ turnId, turnIds }: { turnId: number; turnIds?:
   useEffect(() => {
     const st = useChatStore.getState();
     if (st.turnChanges[turnId] !== undefined && st.turnChangesSig[turnId] === roundSig) return;
-    const key = `${turnId}:${roundSig}`;
-    if (inflight.has(key)) return;
-    inflight.add(key);
-    // roundSig 去掉基底轮就是额外的续跑轮：后端只接受额外轮，基底轮走 URL
-    void loadTurnChanges(turnId, roundSig.split(",").map(Number).slice(1)).finally(() => inflight.delete(key));
+    // 初次虚拟测量和高速划过的瞬态节点不发请求；预热和可见卡共用请求通道。
+    const owner = st.currentSessionId;
+    const timer = window.setTimeout(() => {
+      if (owner !== useChatStore.getState().currentSessionId) return;
+      void loadTurnChanges(turnId, roundSig.split(",").map(Number).slice(1), "visible");
+    }, 90);
+    return () => window.clearTimeout(timer);
   }, [turnId, roundSig, loadTurnChanges]);
 
   // 撤销顺序锁：只有最新有文件改动的轮次可撤销，更早的轮次要先撤销后面的。
@@ -254,9 +254,8 @@ export function ChangeListCard({ identity, files, root, onOpen, reportError, act
     return measured.reduce((acc, c) => ({ add: acc.add + c.additions, del: acc.del + c.deletions }), { add: 0, del: 0 });
   }, [files]);
   if (!files.length) return null;
-  const headFiles = files.slice(0, PAGE_SIZE);
-  const restFiles = files.slice(PAGE_SIZE);
-  const restCount = restFiles.length;
+  const legacy=legacyExtras();
+  const restCount=Math.max(0,files.length-PAGE_SIZE);
   const hasDesktop = typeof window !== "undefined" && !!window.chatcoderAPI;
 
   /** 用外部应用打开：桌面版走 IPC，网页调试环境由本机后端代开 */
@@ -300,7 +299,8 @@ export function ChangeListCard({ identity, files, root, onOpen, reportError, act
     }
   }
 
-  function menuEntries(rel: string, abs: string): MenuEntry[] {
+  function menuEntries(path: string, abs: string): MenuEntry[] {
+    const rel = path.replace(/\\/g, "/");
     const absKey = `${rel}|abs`;
     const relKey = `${rel}|rel`;
     const targets: OpenTarget[] = ["explorer", "idea", "terminal", "vscode"];
@@ -326,6 +326,16 @@ export function ChangeListCard({ identity, files, root, onOpen, reportError, act
         onSelect: () => void copyText(rel, relKey),
       },
     );
+    // 保留既有复制项使用 / 的约定；只有确实不同的 Windows 原文才提供无损副本。
+    if (rel !== path) {
+      const rawKey = path + "|raw";
+      entries.push({
+        key: "copy-raw",
+        label: copied === rawKey ? "已复制" : "复制原始路径",
+        icon: copied === rawKey ? <IconCheck size={iconSmall} /> : <IconCopy size={iconSmall} />,
+        onSelect: () => void copyText(path, rawKey),
+      });
+    }
     return entries;
   }
 
@@ -380,7 +390,7 @@ export function ChangeListCard({ identity, files, root, onOpen, reportError, act
                     <IconChevronDown size={iconSmall} />
                   </button>
                 }
-                entries={menuEntries(rel, abs)}
+                entries={menuEntries(c.path, abs)}
               />
             </span>
           )}
@@ -420,10 +430,24 @@ export function ChangeListCard({ identity, files, root, onOpen, reportError, act
           children 用函数——折叠时不构造文件行），此前是 `{!collapsed && …}` 条件渲染，
           点表头列表瞬间出现 / 消失。 */}
       <Collapse open={!collapsed} lazy>
-        {() => (
+        {() => !legacy ? (
+          <ChangeListPort key={identity} view={{
+            files,size:badgeSize,small:iconSmall,showAll,limit:PAGE_SIZE,
+            more:()=>setShowAll(value=>!value),
+            resolve:path=>{
+              const abs=toAbsPath(root,path);
+              return {
+                ...splitFilePath(path),
+                open:mode=>onOpen(path,mode),
+                show:()=>void openWith("explorer",abs),
+                menu:()=>menuEntries(path,abs),
+              };
+            },
+          }}/>
+        ) : (
           <div className="tcc-list">
-            {headFiles.map(renderRow)}
-            {restCount > 0 && <Collapse open={showAll} lazy>{() => restFiles.map(renderRow)}</Collapse>}
+            {files.slice(0,PAGE_SIZE).map(renderRow)}
+            {restCount > 0 && <Collapse open={showAll} lazy>{() => files.slice(PAGE_SIZE).map(renderRow)}</Collapse>}
 
             {restCount > 0 && (
               <div className="tcc-more">

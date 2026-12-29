@@ -11,589 +11,61 @@
 """
 from __future__ import annotations
 
-import asyncio
-import logging
-import os
 import re
-import subprocess
-import sys
 from pathlib import Path
-from typing import Awaitable, Callable, Literal
-
-from app.core.config import settings
-
-logger = logging.getLogger(__name__)
-
-LOCAL_TIMEOUT = 30
-NETWORK_TIMEOUT = 180
-# plan-522-2209：连接阶段短超时——只探一次 ls-remote，失败就立刻报错，
-# 不必等满 NETWORK_TIMEOUT 才把「连不上」告诉用户。
-CONNECT_TIMEOUT = 20
-MAX_DIFF_BYTES = 400_000
-MAX_NEW_FILE_BYTES = 256_000
-_UNMERGED = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
-
-
-class GitError(Exception):
-    """可直接展示给用户的错误（已是中文或 git 原文）。"""
-
-
-ProgressCb = Callable[[str], Awaitable[None]]
-
-# 模块级活跃同步进程表：支持前端点击「取消」时主动 kill 挂起的 git 网络子进程，避免残留锁住 index.lock
-_ACTIVE_SYNC_PROCS: dict[str, asyncio.subprocess.Process] = {}
-_ACTIVE_SYNC_OPS: set[str] = set()
-_CANCELLED_SYNC_OPS: set[str] = set()
-
-# plan-522-2209：网络类 git 命令的 SSL 后端。
-#
-# 根因：Windows 上 git 默认用 schannel，经本机 HTTP 代理（127.0.0.1:7897）访问 GitHub 会在
-# TLS 握手阶段挂死——同一仓库 git pull 实测 357.7 秒才退出，加 `-c http.sslBackend=openssl`
-# 后 ls-remote 秒回。这里按配置给联网命令显式指定后端；本地命令不插入，避免无谓改变行为。
-_PROXY_ENV = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
-# git 配置里 http.proxy 的探测结果缓存：进程生命周期内极少变动，不必每次联网都跑一遍
-_git_http_proxy: bool | None = None
-
-
-def _git_config_has_proxy() -> bool:
-    """git 配置里是否已有 http.proxy（有代理但没设环境变量时，这是「要走代理」的唯一线索）。"""
-    global _git_http_proxy
-    if _git_http_proxy is None:
-        try:
-            r = subprocess.run(["git", "config", "--get", "http.proxy"],
-                               capture_output=True, timeout=5, text=True)
-            _git_http_proxy = r.returncode == 0 and bool(r.stdout.strip())
-        except (OSError, subprocess.SubprocessError):
-            _git_http_proxy = False
-    return _git_http_proxy
-
-
-async def _ssl_backend() -> str | None:
-    """按配置决定 `-c http.sslBackend` 的取值；None 表示不插入（走 git 默认）。
-
-    plan-522-2209：auto = 「Windows 且检测到代理」时用 openssl，其余平台/场景用 git 默认。
-    除环境变量外，项目自身的 http_proxy 配置与 git 的 http.proxy 同样算作「要走代理」——
-    桌面版常常只在设置中心填了代理，环境变量里并没有。
-    """
-    raw = (settings.git_ssl_backend or "auto").strip().lower()
-    if raw in ("default", "none", "off", "0"):
-        return None
-    if raw in ("schannel", "openssl"):
-        return raw
-    # auto（含无法识别的取值，按 auto 处理）
-    if sys.platform != "win32":
-        return None
-    if any(os.environ.get(k) for k in _PROXY_ENV) or (settings.http_proxy or "").strip():
-        return "openssl"
-    if await asyncio.to_thread(_git_config_has_proxy):
-        return "openssl"
-    return None
-
-
-async def _kill(proc: asyncio.subprocess.Process | None) -> None:
-    """结束子进程：超时后必须杀掉，否则卡住的 git 会常驻并持有 index.lock，阻塞之后所有操作。"""
-    if proc is None or proc.returncode is not None:
-        return
-    try:
-        proc.kill()
-        await proc.wait()
-    except ProcessLookupError:
-        pass
-
-
-async def _emit_progress(cb: ProgressCb, raw: bytes) -> None:
-    text = raw.decode("utf-8", errors="replace").strip()
-    if not text:
-        return
-    try:
-        await cb(text)
-    except Exception:  # 进度回调失败不能打断 git 本身
-        logger.debug("[git] 进度回调异常", exc_info=True)
-
-
-async def _pump(proc: asyncio.subprocess.Process, stdin: bytes | None, on_progress: ProgressCb) -> tuple[bytes, bytes]:
-    """流式版本：stdout 分块读完、stderr 逐行回调，最后等进程退出（communicate 做不到这件事）。
-
-    返回的 stderr 仍是原始字节（与 communicate 的行为一致，不改变错误文案）；
-    \r 只是额外拆出进度行喂给回调。
-    """
-    out_chunks: list[bytes] = []
-    err_chunks: list[bytes] = []
-    progress = b""
-
-    async def feed_stdin() -> None:
-        if proc.stdin is None:
-            return
-        try:
-            if stdin:
-                proc.stdin.write(stdin)
-                await proc.stdin.drain()
-            proc.stdin.close()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-
-    async def read_stdout() -> None:
-        while True:
-            chunk = await proc.stdout.read(65536)
-            if not chunk:
-                return
-            out_chunks.append(chunk)
-
-    async def read_stderr() -> None:
-        nonlocal progress
-        while True:
-            chunk = await proc.stderr.read(4096)
-            if not chunk:
-                break
-            err_chunks.append(chunk)
-            # git 的进度行用 \r 原地覆盖，按 \n 分行会把整段进度攒到最后才吐出
-            progress += chunk.replace(b"\r", b"\n")
-            *lines, progress = progress.split(b"\n")
-            for line in lines:
-                await _emit_progress(on_progress, line)
-        if progress:
-            await _emit_progress(on_progress, progress)
-            progress = b""
-
-    await asyncio.gather(feed_stdin(), read_stdout(), read_stderr())
-    await proc.wait()
-    return b"".join(out_chunks), b"".join(err_chunks)
-
-
-async def _run(
-    cwd: str, *args: str, timeout: int = LOCAL_TIMEOUT, stdin: bytes | None = None,
-    network: bool = False, on_progress: ProgressCb | None = None,
-    proc_key: str | None = None,
-) -> tuple[int, str, str]:
-    """执行 git 命令。
-
-    plan-522-2209：network=True 时（fetch / pull / push / ls-remote / clone）按配置在 `git` 与
-    子命令之间插入 `-c http.sslBackend=<backend>`；传 on_progress 时改为流式读取，
-    逐行回调 stderr，调用方能拿到「Receiving objects: 45%」这类进度。
-    proc_key 非空时登记到 _ACTIVE_SYNC_PROCS，便于 cancel_sync 主动终止。
-    """
-    if proc_key and proc_key in _CANCELLED_SYNC_OPS:
-        raise GitError("已取消同步操作")
-    env = dict(os.environ)
-    env.update({
-        "GIT_TERMINAL_PROMPT": "0",
-        "GCM_INTERACTIVE": "never",
-        "GIT_EDITOR": "true",
-        "GIT_PAGER": "cat",
-        "LC_ALL": "C.UTF-8",
-    })
-    cmd = ["git", "-c", "core.quotepath=off", "-c", "color.ui=never", "--no-pager"]
-    if network:
-        backend = await _ssl_backend()
-        if backend:
-            cmd += ["-c", f"http.sslBackend={backend}"]
-    if proc_key and proc_key in _CANCELLED_SYNC_OPS:
-        raise GitError("已取消同步操作")
-    cmd += list(args)
-    proc = None
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd, cwd=cwd, env=env,
-            stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        )
-        if proc_key:
-            _ACTIVE_SYNC_PROCS[proc_key] = proc
-            if proc_key in _CANCELLED_SYNC_OPS:
-                await _kill(proc)
-                raise GitError("已取消同步操作")
-        if on_progress is None:
-            out, err = await asyncio.wait_for(proc.communicate(stdin), timeout=timeout)
-        else:
-            out, err = await asyncio.wait_for(_pump(proc, stdin, on_progress), timeout=timeout)
-    except asyncio.CancelledError:
-        await _kill(proc)
-        raise
-    except asyncio.TimeoutError:
-        await _kill(proc)
-        if proc_key and proc_key in _CANCELLED_SYNC_OPS:
-            raise GitError("已取消同步操作") from None
-        raise GitError(f"git 命令超时（>{timeout}s），可能是网络或凭据问题") from None
-    except FileNotFoundError:
-        raise GitError("系统未安装 git，请先安装后再使用 Git 功能") from None
-    except OSError as e:
-        raise GitError(f"git 执行失败：{e}") from None
-    finally:
-        if proc_key:
-            _ACTIVE_SYNC_PROCS.pop(proc_key, None)
-            if proc_key not in _ACTIVE_SYNC_OPS:
-                _CANCELLED_SYNC_OPS.discard(proc_key)
-    if proc_key and proc_key in _CANCELLED_SYNC_OPS and (proc.returncode or 0) != 0:
-        raise GitError("已取消同步操作")
-    return proc.returncode or 0, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
-
-
-async def _must(
-    cwd: str, *args: str, timeout: int = LOCAL_TIMEOUT, stdin: bytes | None = None,
-    network: bool = False, on_progress: ProgressCb | None = None,
-    proc_key: str | None = None,
-) -> str:
-    rc, out, err = await _run(cwd, *args, timeout=timeout, stdin=stdin, network=network,
-                              on_progress=on_progress, proc_key=proc_key)
-    if rc != 0:
-        raise GitError((err or out).strip() or f"git {args[0]} 失败（退出码 {rc}）")
-    return out
-
-
-def _safe_rel(path: str) -> str:
-    """仓库内相对路径校验：拒绝空串、绝对路径、盘符与上级引用。"""
-    norm = path.replace("\\", "/").strip()
-    if not norm or norm.startswith("/") or re.match(r"^[A-Za-z]:", norm) or ".." in norm.split("/"):
-        raise GitError(f"非法路径：{path}")
-    return norm
-
-
-def _safe_paths(paths: list[str]) -> list[str]:
-    if not paths:
-        raise GitError("请先选择文件")
-    return [_safe_rel(p) for p in paths]
-
-
-# ── 多仓库识别（plan-20261019-git-multirepo）────────────────────────────────
-#
-# 同一个工作目录下常有多个独立仓库（如 frontend/ 与 backend/，根目录本身不是仓库），
-# 此前 Git 面板只认根目录，这种布局直接报「不是 Git 仓库」。这里统一识别项目内的仓库，
-# 面板与接口按「相对项目根的子目录」（repo 参数）指定操作哪个仓库。
-
-# 扫描时跳过的目录：依赖、构建产物、虚拟环境（与 worktree_service 的候选扫描一致）
-_SCAN_SKIP = {
-    "node_modules", "dist", "build", "target", "out", "venv", ".venv", "env",
-    "__pycache__", "vendor", "bin", "obj",
-}
-# 向下扫描的层数：覆盖 frontend/、backend/ 与 apps/web、services/api 这两类常见布局
-REPO_SCAN_DEPTH = 2
-
-
-def has_git(path: Path) -> bool:
-    """目录下有 .git（普通仓库是目录，子模块与工作树是文件）即视为仓库根。"""
-    try:
-        return (path / ".git").exists()
-    except OSError:
-        return False
-
-
-def find_nested_repos(root: Path, depth: int = REPO_SCAN_DEPTH) -> list[Path]:
-    """root 之下（不含 root）的仓库根目录：逐层扫描，找到仓库就不再深入它。"""
-    found: list[Path] = []
-    level = [root]
-    for _ in range(max(0, depth)):
-        nxt: list[Path] = []
-        for d in level:
-            try:
-                children = sorted((p for p in d.iterdir() if p.is_dir()), key=lambda p: p.name.lower())
-            except OSError:
-                continue
-            for child in children:
-                if child.name.startswith(".") or child.name in _SCAN_SKIP:
-                    continue
-                if has_git(child):
-                    found.append(child)
-                else:
-                    nxt.append(child)
-        level = nxt
-    # 按相对路径排序：下拉列表与工作树候选的顺序稳定、可预期（apps/web 排在 backend 前）
-    return sorted(found, key=lambda p: p.relative_to(root).as_posix().lower())
-
-
-def _rel_of(root: Path, path: Path) -> str:
-    try:
-        return path.relative_to(root).as_posix()
-    except ValueError:
-        return path.as_posix()
-
-
-async def repo_dirs(root_path: str) -> list[tuple[str, str]]:
-    """项目内的仓库列表 [(相对路径, 绝对路径)]，根仓库的相对路径为空串、排在最前。
-
-    项目目录本身位于某个仓库内部（打开的是仓库的子目录）时按单仓库处理，返回 [("", 项目目录)]。
-    """
-    root = Path(root_path)
-    if not root_path or not root.is_dir():
-        raise GitError("项目目录不存在")
-    out: list[tuple[str, str]] = []
-    if has_git(root):
-        out.append(("", str(root)))
-    else:
-        rc, top, _ = await _run(str(root), "rev-parse", "--show-toplevel")
-        if rc == 0 and top.strip():
-            return [("", str(root))]
-    out.extend((_rel_of(root, p), str(p)) for p in find_nested_repos(root))
-    return out
-
-
-def repo_dir(project_path: str, repo: str | None) -> str:
-    """接口里的 repo（相对项目根的子目录）→ 仓库目录；空值表示项目根（单仓库项目即仓库本身）。"""
-    if not repo or not str(repo).strip() or str(repo).strip() in (".", "/"):
-        return project_path
-    rel = _safe_rel(str(repo).strip().strip("/"))
-    path = Path(project_path) / rel
-    if not path.is_dir() or not has_git(path):
-        raise GitError(f"仓库不存在：{repo}")
-    return str(path)
-
-
-async def _repo_summary(rel: str, path: str) -> dict | None:
-    """仓库下拉列表的一行：名称、分支、领先 / 落后、改动数（一次 git status 取齐）。"""
-    rc, out, _ = await _run(path, "status", "--porcelain=v2", "--branch", "--untracked-files=normal")
-    if rc != 0:
-        return None
-    branch, detached, ahead, behind, changes = None, False, 0, 0, 0
-    for line in out.splitlines():
-        if line.startswith("# branch.head "):
-            head = line[len("# branch.head "):].strip()
-            detached = head == "(detached)"
-            branch = None if detached else head
-        elif line.startswith("# branch.ab "):
-            m = re.match(r"# branch\.ab \+(\d+) -(\d+)", line)
-            if m:
-                ahead, behind = int(m.group(1)), int(m.group(2))
-        elif line and not line.startswith("#"):
-            changes += 1
-    return {
-        "rel": rel, "name": Path(path).name, "path": path.replace("\\", "/"),
-        "is_root": rel == "", "branch": branch, "detached": detached,
-        "ahead": ahead, "behind": behind, "changes": changes,
-    }
-
-
-async def discover_repos(root_path: str) -> list[dict]:
-    """识别项目内的全部仓库（根仓库在前），每个带分支与改动数，供面板的仓库切换列表使用。"""
-    dirs = await repo_dirs(root_path)
-    rows = await asyncio.gather(*(_repo_summary(rel, p) for rel, p in dirs))
-    return [r for r in rows if r]
-
-
-async def status_all(root_path: str) -> dict:
-    """汇总项目内全部仓库的状态：路径带仓库前缀（相对项目根），与会话改动记录口径一致。
-
-    给工具卡等「按项目看改动」的地方用：多仓库项目此前直接报「不是 Git 仓库」，工具卡里看不到改动。
-    """
-    dirs = await repo_dirs(root_path)
-    results = await asyncio.gather(*(status(p) for _rel, p in dirs), return_exceptions=True)
-    merged: dict = {"repos": [], "staged": [], "unstaged": [], "untracked": [], "conflicts": []}
-    first: dict | None = None
-    for (rel, _p), st in zip(dirs, results):
-        if isinstance(st, BaseException):
-            continue
-        first = first or st
-        prefix = f"{rel}/" if rel else ""
-        merged["repos"].append({"rel": rel, "branch": st.get("branch"), "clean": st.get("clean")})
-        for key in ("staged", "unstaged", "untracked", "conflicts"):
-            for e in st.get(key) or []:
-                old = e.get("old_path")
-                merged[key].append(_entry(prefix + e["path"], e["code"], (prefix + old) if old else None))
-    if first is None:
-        raise GitError("当前项目不是 Git 仓库（可在终端执行 git init 后再使用）")
-    single = len(merged["repos"]) == 1
-    merged.update({
-        "root": root_path, "branch": first.get("branch") if single else None,
-        "detached": bool(first.get("detached")) if single else False,
-        "upstream": first.get("upstream") if single else None,
-        "ahead": sum(int(r.get("ahead") or 0) for r in results if isinstance(r, dict)),
-        "behind": sum(int(r.get("behind") or 0) for r in results if isinstance(r, dict)),
-        "oid": first.get("oid") if single else None, "state": "normal",
-        "clean": not any(merged[k] for k in ("staged", "unstaged", "untracked", "conflicts")),
-    })
-    return merged
-
-
-# ── 未提交改动的增删行数（plan-20261019-toolcard-v2）─────────────────────────────
-#
-# 工具卡 Git 栏的「更改 +N −M」：当前分支上所有未提交改动的行数合计——已暂存 + 未暂存相对 HEAD，
-# 再加上未跟踪的新文本文件（整文件算新增，与「提交时会新增多少行」的直觉一致）。
-
-# 统计未跟踪文件时的上限：文件数、单文件大小（超过的不数，避免被构建产物 / 日志拖慢）
-_STAT_UNTRACKED_MAX_FILES = 300
-_STAT_UNTRACKED_MAX_BYTES = 1_000_000
-
-
-def _parse_numstat(out: str) -> tuple[int, int]:
-    """git diff --numstat 输出 → (新增行, 删除行)。二进制文件（- -）不计行数。"""
-    add = dele = 0
-    for line in out.splitlines():
-        cols = line.split("\t", 2)
-        if len(cols) < 3:
-            continue
-        a, d = cols[0], cols[1]
-        if a.isdigit():
-            add += int(a)
-        if d.isdigit():
-            dele += int(d)
-    return add, dele
-
-
-def _count_untracked_lines(root: str, files: list[str]) -> int:
-    """未跟踪文本文件的总行数（同步，放线程里跑）。二进制 / 过大 / 读不到的文件跳过。"""
-    total = 0
-    for rel in files[:_STAT_UNTRACKED_MAX_FILES]:
-        p = Path(root) / rel
-        try:
-            if not p.is_file() or p.stat().st_size > _STAT_UNTRACKED_MAX_BYTES:
-                continue
-            raw = p.read_bytes()
-        except OSError:
-            continue
-        if not raw or b"\x00" in raw[:8192]:
-            continue
-        total += raw.count(b"\n") + (0 if raw.endswith(b"\n") else 1)
-    return total
-
-
-async def _repo_diff_stat(rel: str, path: str) -> dict:
-    """一个仓库的卡片摘要：分支 / 领先落后 + 改动文件数 + 增删行数（两条 git 命令取齐）。"""
-    st = await status(path)  # porcelain v2 + 逐个未跟踪文件：分支、领先落后、各类改动文件一次到手
-    root = st["root"]
-    if await _has_head(root):
-        out = await _must(root, "diff", "HEAD", "--numstat", "--no-renames", "--no-ext-diff")
-        add, dele = _parse_numstat(out)
-    else:
-        # 还没有任何提交：已暂存（相对空树）与未暂存各算一次
-        a1, d1 = _parse_numstat(await _must(root, "diff", "--cached", "--numstat", "--no-renames", "--no-ext-diff"))
-        a2, d2 = _parse_numstat(await _must(root, "diff", "--numstat", "--no-renames", "--no-ext-diff"))
-        add, dele = a1 + a2, d1 + d2
-    # 末尾带 / 的未跟踪条目是内嵌的子仓库目录（多仓库项目里它们单独成仓，这里不重复计入）
-    untracked = [e["path"] for e in st["untracked"] if not e["path"].endswith("/")]
-    if untracked:
-        add += await asyncio.to_thread(_count_untracked_lines, root, untracked)
-    paths = {e["path"] for key in ("staged", "unstaged", "conflicts") for e in st[key]} | set(untracked)
-    files = len(paths)
-    return {
-        "rel": rel, "name": Path(path).name,
-        "branch": st["branch"], "detached": st["detached"], "oid": st["oid"],
-        "ahead": st["ahead"], "behind": st["behind"],
-        "files": files, "additions": add, "deletions": dele,
-    }
-
-
-async def diff_stat(root_path: str) -> dict:
-    """项目内全部仓库的卡片摘要（并列出各仓库，供多仓库项目分别展示）与改动合计。"""
-    dirs = await repo_dirs(root_path)
-    results = await asyncio.gather(*(_repo_diff_stat(rel, p) for rel, p in dirs), return_exceptions=True)
-    repos = [r for r in results if not isinstance(r, BaseException)]
-    if not repos:
-        raise GitError("当前项目不是 Git 仓库（可在终端执行 git init 后再使用）")
-    return {
-        "additions": sum(r["additions"] for r in repos),
-        "deletions": sum(r["deletions"] for r in repos),
-        "files": sum(r["files"] for r in repos),
-        "repos": repos,
-    }
-
-
-async def repo_root(path: str) -> str:
-    """返回仓库根目录；不是 Git 仓库时给出中文提示。"""
-    if not path or not Path(path).is_dir():
-        raise GitError("项目目录不存在")
-    rc, out, _ = await _run(path, "rev-parse", "--show-toplevel")
-    if rc != 0 or not out.strip():
-        raise GitError("当前项目不是 Git 仓库（可在终端执行 git init 后再使用）")
-    return out.strip()
-
-
-async def _has_head(root: str) -> bool:
-    rc, _, _ = await _run(root, "rev-parse", "--verify", "-q", "HEAD")
-    return rc == 0
-
-
-# ── 状态 ─────────────────────────────────────────────────────────────────────
-
-_STATUS_LETTER = {"M": "modified", "A": "added", "D": "deleted", "R": "renamed", "C": "copied", "T": "typechange", "U": "unmerged"}
-
-
-def _entry(path: str, code: str, old: str | None = None) -> dict:
-    return {"path": path, "code": code, "old_path": old}
-
-
-async def status(path: str) -> dict:
-    root = await repo_root(path)
-    # plan-20261017-frontend-polish：normal 会把未跟踪的整个目录折叠成一条（尾部带 /），
-    # 界面上就会把目录当成文件列出来；all 逐文件返回，只显示真正的文件。
-    out = await _must(root, "status", "--porcelain=v2", "--branch", "--untracked-files=all")
-    info: dict = {"branch": None, "detached": False, "upstream": None, "ahead": 0, "behind": 0, "oid": None}
-    staged: list[dict] = []
-    unstaged: list[dict] = []
-    untracked: list[dict] = []
-    conflicts: list[dict] = []
-    for line in out.splitlines():
-        if line.startswith("# branch.head "):
-            head = line[len("# branch.head "):].strip()
-            info["detached"] = head == "(detached)"
-            info["branch"] = None if info["detached"] else head
-        elif line.startswith("# branch.oid "):
-            info["oid"] = line[len("# branch.oid "):].strip()[:12]
-        elif line.startswith("# branch.upstream "):
-            info["upstream"] = line[len("# branch.upstream "):].strip()
-        elif line.startswith("# branch.ab "):
-            m = re.match(r"# branch\.ab \+(\d+) -(\d+)", line)
-            if m:
-                info["ahead"], info["behind"] = int(m.group(1)), int(m.group(2))
-        elif line.startswith("1 "):
-            parts = line.split(" ", 8)
-            xy, p = parts[1], parts[8]
-            if xy[0] != ".":
-                staged.append(_entry(p, xy[0]))
-            if xy[1] != ".":
-                unstaged.append(_entry(p, xy[1]))
-        elif line.startswith("2 "):
-            parts = line.split(" ", 9)
-            xy = parts[1]
-            p, _, orig = parts[9].partition("\t")
-            if xy[0] != ".":
-                staged.append(_entry(p, xy[0], orig or None))
-            if xy[1] != ".":
-                unstaged.append(_entry(p, xy[1], orig or None))
-        elif line.startswith("u "):
-            parts = line.split(" ", 10)
-            conflicts.append(_entry(parts[10], parts[1]))
-        elif line.startswith("? "):
-            untracked.append(_entry(line[2:], "?"))
-    state = "normal"
-    git_dir = Path(root) / ".git"
-    if (git_dir / "MERGE_HEAD").exists():
-        state = "merging"
-    elif (git_dir / "rebase-merge").exists() or (git_dir / "rebase-apply").exists():
-        state = "rebasing"
-    return {
-        "root": root, **info, "state": state,
-        "staged": staged, "unstaged": unstaged, "untracked": untracked, "conflicts": conflicts,
-        "clean": not (staged or unstaged or untracked or conflicts),
-    }
-
-
-# ── 差异 ─────────────────────────────────────────────────────────────────────
-
-async def diff(path: str, file: str, staged: bool = False) -> dict:
-    root = await repo_root(path)
-    rel = _safe_rel(file)
-    full = Path(root) / rel
-    # 未跟踪的新文件没有 diff：整文件作为新增内容展示
-    if not staged:
-        rc, out, _ = await _run(root, "ls-files", "--error-unmatch", "--", rel)
-        if rc != 0:
-            if not full.is_file():
-                return {"path": rel, "text": "", "truncated": False, "binary": False, "new": False}
-            # 只读上限字节：大文件不整体载入内存
-            with full.open("rb") as fh:
-                raw = fh.read(MAX_NEW_FILE_BYTES + 1)
-            if b"\x00" in raw[:8192]:
-                return {"path": rel, "text": "", "truncated": False, "binary": True, "new": True}
-            text = raw[:MAX_NEW_FILE_BYTES].decode("utf-8", errors="replace")
-            return {"path": rel, "text": text, "truncated": len(raw) > MAX_NEW_FILE_BYTES, "binary": False, "new": True}
-    args = ["diff", "--no-ext-diff", "-U3"]
-    if staged:
-        args.append("--cached")
-    args += ["--", rel]
-    out = await _must(root, *args)
-    if any(line.startswith("Binary files ") for line in out.splitlines()[:10]):
-        return {"path": rel, "text": "", "truncated": False, "binary": True, "new": False}
-    truncated = len(out.encode("utf-8")) > MAX_DIFF_BYTES
-    text = out.encode("utf-8")[:MAX_DIFF_BYTES].decode("utf-8", errors="ignore") if truncated else out
-    return {"path": rel, "text": text, "truncated": truncated, "binary": False, "new": False}
+from typing import Literal
+
+# 保留原导出路径。网络与修改操作不复用针对只读目录的快速路径。
+from .git_transport import (
+    CONNECT_TIMEOUT as CONNECT_TIMEOUT,
+    GitError as GitError,
+    LOCAL_TIMEOUT as LOCAL_TIMEOUT,
+    MAX_DIFF_BYTES as MAX_DIFF_BYTES,
+    MAX_NEW_FILE_BYTES as MAX_NEW_FILE_BYTES,
+    NETWORK_TIMEOUT as NETWORK_TIMEOUT,
+    ProgressCb as ProgressCb,
+    _ACTIVE_SYNC_OPS as _ACTIVE_SYNC_OPS,
+    _ACTIVE_SYNC_PROCS as _ACTIVE_SYNC_PROCS,
+    _CANCELLED_SYNC_OPS as _CANCELLED_SYNC_OPS,
+    _PROXY_ENV as _PROXY_ENV,
+    _UNMERGED as _UNMERGED,
+    _emit_progress as _emit_progress,
+    _git_config_has_proxy as _git_config_has_proxy,
+    _kill as _kill,
+    _must as _must,
+    _pump as _pump,
+    _run as _run,
+    _safe_paths as _safe_paths,
+    _safe_rel as _safe_rel,
+    _ssl_backend as _ssl_backend,
+)
+from .git_repository import (
+    REPO_SCAN_DEPTH as REPO_SCAN_DEPTH,
+    _SCAN_SKIP as _SCAN_SKIP,
+    _STATUS_LETTER as _STATUS_LETTER,
+    _STAT_UNTRACKED_MAX_BYTES as _STAT_UNTRACKED_MAX_BYTES,
+    _STAT_UNTRACKED_MAX_FILES as _STAT_UNTRACKED_MAX_FILES,
+    _count_untracked_lines as _count_untracked_lines,
+    _entry as _entry,
+    _has_head as _has_head,
+    _inspect_many as _inspect_many,
+    _listed_status as _listed_status,
+    _parse_numstat as _parse_numstat,
+    _rel_of as _rel_of,
+    _repo_diff_stat as _repo_diff_stat,
+    _repo_summary as _repo_summary,
+    _status_at as _status_at,
+    diff as diff,
+    diff_stat as diff_stat,
+    discover_repos as discover_repos,
+    find_nested_repos as find_nested_repos,
+    has_git as has_git,
+    repo_dir as repo_dir,
+    repo_dirs as repo_dirs,
+    repo_root as repo_root,
+    status as status,
+    status_all as status_all,
+)
 
 
 MAX_PATCH_BYTES = 200 * 1024
@@ -864,13 +336,29 @@ def _parse_refs(raw: str, remotes: set[str]) -> list[dict]:
     return refs
 
 
-async def log(path: str, limit: int = 40, skip: int = 0) -> list[dict]:
+async def _history_root(path: str) -> str | None:
+    """只供两个只读列表使用。与写路径分开，不缓存 HEAD，也不把空仓当成错误。"""
+    if not path or not Path(path).is_dir():
+        raise GitError("项目目录不存在")
+    rc, out, _ = await _run(path, "rev-parse", "--show-toplevel", "--revs-only", "HEAD")
+    if not rc:
+        lines = out.rstrip("\r\n").split("\n")
+        if lines[0].strip() and len(lines) == 1:
+            return None
+        if len(lines) == 2 and lines[0].strip() and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", lines[1]):
+            return lines[0].strip()
+    # 兼容格式异常、旧 Git 及原来的无仓库错误。
     root = await repo_root(path)
-    if not await _has_head(root):
+    return root if await _has_head(root) else None
+
+
+async def log(path: str, limit: int = 40, skip: int = 0) -> list[dict]:
+    root = await _history_root(path)
+    if root is None:
         return []
     limit = max(1, min(limit, 200))
     skip = max(0, min(skip, 100_000))
-    remotes = set((await _must(root, "remote")).split())
+    remotes: set[str] | None = None
     out = await _must(root, "log", f"-n{limit}", f"--skip={skip}", "--date=iso-strict",
                       "--pretty=format:%H%x1f%h%x1f%an%x1f%ad%x1f%s%x1f%P%x1f%D%x1e")
     rows: list[dict] = []
@@ -881,31 +369,17 @@ async def log(path: str, limit: int = 40, skip: int = 0) -> list[dict]:
         parts = rec.split("\x1f")
         if len(parts) < 7:
             continue
+        # 只有含斜线的装饰才可能命中 _parse_refs 的远端判定。请求内最多读一次本地配置。
+        if remotes is None and "/" in parts[6]:
+            remotes = set((await _must(root, "remote")).split())
         rows.append({
             "sha": parts[0], "short": parts[1], "author": parts[2], "date": parts[3], "subject": parts[4],
-            "parents": parts[5].split(), "refs": _parse_refs(parts[6], remotes),
+            "parents": parts[5].split(), "refs": _parse_refs(parts[6], remotes or set()),
         })
     return rows
 
 
-async def commit_detail(path: str, sha: str) -> dict:
-    """单个提交的元信息、完整提交信息与变更文件（含增删行数）。
-
-    merge 提交的 diff-tree 不输出文件（与 git log 的默认行为一致），这里如实标记 merge，由前端说明。
-    """
-    root = await repo_root(path)
-    ref = _commit_sha(sha)
-    meta = await _must(root, "show", "-s", "--date=iso-strict",
-                       "--pretty=format:%H%x1f%an%x1f%ae%x1f%ad%x1f%P%x1f%B", ref)
-    parts = meta.split("\x1f", 5)
-    if len(parts) < 6:
-        raise GitError("无法读取该提交")
-    full, author, email, date, parents_raw, body = parts
-    message = body.strip("\n")
-    parents = parents_raw.split()
-    base = ["diff-tree", "--root", "--no-commit-id", "-r", "--no-renames"]
-    numstat = await _must(root, *base, "--numstat", full)
-    names = await _must(root, *base, "--name-status", full)
+def _detail_files(names: str, numstat: str) -> list[dict]:
     counts: dict[str, tuple[int | None, int | None]] = {}
     for line in numstat.splitlines():
         cols = line.split("\t", 2)
@@ -920,6 +394,70 @@ async def commit_detail(path: str, sha: str) -> dict:
         p = cols[-1]
         add, dele = counts.get(p, (None, None))
         files.append({"path": p, "code": cols[0][:1], "additions": add, "deletions": dele})
+    return files
+
+
+def _raw_detail(raw: str) -> list[dict] | None:
+    """--no-renames 下每个 raw 头恰有一个对应的 numstat。不可配对则回到原命令。"""
+    names, stats, paths, counts = [], [], [], []
+    for line in raw.splitlines():
+        if not line:
+            continue
+        if line.startswith(":"):
+            header, delimiter, path = line.partition("\t")
+            fields = header.split()
+            if (not delimiter or len(fields) != 5 or fields[4] not in {"A", "M", "D", "T"}
+                    or "\t" in path or not path):
+                return None
+            names.append(fields[4] + "\t" + path)
+            paths.append(path)
+        else:
+            fields = line.split("\t", 2)
+            if len(fields) != 3 or any(v != "-" and not v.isdecimal() for v in fields[:2]):
+                return None
+            stats.append(line)
+            counts.append(fields[2])
+    if paths != counts:
+        return None
+    return _detail_files("\n".join(names), "\n".join(stats))
+
+
+async def _detail_record(root: str, ref: str) -> tuple[list[str], list[dict]]:
+    fmt = "--pretty=format:%H%x1f%an%x1f%ae%x1f%ad%x1f%P%x1f%B"
+    # 在一个提交对象上同时读取元数据、状态和行数。NUL 分隔完整正文（可含换行和 U+001F）。
+    rc, out, _ = await _run(
+        root, "diff-tree", "--root", "-r", "--always", "--no-renames", "--date=iso-strict",
+        fmt + "%x00", "--raw", "--numstat", ref,
+    )
+    if rc == 0:
+        meta, delimiter, raw = out.partition("\x00")
+        parts = meta.split("\x1f", 5)
+        if delimiter and len(parts) == 6 and parts[0].startswith(ref.lower()):
+            files = _raw_detail(raw)
+            if files is not None and not (files and len(parts[4].split()) > 1):
+                return parts, files
+    # 保留旧 Git、标签对象、异常格式和未知提交原错误语义。
+    meta = await _must(root, "show", "-s", "--date=iso-strict", fmt, ref)
+    parts = meta.split("\x1f", 5)
+    if len(parts) < 6:
+        raise GitError("无法读取该提交")
+    base = ["diff-tree", "--root", "--no-commit-id", "-r", "--no-renames"]
+    numstat = await _must(root, *base, "--numstat", parts[0])
+    names = await _must(root, *base, "--name-status", parts[0])
+    return parts, _detail_files(names, numstat)
+
+
+async def commit_detail(path: str, sha: str) -> dict:
+    """单个提交的元信息、完整提交信息与变更文件（含增删行数）。
+
+    merge 提交的 diff-tree 不输出文件（与 git log 的默认行为一致），这里如实标记 merge，由前端说明。
+    """
+    root = await repo_root(path)
+    ref = _commit_sha(sha)
+    parts, files = await _detail_record(root, ref)
+    full, author, email, date, parents_raw, body = parts
+    message = body.strip("\n")
+    parents = parents_raw.split()
     return {
         "sha": full, "short": full[:7], "author": author, "email": email, "date": date,
         "subject": message.split("\n", 1)[0].strip(), "message": message,
@@ -1072,8 +610,8 @@ def _stash_ref(index: int) -> str:
 
 async def stash_list(path: str) -> list[dict]:
     """列出当前仓库的全部贮藏记录。无提交或无贮藏时返回空列表。"""
-    root = await repo_root(path)
-    if not await _has_head(root):
+    root = await _history_root(path)
+    if root is None:
         return []
     # 使用 %aI 输出严格 ISO 日期而避免传 --date=iso-strict，否则 git 会把 %gd 里的 stash@{0} 改写成日期串
     out = await _must(root, "stash", "list", "--format=%gd%x1f%gs%x1f%aI%x1f%H")
@@ -1174,33 +712,32 @@ async def stash_drop(path: str, index: int = 0) -> dict:
     return {"ok": True, "output": out.strip() or f"已删除 {ref}"}
 
 
-async def stash_show(path: str, index: int = 0) -> dict:
-    """读取某条贮藏的文件列表与改动统计。"""
-    ref = _stash_ref(index)
-    root = await repo_root(path)
+async def _stash_record(root: str, ref: str) -> tuple[str, str, list[dict]]:
+    # stat 和 patch 保持 Git 的重命名规则；列表按原协议禁用重命名，不能合为同一组。
+    rc, data, _ = await _run(root, "stash", "show", "--stat", "--patch", "--include-untracked", ref)
+    if rc == 0 and "\x1b[" not in data:
+        stat, sep, patch = data.partition("\n\ndiff --git ")
+        if sep:
+            rc, raw, _ = await _run(
+                root, "stash", "show", "--raw", "--numstat",
+                "--no-renames", "--include-untracked", ref,
+            )
+            files = _raw_detail(raw) if rc == 0 else None
+            if files:
+                return stat, "diff --git " + patch, files
+    # 未识别补丁边界、自定义着色、旧 Git 等沿用原命令。
     stat_out = await _must(root, "stash", "show", "--stat", "--include-untracked", ref)
     names_out = await _must(root, "stash", "show", "--name-status", "--no-renames", "--include-untracked", ref)
     numstat_out = await _must(root, "stash", "show", "--numstat", "--no-renames", "--include-untracked", ref)
     patch = await _must(root, "stash", "show", "--patch", "--no-color", "--include-untracked", ref)
-    counts: dict[str, tuple[int | None, int | None]] = {}
-    for line in numstat_out.splitlines():
-        cols = line.split("\t", 2)
-        if len(cols) == 3:
-            a, d, p = cols
-            counts[p] = (None if a == "-" else int(a), None if d == "-" else int(d))
-    files: list[dict] = []
-    for line in names_out.splitlines():
-        cols = line.split("\t")
-        if len(cols) < 2:
-            continue
-        p = cols[-1]
-        add, dele = counts.get(p, (None, None))
-        files.append({
-            "path": p,
-            "code": cols[0][:1],
-            "additions": add,
-            "deletions": dele,
-        })
+    return stat_out, patch, _detail_files(names_out, numstat_out)
+
+
+async def stash_show(path: str, index: int = 0) -> dict:
+    """读取某条贮藏的文件列表与改动统计。"""
+    ref = _stash_ref(index)
+    root = await repo_root(path)
+    stat_out, patch, files = await _stash_record(root, ref)
     return {
         "ref": ref,
         "index": index,

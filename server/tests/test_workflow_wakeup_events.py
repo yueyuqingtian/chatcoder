@@ -220,24 +220,34 @@ async def test_broadcast_forwards_to_global_channel_without_unregistered_warning
     class _FakeWs:
         def __init__(self) -> None:
             self.sent: list[dict] = []
+            self.forwarded = asyncio.Event()
 
         async def send_text(self, raw: str) -> None:
             self.sent.append(json.loads(raw))
+            if len(self.sent) >= 2:
+                self.forwarded.set()
 
     fake = _FakeWs()
-    ws_module.manager._global_conns.add(fake)
+    manager = ws_module.ConnectionManager()
+    manager.connect_global(fake)
     try:
         with caplog.at_level(logging.WARNING, logger=ws_module.logger.name):
-            await ws_module.manager.broadcast(
-                sid, {"event": "workflow.wakeup", "payload": {"session_id": sid, "pending": True, "turn_id": None}},
-            )
+            for pending, turn_id in ((True, None), (False, 12)):
+                await manager.broadcast(
+                    sid, {"event": "workflow.wakeup",
+                          "payload": {"session_id": sid, "pending": pending, "turn_id": turn_id}},
+                )
+            # 广播只把消息放入每连接队列，真正下发由 SocketSender 独立完成。
+            await asyncio.wait_for(fake.forwarded.wait(), 3)
     finally:
-        ws_module.manager._global_conns.discard(fake)
-        ws_module.manager._buffers.pop(sid, None)
-        ws_module.manager._seqs.pop(sid, None)
+        manager.disconnect_global(fake)
 
     assert not [r for r in caplog.records if "未登记" in r.getMessage()]
-    assert fake.sent and fake.sent[0]["event"] == "workflow.wakeup"
+    assert [row["event"] for row in fake.sent] == ["workflow.wakeup", "workflow.wakeup"]
+    assert [(row["payload"]["pending"], row["payload"].get("turn_id")) for row in fake.sent] == [
+        (True, None), (False, 12)
+    ]
+    assert manager.snapshot()["connections"] == 0
     assert fake.sent[0]["payload"]["session_id"] == sid  # 全局通道注入 session_id，侧栏据此定位会话
 
 
@@ -246,5 +256,9 @@ def test_shared_events_and_client_handle_the_event():
     assert '{ event: "workflow.wakeup"; payload: { session_id: number; pending: boolean; turn_id?: number | null } }' in events
     ordered = events.split("export const ORDERED_EVENTS", 1)[1]
     assert '"workflow.wakeup"' in ordered  # 有序事件：断线补发时按序处理，待唤醒与接管不能颠倒
-    store = (_ROOT / "client" / "src" / "store" / "chat.ts").read_text(encoding="utf-8")
-    assert '"workflow.wakeup"' in store
+    store = _ROOT / "client" / "src" / "store"
+    session_events = (store / "chat.events.ts").read_text(encoding="utf-8")
+    global_events = (store / "chat.globalEvents.ts").read_text(encoding="utf-8")
+    assert 'event === "workflow.wakeup"' in session_events
+    assert "_onWorkflowWakeup(payload)" in session_events
+    assert 'ev.event === "workflow.wakeup"' in global_events

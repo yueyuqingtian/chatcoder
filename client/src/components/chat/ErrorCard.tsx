@@ -1,3 +1,4 @@
+import { ErrorView,legacyCards } from "../../plugins/MessageCardNotices";
 /** 统一错误卡片（plan-387-1825 C1；plan-20261009 E1 重做为紧凑单行）。
  *
  * 结构：一行头部（图标 +「标题 摘要」+ 右侧操作）+ 可折叠详情。
@@ -12,7 +13,7 @@
  *
  * 设计约束（AGENTS.md）：层次只用留白 / 字号字重 / 颜色表达，不引入左侧彩色竖线。
  */
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { IconCheck, IconChevron, IconCopy, IconToneBadge, IconX } from "../icons";
 import { Button } from "../ui/Button";
 import { Collapse } from "../ui/Collapse";
@@ -33,6 +34,10 @@ function clip(text: string, max = SUMMARY_MAX): string {
 function splitErrorText(text: string): { summary: string; detail: string | null } {
   const raw = text.trim();
   if (!raw) return { summary: "", detail: null };
+
+  // ApiError 是异常类名，不是原因。首行优先展示实际消息，详情与复制保留原文。
+  const api = /^ApiError:\s*([^\r\n]+)/.exec(raw);
+  if (api) return { summary: clip(api[1]), detail: raw };
 
   // 多行（堆栈 / 逐行报错）：首行作摘要；首行完整可见时详情只放其余行（保留原缩进），被截断时保留全文
   const nl = raw.indexOf("\n");
@@ -95,6 +100,7 @@ interface Props {
   title?: string;
   /** trailing 变体才提供的操作 */
   onRetry?: () => void;
+  retryLabel?: string;
   onClose?: () => void;
   /** 额外的类名（用于挂载点定位，如 .flow-error-card） */
   className?: string;
@@ -103,10 +109,13 @@ interface Props {
 }
 
 export const ErrorCard = memo(function ErrorCard({
-  text, title, onRetry, onClose, className, variant = "inline",
+  text, title, onRetry, retryLabel = "重试", onClose, className, variant = "inline",
 }: Props) {
   const [showDetail, setShowDetail] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copyError,setCopyError]=useState(false);
+  const timer=useRef(0),generation=useRef(0);
+  useEffect(()=>()=>{generation.current++;window.clearTimeout(timer.current);},[text]);
   const split = splitErrorText(text);
   const kind = title ? null : classify(text);
   const heading = title ?? kind?.title ?? "执行出错";
@@ -118,12 +127,24 @@ export const ErrorCard = memo(function ErrorCard({
     summary = lead;
     if (lead === detail.trim()) detail = null;
   }
-  const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => {
+  const copy = async () => {
+    const request=++generation.current;
+    setCopyError(false);
+    try{
+      if(!navigator.clipboard?.writeText)throw Error();
+      await navigator.clipboard.writeText(text);
+      if(generation.current!==request)return;
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    });
+      window.clearTimeout(timer.current);
+      timer.current=window.setTimeout(()=>setCopied(false),1500);
+    }catch{if(generation.current===request){setCopyError(true);setCopied(false);}}
   };
+  if(!legacyCards()){
+    const classes="turn-item turn-item-error"+(variant==="trailing"?" flow-error-card":"")+(className?" "+className:"");
+    return <ErrorView className={classes} view={{heading,summary:summary||text,detail,hint:kind?.hint,
+      retry:onRetry,retryLabel,dismiss:onClose,expanded:showDetail,toggle:()=>setShowDetail(open=>!open),
+      copied,copyError,copy:()=>void copy()}}/>;
+  }
   return (
     <div
       className={`turn-item turn-item-error${variant === "trailing" ? " flow-error-card" : ""}${className ? ` ${className}` : ""}`}
@@ -158,7 +179,7 @@ export const ErrorCard = memo(function ErrorCard({
             />
             {onRetry && (
               <Button type="button" size="xs" variant="ghost" onClick={onRetry}>
-                重试
+                {retryLabel}
               </Button>
             )}
             {onClose && <IconButton size="xs" icon={<IconX size={14} />} title="关闭" onClick={onClose} />}

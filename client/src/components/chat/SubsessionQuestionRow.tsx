@@ -21,6 +21,7 @@ import { ToolGlyph } from "../iconkit/ToolGlyphs";
 import { IconChevronRight } from "../icons";
 import { Button } from "../ui";
 import { Markdown } from "../ui/Markdown";
+import { InlinePort, JumpPort, QuestionPort, legacyExtras } from "../../plugins/TranscriptExtras";
 import { ChatCollapse } from "./ChatCollapse";
 import { toolLabel } from "./toolLabels";
 import { SUBSESSION_RESULT_TOOL, SUBAGENT_COMPLETION_TOOL, SUBAGENT_NOTICE_TOOLS, splitInlineMarks, type InlineSpan } from "../../utils/subsessionQuestion";
@@ -88,6 +89,23 @@ export const SubsessionQuestionRow = memo(function SubsessionQuestionRow({ leaf 
   const sourceName = isSubagent ? "子代理" : "子会话";
   // 头部命中但确实没有正文时给用户可读占位（解析层已不再回退整段原文，见 parseSubagentNotice）
   const body = leaf.output.trim() || "（无正文）";
+
+  if (!legacyExtras()) return (
+    <div className={"tc-node tc-sq" + (isResult ? " is-result" : "")}>
+      <QuestionPort tool={leaf.tool} failed={leaf.ok===false} expanded={expanded}
+        verb={verb} source={sourceName} title={title} toggle={()=>setExpanded(!expanded)}/>
+      <ChatCollapse open={expanded}>
+        <div className="tc-output">
+          {isResult
+            ? <div className="tc-sq-md"><Markdown>{body}</Markdown></div>
+            : <InlinePort text={body}/>}
+          {sourceId != null &&
+            <JumpPort label={isSubagent ? "打开执行过程" : "前往子会话"}
+              jump={isSubagent ? () => openSubagent(sourceId,title) : () => void switchSession(sourceId)}/>}
+        </div>
+      </ChatCollapse>
+    </div>
+  );
 
   return (
     <div className={"tc-node tc-sq" + (isResult ? " is-result" : "")}>

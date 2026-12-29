@@ -14,6 +14,7 @@ import { openGallery } from "../../store/gallery";
 import { usePanelStore } from "../../store/panel";
 import { useBrowserStore } from "../../store/browser";
 import { IconCamera, IconMonitor, IconGlobe } from "../icons";
+import { ShotPort, legacyExtras } from "../../plugins/TranscriptExtras";
 import { Tooltip } from "../ui";
 
 /** 预览高度固定（运行中占位与最终图同高）；宽度由截图比例推算，限定在 THUMB_MIN_W~THUMB_MAX_W 之间 */
@@ -82,6 +83,15 @@ export const ToolShotCard = memo(function ToolShotCard({ leaf, siblings }: {
       if (hit) store.setActiveTab(sid, hit.id);
     }
   };
+
+  if (!legacyExtras()) return (
+    <ShotPort screen={leaf.tool === "desktop_screenshot"}
+      label={running ? "正在截图…" : shotLabel(leaf.tool)}
+      source={source} hint={image?.page || source}
+      width={thumbStyle.width} height={thumbStyle.height}
+      image={image ? resolveFileUrl(image.url) : undefined}
+      inspect={openLarge} reveal={isBrowser && !running ? revealInBrowser : undefined}/>
+  );
 
   return (
     <div className="shot-card">

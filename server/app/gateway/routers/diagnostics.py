@@ -28,13 +28,21 @@ async def performance_snapshot():
     from app.gateway.ws import manager
     from app.services.message_window import stats
     from app.persistence.write_behind import queue
-    return {"websocket": manager.snapshot(), "message_window": dict(stats),
+    from app.core.http_stats import report
+    return {**report(), "websocket": manager.snapshot(), "message_window": dict(stats),
             "write_queue_pending": queue.pending_count}
 
 
 @router.get("/diagnostics", response_model=dict)
 async def diagnostics():
     """环境诊断：git、后端、模型连通、目录权限和数据库实例归属。"""
+    import asyncio
+    result = await asyncio.to_thread(_local_checks)
+    result["checkpoints"] = await _checkpoint_stats()
+    return result
+
+
+def _local_checks():
     result: dict = {"ok": True, "checks": {}}
     from app.persistence.database import database_info
     result["database"] = database_info()
@@ -73,8 +81,6 @@ async def diagnostics():
 
     result["ok"] = all(c.get("ok") for c in result["checks"].values())
 
-    # v2.2 (plan-88): 各项目工作区 .chatcoder/checkpoints 占用统计
-    result["checkpoints"] = await _checkpoint_stats()
     return result
 
 
@@ -95,8 +101,17 @@ async def _checkpoint_stats() -> list[dict]:
                 refs = await checkpoint_gc._referenced_ckpts(db)
         except Exception:
             refs = set()
-        for project in projects:
-            root = Path(project.path).resolve() / _CHECKPOINT_DIR
+        import asyncio
+        return await asyncio.to_thread(_inspect_roots, [p.path for p in projects], refs)
+    except Exception:
+        return stats
+
+
+def _inspect_roots(paths, refs):
+    stats = []
+    try:
+        for path in paths:
+            root = Path(path).resolve() / _CHECKPOINT_DIR
             if not root.exists():
                 continue
             files = [p for p in root.rglob("*") if p.is_file()]
@@ -106,7 +121,7 @@ async def _checkpoint_stats() -> list[dict]:
                 key = checkpoint_gc._path_key
                 orphan_count = sum(1 for p in files if key(p) not in refs)
             stats.append({
-                "workspace": project.path,
+                "workspace": path,
                 "file_count": len(files),
                 "size_mb": round(size / (1024 * 1024), 2),
                 "orphan_count": orphan_count,

@@ -3,6 +3,9 @@ import { useState, type ReactNode } from "react";
 import { Button, Collapse, DialogSection, InsetCard } from "../ui";
 import { IconChevronRight, IconFileText } from "../icons";
 import { splitFilePath } from "./FileBadge";
+import { UndoReviewPort } from "../../plugins/UndoReviewPort";
+import type { CompareFile } from "../../../../frontend/src/core/rollbackRows";
+const legacyReview = new URLSearchParams(window.location.search).get("legacy") === "1";
 
 export interface RollbackFileRow {
   path: string;
@@ -11,12 +14,16 @@ export interface RollbackFileRow {
   reason?: string | null;
 }
 
-export function RollbackFileGroups<T extends RollbackFileRow>({ files, renderDetail, showAction = true }: {
+export function RollbackFileGroups<T extends RollbackFileRow>({ files, renderDetail, showAction = true, read }: {
   files: T[];
   renderDetail?: (file: T) => ReactNode;
+  read?: (file: T) => CompareFile;
   showAction?: boolean;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  if (!legacyReview && (!renderDetail || read)) {
+    return <UndoReviewPort files={files} showAction={showAction} read={read} />;
+  }
   const groups = [
     { title: "保留文件", rows: files.filter((f) => f.conflict) },
     { title: "撤销改动", rows: files.filter((f) => !f.conflict) },

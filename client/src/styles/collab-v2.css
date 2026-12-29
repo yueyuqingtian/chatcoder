@@ -299,6 +299,27 @@
 }
 
 /* ── 角色管理与角色分工矩阵 ── */
+.co-legacy-finder, .co-legacy-finder > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.co-legacy-finder > :first-child {
+  flex: 1 1 13em;
+  max-width: 100%;
+  min-width: 0;
+}
+.co-legacy-roles, .co-legacy-roles .co-role-card-main {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.co-legacy-roles .co-role-badge {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+}
 .co-roles-grid {
   display: grid;
   gap: 10px;

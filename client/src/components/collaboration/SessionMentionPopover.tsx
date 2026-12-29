@@ -1,5 +1,8 @@
 /** plan-20261213-collab-v2：协作模式 @ 引用其他会话（常规会话 + 其他协作会话）选择器。 */
-import { useEffect, useState, type RefObject } from "react";
+import { useLayoutEffect, useState, type RefObject } from "react";
+import { mentionChoices, mentionLimit, mentionMaxSelected } from "../../../../frontend/src/core/roomMentions";
+import { MentionOptions } from "../../plugins/RoomMentions";
+import { legacyRoom } from "../../plugins/RoomRolesBridge";
 import { Badge, Button, Input, Switch } from "../ui";
 import { icon } from "./Common";
 import type { CollabSessionCandidate, SessionRefItem } from "./model";
@@ -44,49 +47,49 @@ export function SessionMentionContent({
   const [hits, setHits] = useState<CollabSessionCandidate[]>([]);
 
   const effectiveQuery = mode === "at" ? externalQuery : innerQuery;
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const listId = "co-" + roomId + "-mentions";
 
-  useEffect(() => {
+  // 切换关键词或范围时使输入框键盘候选和弹窗同时失效。不能只清掉视觉列表。
+  useLayoutEffect(() => {
+    setHits([]);
+    onHitsChange([]);
+    setFailed(false);
+    onActiveIdxChange(0);
     if (!open) {
       setInnerQuery("");
       return;
     }
-    let cancelled = false;
+    const ctrl = new AbortController();
     setLoading(true);
-    onActiveIdxChange(0);
     const timer = window.setTimeout(() => {
-      void botApi
-        .sessionCandidates({
-          room_id: roomId,
-          project_id: projectId,
-          all_projects: allProjects,
-          query: effectiveQuery.trim(),
-          include_archived: includeArchived,
-          limit: 30,
-        })
-        .then((rows) => {
-          if (cancelled) return;
-          setHits(rows);
-          onHitsChange(rows);
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setHits([]);
-          onHitsChange([]);
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
+      void botApi.sessionCandidates({
+        room_id: roomId, project_id: projectId, all_projects: allProjects, query: effectiveQuery.trim(),
+        include_archived: includeArchived, limit: mentionLimit,
+      }, ctrl.signal).then(rows => {
+        if (ctrl.signal.aborted) return;
+        const found = mentionChoices(rows, roomId, projectId, allProjects, includeArchived);
+        setHits(found);
+        onHitsChange(found);
+      }).catch(() => {
+        if (!ctrl.signal.aborted) setFailed(true);
+      }).finally(() => {
+        if (!ctrl.signal.aborted) setLoading(false);
+      });
     }, mode === "at" ? 90 : 140);
     return () => {
-      cancelled = true;
+      ctrl.abort();
       window.clearTimeout(timer);
     };
-  }, [open, mode, roomId, projectId, allProjects, includeArchived, effectiveQuery, onActiveIdxChange, onHitsChange]);
+  }, [open, mode, roomId, projectId, allProjects, includeArchived, effectiveQuery, retry, onActiveIdxChange, onHitsChange]);
 
   const isSelected = (item: CollabSessionCandidate) =>
     selected.some((s) => s.kind === item.kind && s.id === item.id);
 
+  const atLimit = selected.length >= mentionMaxSelected;
   function choose(item: CollabSessionCandidate) {
+    if (loading || !item || (atLimit && !isSelected(item))) return;
     onPick({
       kind: item.kind,
       id: item.id,
@@ -118,6 +121,11 @@ export function SessionMentionContent({
           autoFocus
           size="sm"
           aria-label="搜索历史会话"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-activedescendant={hits[activeIdx] ? listId + "-" + activeIdx : undefined}
           placeholder="搜索常规会话或协作会话标题…"
           value={innerQuery}
           clearable
@@ -128,7 +136,7 @@ export function SessionMentionContent({
               e.preventDefault();
               const next = (activeIdx + (e.key === "ArrowUp" ? -1 : 1) + hits.length) % hits.length;
               onActiveIdxChange(next);
-              listRef.current?.children[next]?.scrollIntoView({ block: "nearest" });
+              listRef.current?.querySelectorAll('[role="option"]')[next]?.scrollIntoView({ block: "nearest" });
             } else if (e.key === "Enter" && hits[activeIdx]) {
               e.preventDefault();
               choose(hits[activeIdx]);
@@ -180,10 +188,20 @@ export function SessionMentionContent({
         </div>
       </div>
 
+      {failed && <div className="wb-mention-note" role="alert">
+        会话列表加载失败
+        <Button size="xs" aria-label="重试会话查询" onClick={() => {
+          setRetry(n => n + 1);
+          if (mode === "at") onFocusInput?.();
+        }}>重试</Button>
+      </div>}
+      {!failed && atLimit && <div className="wb-mention-note" role="status">已引用 8 个会话，移除后可继续添加</div>}
       <div
         className="co-session-list"
         ref={listRef}
+        id={listId}
         role="listbox"
+        aria-multiselectable="true"
         aria-label="可引用的会话列表"
         aria-busy={loading}
         onMouseDown={(e) => {
@@ -191,9 +209,16 @@ export function SessionMentionContent({
         }}
       >
         {loading && <small className="co-file-empty">正在加载会话…</small>}
-        {!loading && !hits.length && <small className="co-file-empty">未找到可引用的其他会话</small>}
-        {!loading &&
-          hits.map((item, i) => {
+        {!loading && !failed && !hits.length && <small className="co-file-empty">未找到可引用的其他会话</small>}
+        {!loading && hits.length > 0 && (!legacyRoom() ? (
+          <MentionOptions id={listId} active={activeIdx} hover={onActiveIdxChange} pick={i => choose(hits[i])}
+            rows={hits.map(item => {
+              const picked = isSelected(item);
+              return { key: item.kind + ":" + item.id, title: item.title, summary: item.summary_hint,
+                project: allProjects ? item.project_name : "", archived: item.archived,
+                chosen: picked, disabled: atLimit && !picked, group: item.kind === "collaboration" };
+            })} />
+        ) : hits.map((item, i) => {
             const picked = isSelected(item);
             return (
               <Button
@@ -203,7 +228,10 @@ export function SessionMentionContent({
                 className={"co-session-opt" + (activeIdx === i ? " is-active" : "")}
                 variant="ghost"
                 role="option"
-                aria-selected={activeIdx === i}
+                id={listId + "-" + i}
+                tabIndex={-1}
+                aria-selected={picked}
+                aria-disabled={atLimit && !picked}
                 onMouseEnter={() => onActiveIdxChange(i)}
                 onClick={() => choose(item)}
               >
@@ -227,8 +255,9 @@ export function SessionMentionContent({
                 )}
               </Button>
             );
-          })}
+          }))}
       </div>
+      {hits.length === mentionLimit && <div className="wb-mention-note">显示前 {mentionLimit} 项，可继续输入关键词缩小范围</div>}
 
       <div className="co-session-pop-foot" aria-hidden>
         <span>↑↓ 选择</span>

@@ -88,8 +88,12 @@ def _apply(db, row: SubagentProfile, fields: dict) -> None:
 
 @router.get("")
 async def list_profiles(db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(SubagentProfile).options(defer(SubagentProfile.system_prompt))
-                              .order_by(SubagentProfile.id))
+    # 老库仍可能保留很大的工具列表。卡片不使用旧白名单，也不需要提示词正文。
+    result = await db.execute(
+        select(SubagentProfile)
+        .options(defer(SubagentProfile.system_prompt), defer(SubagentProfile.tools_whitelist))
+        .order_by(SubagentProfile.id)
+    )
     return [_to_out(row) for row in result.scalars()]
 
 

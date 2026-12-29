@@ -1,9 +1,9 @@
+import { useLayoutEffect } from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { initTheme } from "./store/theme";
 import { initUi, useUiStore } from "./store/ui";
 import { registerBuiltinPlugins } from "./plugins/builtin";
-import { loadExternalPlugins } from "./plugins/external";
 import { install as installPerfMetrics } from "./perf/metrics";
 import "./styles/fonts.css";
 import "./styles/global.css";
@@ -41,7 +41,6 @@ import "./styles/turn-changes.css";
 /* plan-156-619 S7：会话右上角综合工具卡（tcard- 前缀，避开工具树的 .tc-*）。 */
 import "./styles/toolcard.css";
 import "./styles/connector.css";
-import "./styles/debug.css";
 import "./styles/mascot.css";
 // plan-114-450：设置页统一排版的最后一层（模型页 / 记忆页 / 拓展页 / 弹窗按钮 / 全选态），必须最后加载
 import "./styles/settings-unify.css";
@@ -55,14 +54,18 @@ import "./styles/workbench.css";
 // plan-20261213-collab-v2：多账号额度、角色编排与 @会话浮层样式须在 conversation/workbench 之后、motion/focus 之前加载。
 import "./styles/collab-v2.css";
 // plan-20261212-1：跨页面的动效偏好和键盘焦点需要覆盖各模块的局部规则。
+import { watchMainActivity } from "./plugins/wakePreference";
+import { mountWorkbench } from "../../frontend/src";
+import "../../frontend/src/design/index.css";
 import "./styles/motion.css";
 import "./styles/focus.css";
 
 initTheme();
 initUi();
-// v19: 插件化——内置组件注册为 slot 插件 + 加载用户外挂插件
+// 只装入随本次构建审核通过的插件。
 registerBuiltinPlugins();
-void loadExternalPlugins();
+// 切换旧工作台仅影响布局，不能改变插件信任边界。
+const legacy = new URLSearchParams(window.location.search).get("legacy") === "1";
 // v1.1: 启动时拉取后端全局设置（todos/reasoning 显示开关等）
 void useUiStore.getState().refreshGlobalFlags();
 
@@ -74,4 +77,14 @@ try { diagnosticsOn = localStorage.getItem(DIAG_FLAG) === "1"; } catch { /* 存�
 if (import.meta.env.DEV || diagnosticsOn) installPerfMetrics();
 
 // v4.5: 移除 StrictMode — 双重 effect 放大 WS handler 重复注册等竞态
-ReactDOM.createRoot(document.getElementById("root")!).render(<App />);
+const root = document.getElementById("root")!;
+const ui = legacy ? null : mountWorkbench(root);
+const releasePower = legacy ? () => {} : watchMainActivity();
+const adapter = ReactDOM.createRoot(ui?.driver ?? root);
+// plan-20261216：只有真实入口首次提交后才撤掉 HTML 中独立的启动恢复界面。
+function Ready() {
+  useLayoutEffect(() => { root.removeAttribute("aria-busy"); }, []);
+  return null;
+}
+adapter.render(<><App bridge={ui?.bridge} /><Ready /></>);
+if (import.meta.hot) import.meta.hot.dispose(() => { releasePower(); adapter.unmount(); ui?.destroy(); });

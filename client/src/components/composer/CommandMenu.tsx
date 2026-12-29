@@ -1,3 +1,4 @@
+import { Commands } from "../../plugins/ComposerMenus";
 import { Fragment, forwardRef, type ReactNode } from "react";
 import { Button, Tooltip } from "../ui";
 import { IconBox, IconPlus, IconPuzzle } from "../icons";
@@ -16,7 +17,7 @@ const GROUP_LABELS = { cmd: "快捷命令", skill: "技能（$）", mcp: "连接
  *  plan-693-2868（P1）：「微应用」分组列已安装微应用；一个都没装时给空态与两个出口——
  *  ①「让 AI 创建」把创建诉求写进输入框（不替用户按发送）；②「去拓展里安装」跳拓展页。
  *  选中某个微应用只注入 chip，**不打开右侧面板**（产品要求：注入 ≠ 打开界面）。 */
-export const CommandMenu = forwardRef<HTMLDivElement, {
+export type CommandMenuProps = {
   items: CommandMenuItem[];
   index: number;
   listId: string;
@@ -29,7 +30,12 @@ export const CommandMenu = forwardRef<HTMLDivElement, {
   onCreateMicroApp: () => void;
   onInstallMicroApp: () => void;
   onClose: () => void;
-}>(function CommandMenu({
+};
+export const CommandMenu=forwardRef<HTMLDivElement,CommandMenuProps>(function CommandMenu(props,ref){
+  if(new URLSearchParams(location.search).get("legacy")==="1")return <LegacyCommand {...props} ref={ref}/>;
+  return <Commands source={props} port={ref}/>;
+});
+const LegacyCommand=forwardRef<HTMLDivElement,CommandMenuProps>(function LegacyCommand({
   items, index, listId, disabledMcpCount, microAppEmpty,
   onIndex, onPick, onManageExtensions, onCreateMicroApp, onInstallMicroApp, onClose,
 }, ref) {
@@ -57,7 +63,7 @@ export const CommandMenu = forwardRef<HTMLDivElement, {
           <Tooltip content="把创建诉求写进输入框，由 AI 生成微应用">
             <Button size="xs" variant="subtle" icon={<IconPlus size={12} />} onClick={onCreateMicroApp}>让 AI 创建</Button>
           </Tooltip>
-          <Tooltip content="打开设置 → 拓展，安装别人做好的微应用">
+          <Tooltip content="打开「拓展 → 微应用」，选择本地包或浏览社区">
             <Button size="xs" icon={<IconPuzzle size={12} />} onClick={onInstallMicroApp}>去拓展里安装</Button>
           </Tooltip>
         </div>

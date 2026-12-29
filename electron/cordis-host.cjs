@@ -21,6 +21,7 @@ const path = require("path");
 const os = require("os");
 const { pathToFileURL } = require("url");
 const { spawn } = require("child_process");
+const lifecycle = require("./cordis-install.cjs");
 
 /** 本软件实现的 dsh 协议版本：插件 `engines.dsh` 不满足时拒绝安装 */
 const HOST_DSH_VERSION = "0.2.0-rc.2";
@@ -173,12 +174,13 @@ function listPackageDirs(root) {
 }
 
 function readRegistry(root) {
+  const file = path.join(root, REGISTRY_FILE);
+  if (!fs.existsSync(file)) return { disabled: [] };
   try {
-    const data = JSON.parse(fs.readFileSync(path.join(root, REGISTRY_FILE), "utf-8"));
-    return { disabled: Array.isArray(data.disabled) ? data.disabled.map(String) : [] };
-  } catch {
-    return { disabled: [] };
-  }
+    const data = JSON.parse(fs.readFileSync(file, "utf-8"));
+    if (data && Array.isArray(data.disabled) && data.disabled.every(item => typeof item === "string")) return data;
+  } catch { /* 禁用状态不明时保留原记录，不按全启用处理。 */ }
+  throw Error("插件启停记录读取失败，请先核对 " + file);
 }
 
 function writeRegistry(root, registry) {
@@ -196,6 +198,35 @@ function normalizeToolResult(out) {
   return { text: JSON.stringify(out === undefined ? null : out) };
 }
 
+/** Cordis 没有可用的内部 ESM loader 时，裸模块名默认相对 loader 自身解析。
+ * 对安装包自带依赖，优先查插件自己的 node_modules，保留相对路径和 cordis: 的原解析。
+ * 兼容直接导出、明确子路径的 import/default 条件及 Node 默认的 CommonJS 入口。
+ */
+function installedEntry(dir, name) {
+  const match = /^(?:(@[a-zA-Z0-9_.-]+)\/)?([a-zA-Z0-9_-][a-zA-Z0-9_.-]*)(?:\/([a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*))?$/.exec(name);
+  if (!match) return;
+  const folder = path.resolve(dir, "node_modules", match[1] || "", match[2]);
+  const manifest = path.join(folder, "package.json");
+  if (!fs.existsSync(manifest)) return;
+  const pkg = JSON.parse(fs.readFileSync(manifest, "utf8"));
+  const key = match[3] ? "./" + match[3] : ".";
+  let item = pkg.exports;
+  if (item && typeof item === "object" && !Array.isArray(item) && Object.keys(item).some(k => k.startsWith("."))) {
+    item = item[key];
+  } else if (key !== ".") item = undefined;
+  while (item && typeof item === "object" && !Array.isArray(item)) {
+    const condition = Object.keys(item).find(k => k === "node" || k === "import" || k === "default");
+    item = condition && item[condition];
+  }
+  const file = typeof item === "string" && item.startsWith("./")
+    ? path.resolve(folder, item)
+    : require("node:module").createRequire(path.join(path.resolve(dir), "package.json")).resolve(name);
+  if (!path.isAbsolute(file) || !file.startsWith(folder + path.sep) || !fs.statSync(file).isFile()) {
+    throw Error("找不到插件的本地依赖入口：" + name);
+  }
+  return pathToFileURL(file).href;
+}
+
 function createHost(options = {}) {
   const log = options.log || (() => {});
   const logErr = options.logErr || log;
@@ -203,18 +234,60 @@ function createHost(options = {}) {
 
   /** 已加载（或失败、停用）的插件包状态，供设置页展示；_fibers 仅内部用于卸载。 */
   let loaded = [];
-  /** 插件注册的工具：pluginName -> Map(toolName -> spec)。卸载时整体清空，随加载重建。 */
-  let toolRegistry = new Map();
+  const registryIO = { read: readRegistry, write: writeRegistry };
+  let generation = 0;
+  let queue = Promise.resolve();
+  function serialize(operation) {
+    const started = generation;
+    const guard = () => {
+      if (started !== generation) throw Error("插件宿主已关闭，未提交新的操作。");
+    };
+    const task = queue.then(() => { guard(); return operation(guard); });
+    queue = task.then(() => {}, () => {});
+    return task;
+  }
+  // 桌面启动不阻塞建窗，但首个目录 IPC 需要等待正在加载的快照。
+  let opening = null;
+  let openError = null;
+  function open(root) {
+    const task = serialize(guard => load(root, guard));
+    opening = task;
+    task.then(() => {
+      if (task === opening) { opening = null; openError = null; }
+    }, error => {
+      if (task === opening) { opening = null; openError = error; }
+    });
+    return task;
+  }
+
+  async function readStatus() {
+    if (opening) await opening;
+    if (openError) throw openError;
+    return status();
+  }
+
+  function emit(st, channel, data) {
+    if (st._pending) st._pending.push([channel, data]);
+    else if (loaded.includes(st)) sendToRenderer(channel, data);
+  }
+  function activate(st) {
+    const messages = st._pending || [];
+    st._pending = null;
+    if (st.status === "loaded") for (const [channel, data] of messages) {
+      try { sendToRenderer(channel, data); } catch { /* 窗口可能刚刚关闭。 */ }
+    }
+  }
 
   /** 注入给插件的宿主服务（服务名 chatcoderHost）：界面通知与消息推送。 */
-  function hostServices(pluginName) {
+  function hostServices(st) {
+    const pluginName = st.name;
     return {
       name: pluginName,
       notify(message, level = "info") {
-        sendToRenderer("cordis:notify", { plugin: pluginName, level, message: String(message) });
+        emit(st, "cordis:notify", { plugin: pluginName, level, message: String(message) });
       },
       send(channel, payload) {
-        sendToRenderer("cordis:message", { plugin: pluginName, channel: String(channel), payload });
+        emit(st, "cordis:message", { plugin: pluginName, channel: String(channel), payload });
       },
       /** 注册一个模型可调用的工具（经连接器「第三方插件」暴露给 Agent）。
        *  spec: { name, description, parameters (JSON Schema), risk: low|medium|high, execute(args) => string | {text, data} }
@@ -224,7 +297,7 @@ function createHost(options = {}) {
         const name = String(spec.name || "");
         if (!TOOL_NAME_RE.test(name)) throw new Error(`工具名不合法：${name}（需字母开头，仅含字母、数字与下划线，最长 48）`);
         if (typeof spec.execute !== "function") throw new Error(`工具 ${name} 缺少 execute 函数`);
-        const bucket = toolRegistry.get(pluginName) || new Map();
+        const bucket = st._tools;
         bucket.set(name, {
           name,
           description: String(spec.description || name),
@@ -232,8 +305,8 @@ function createHost(options = {}) {
           risk: TOOL_RISKS.has(spec.risk) ? spec.risk : "medium",
           execute: spec.execute,
         });
-        toolRegistry.set(pluginName, bucket);
-        return () => { toolRegistry.get(pluginName)?.delete(name); };
+        const token = bucket.get(name);
+        return () => { if (bucket.get(name) === token) bucket.delete(name); };
       },
     };
   }
@@ -241,8 +314,10 @@ function createHost(options = {}) {
   /** 当前已注册的全部工具（供桥接层给连接器列出）。 */
   function listTools() {
     const out = [];
-    for (const [plugin, bucket] of toolRegistry) {
-      for (const t of bucket.values()) {
+    for (const st of loaded) {
+      if (st.status !== "loaded") continue;
+      const plugin = st.name;
+      for (const t of st._tools.values()) {
         out.push({ plugin, name: t.name, description: t.description, parameters: t.parameters, risk: t.risk });
       }
     }
@@ -251,7 +326,7 @@ function createHost(options = {}) {
 
   /** 执行一个插件工具；插件抛错原样返回给调用方（由桥接层转为工具错误）。 */
   async function callTool(plugin, name, args) {
-    const tool = toolRegistry.get(String(plugin))?.get(String(name));
+    const tool = loaded.find(st => st.status === "loaded" && st.name === String(plugin))?._tools.get(String(name));
     if (!tool) throw new Error(`插件工具不存在：${plugin}/${name}`);
     return normalizeToolResult(await tool.execute(args && typeof args === "object" ? args : {}));
   }
@@ -260,7 +335,8 @@ function createHost(options = {}) {
   async function loadPackage(dir, registry) {
     const dirName = path.basename(dir);
     const st = { id: dirName, dir: dirName, name: dirName, version: null, description: "", status: "loading", error: null, warnings: [], hasClient: false, clientPlatform: null, _fibers: [] };
-    loaded.push(st);
+    st._tools = new Map();
+    st._pending = [];
     try {
       const pkg = readPackage(dir);
       st.name = pkg.name || dirName;
@@ -280,54 +356,103 @@ function createHost(options = {}) {
         st.status = "disabled";
         return st;
       }
+      lifecycle.remember(dir);
       const { Context, Loader, Include } = await loadRuntime();
       const ctx = new Context();
       ctx.baseUrl = pathToFileURL(dir + path.sep).href;
-      ctx.provide("chatcoderHost", hostServices(st.name));
-      const loaderFiber = ctx.plugin(Loader, { baseUrl: ctx.baseUrl });
-      await loaderFiber;
-      st._fibers.push(loaderFiber);
+      ctx.provide("chatcoderHost", hostServices(st));
+      const loader = ctx.plugin(Loader, { baseUrl: ctx.baseUrl });
+      st._fibers.push(loader);
+      await loader;
+      const trees = [];
+      // 手动挂接的 Include 不是 loader 根目录的子项；只等待 loader.await 会漏掉其导入失败。
+      class CheckedInclude extends Include {
+        constructor(context, config) {
+          super(context, config);
+          trees.push(this);
+        }
+        import(name, stack) {
+          const local = typeof name === "string" && installedEntry(dir, name);
+          return local ? import(local) : super.import(name, stack);
+        }
+      }
       for (const abs of patches) {
-        // 组合文件以绝对 file URL 传入：include 会把自身目录设为后续的解析基准，必须每次都写绝对地址
-        const fiber = ctx.plugin(Include, { path: pathToFileURL(abs).href, initial: [] });
-        await fiber;
+        const fiber = ctx.plugin(CheckedInclude, { path: pathToFileURL(abs).href, initial: [] });
         st._fibers.push(fiber);
+        await fiber;
       }
       await ctx.loader.await();
+      for (const tree of trees) {
+        await tree.await();
+        for (const entry of tree.entries()) {
+          if (entry.disabled) continue;
+          if (!entry.fiber) throw Error("未载入插件模块：" + entry.options.name);
+          await entry.fiber.await();
+        }
+      }
       const missing = findMissingServices(patches, ctx);
       if (missing.length) st.warnings.push(`缺少服务：${missing.join("、")}（依赖它们的插件功能不会生效）`);
       st.status = "loaded";
       log(`[cordis] 已加载插件 ${st.name}@${st.version}`);
     } catch (e) {
       st.status = "failed";
+      await dispose([st]);
       st.error = String(e && e.message ? e.message : e);
       logErr(`[cordis] 插件 ${st.name}（${dirName}）加载失败：${st.error}`);
     }
     return st;
   }
 
-  /** 卸载全部插件：逆序销毁各包的插件树，清空状态。 */
-  function unload() {
-    for (const st of loaded.slice().reverse()) {
-      for (const fiber of (st._fibers || []).slice().reverse()) {
-        try { fiber.dispose(); } catch (e) { logErr(`[cordis] 卸载 ${st.name} 失败：${e && e.message}`); }
+  /** 释放旧实例只影响各自注册的工具；晚到清理不得清掉新实例的同名工具。 */
+  async function dispose(items) {
+    for (const st of items.slice().reverse()) {
+      st._pending = null;
+      st._tools.clear();
+      for (const fiber of st._fibers.splice(0).reverse()) {
+        try { await fiber.dispose(); }
+        catch (e) { logErr(`[cordis] 卸载 ${st.name} 失败：${e && e.message}`); }
       }
     }
-    loaded = [];
-    toolRegistry = new Map();
   }
-
-  /** 扫描根目录并加载所有已安装的插件包（设置页「重新加载」与启动时调用）。 */
-  async function load(root = defaultRoot()) {
-    unload();
+  function unload() {
+    generation++;
+    opening = openError = null;
+    const old = loaded;
+    loaded = [];
+    const cleanup = dispose(old);
+    queue = Promise.all([queue, cleanup]).then(() => {});
+    return cleanup;
+  }
+  function publish(st) {
+    const old = loaded.filter(item => item.name === st.name);
+    loaded = [...loaded.filter(item => item.name !== st.name), st].sort((a,b) =>
+      a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0);
+    activate(st);
+    return dispose(old);
+  }
+  async function load(root, guard) {
+    lifecycle.recover(root, registryIO);
     const registry = readRegistry(root);
-    for (const dir of listPackageDirs(root)) {
-      await loadPackage(dir, registry);
+    const dirs = listPackageDirs(root);
+    const next = [];
+    try {
+      for (const dir of dirs) {
+        guard();
+        next.push(await loadPackage(dir, registry));
+      }
+      guard();
+    } catch (e) {
+      await dispose(next);
+      throw e;
     }
+    const old = loaded;
+    loaded = next;
+    for (const st of next) activate(st);
+    await dispose(old);
     return status();
   }
 
-  function publicView({ _fibers, ...rest }) {
+  function publicView({ _fibers, _tools, _pending, ...rest }) {
     return rest;
   }
 
@@ -363,79 +488,105 @@ function createHost(options = {}) {
     });
   }
 
-  /**
-   * 安装一个第三方插件：源可以是插件目录，也可以是 `npm pack` 生成的 .tgz。
-   * 先校验清单，通过后复制到插件根目录；声明了依赖而包内没有 node_modules 时运行 npm 安装（不执行脚本）。
-   */
-  async function installPackage(root, src) {
+  function locate(root, name) {
+    const matches = listPackageDirs(root).filter(dir => {
+      try { return readPackage(dir).name === name; } catch { return false; }
+    });
+    if (matches.length > 1) throw Error("存在多份同名插件，请先核对安装目录。");
+    return matches[0];
+  }
+  function validate(dir) {
+    const pkg = readPackage(dir);
+    validatePackage(pkg, dir);
+    readClientDecl(pkg);
+    return pkg;
+  }
+  async function installPackage(root, src, guard) {
+    lifecycle.recover(root, registryIO);
     const abs = path.resolve(String(src || ""));
     if (!fs.existsSync(abs)) throw new Error(`找不到插件：${abs}`);
     const isTar = /\.tgz$|\.tar\.gz$/i.test(abs) && fs.statSync(abs).isFile();
     const extracted = isTar ? await extractTarball(abs) : null;
+    let tx, candidate;
     try {
-      const stageDir = extracted ? extracted.pkgDir : abs;
-      if (!fs.statSync(stageDir).isDirectory()) throw new Error("插件源必须是目录或 .tgz 包");
-      const pkg = readPackage(stageDir);
-      validatePackage(pkg, stageDir);
-      readClientDecl(pkg);
-      const target = path.join(root, safeDirName(pkg.name));
-      // 同名插件视为更新：先卸载旧版本，再替换目录
-      unload();
-      fs.rmSync(target, { recursive: true, force: true });
-      fs.mkdirSync(root, { recursive: true });
-      fs.cpSync(stageDir, target, { recursive: true });
-      const deps = Object.keys(pkg.dependencies || {});
-      if (deps.length && !fs.existsSync(path.join(target, "node_modules"))) {
-        try {
-          await npmInstall(target);
-        } catch (e) {
-          fs.rmSync(target, { recursive: true, force: true });
-          throw e;
-        }
-      }
-      await load(root);
-      const hit = loaded.find((s) => s.name === pkg.name);
-      return hit ? publicView(hit) : null;
+      guard();
+      const source = extracted ? extracted.pkgDir : abs;
+      if (!fs.statSync(source).isDirectory()) throw new Error("插件源必须是目录或 .tgz 包");
+      const pkg = validate(source);
+      const registry = readRegistry(root);
+      const previous = locate(root, pkg.name);
+      tx = await lifecycle.prepare(root, source, pkg, safeDirName(pkg.name), previous, npmInstall);
+      guard();
+      tx.promote();
+      const actual = validate(tx.active);
+      if (actual.name !== pkg.name || actual.version !== pkg.version) throw Error("插件来源发生变化，请重新选择。");
+      candidate = await loadPackage(tx.active, registry);
+      guard();
+      if (candidate.status === "failed") throw Error(candidate.error || "插件初始化失败");
+      tx.commit();
+    } catch (e) {
+      if (candidate) await dispose([candidate]);
+      if (tx) tx.rollback();
+      throw e;
     } finally {
-      if (extracted) fs.rmSync(extracted.stage, { recursive: true, force: true });
+      if (extracted) {
+        try { fs.rmSync(extracted.stage, { recursive: true, force: true }); }
+        catch (e) { logErr("[cordis] 临时安装包需要手工清理：" + e.message); }
+      }
     }
+    if (tx.backup) candidate.warnings.push("更新前的插件保留在 " + tx.backup);
+    await publish(candidate);
+    return publicView(candidate);
   }
 
-  /** 卸载插件：销毁运行中的插件并删除安装目录。 */
-  async function uninstallPackage(root, name) {
-    const dir = listPackageDirs(root).find((d) => {
-      try { return readPackage(d).name === name; } catch { return false; }
-    });
-    if (!dir) throw new Error(`未安装插件：${name}`);
-    unload();
-    fs.rmSync(dir, { recursive: true, force: true });
-    const registry = readRegistry(root);
-    writeRegistry(root, { disabled: registry.disabled.filter((n) => n !== name) });
-    await load(root);
+  /** 只有用户确认的活动目录进入卸载事务；保留其他插件和旧升级备份。 */
+  async function uninstallPackage(root, name, guard) {
+    lifecycle.recover(root, registryIO);
+    const dir = locate(root, name);
+    if (!dir) throw Error(`未安装插件：${name}`);
+    guard();
+    const cleanup = lifecycle.remove(root, dir, name, registryIO);
+    const old = loaded.filter(item => item.name === name);
+    loaded = loaded.filter(item => item.name !== name);
+    await dispose(old);
+    try { cleanup(); }
+    catch (e) { throw Error("已从插件列表移除，但安装文件未完全清理，请核对：" + e.message); }
     return true;
   }
 
-  /** 启用或停用插件（停用后保留安装目录，重新加载时跳过）。 */
-  async function setPackageEnabled(root, name, enabled) {
+  async function setPackageEnabled(root, name, enabled, guard) {
+    lifecycle.recover(root, registryIO);
+    const dir = locate(root, name);
+    if (!dir) throw Error(`未安装插件：${name}`);
     const registry = readRegistry(root);
     const disabled = new Set(registry.disabled);
     if (enabled) disabled.delete(name); else disabled.add(name);
-    writeRegistry(root, { disabled: Array.from(disabled).sort() });
-    await load(root);
-    const hit = loaded.find((s) => s.name === name);
-    return hit ? publicView(hit) : null;
+    const next = { ...registry, disabled: Array.from(disabled).sort() };
+    const candidate = await loadPackage(dir, next);
+    try {
+      guard();
+      if (candidate.status === "failed") throw Error(candidate.error || "插件初始化失败");
+      writeRegistry(root, next);
+    } catch (e) {
+      await dispose([candidate]);
+      throw e;
+    }
+    await publish(candidate);
+    return publicView(candidate);
   }
 
   return {
-    load,
+    load: (root = defaultRoot()) => open(root),
+    readStatus,
     unload,
     status,
     listTools,
     callTool,
     root: defaultRoot,
-    install: (src, root = defaultRoot()) => installPackage(root, src),
-    uninstall: (name, root = defaultRoot()) => uninstallPackage(root, name),
-    setEnabled: (name, enabled, root = defaultRoot()) => setPackageEnabled(root, name, enabled),
+    install: (src, root = defaultRoot()) => serialize(guard => installPackage(root, src, guard)),
+    uninstall: (name, root = defaultRoot()) => serialize(guard => uninstallPackage(root, name, guard)),
+    setEnabled: (name, enabled, root = defaultRoot()) =>
+      serialize(guard => setPackageEnabled(root, name, enabled, guard)),
   };
 }
 

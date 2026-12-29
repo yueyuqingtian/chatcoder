@@ -1,0 +1,497 @@
+/* plan-20261105-ta3-empty-center：空状态需以整个额度区为中心，避免被限制在左侧网格列。 */
+.ta3-quota-windows > .ta3-quota-empty { grid-column: 1 / -1; }
+@media (max-width: 760px) { .ta3-quota-windows { grid-template-columns: 1fr; } }
+.ta3-quota-window { display: flex; flex-direction: column; padding: 0; min-width: 0; }
+.ta3-quota-window-head { align-items: center; min-height: 20px; }
+.ta3-quota-window-label { font-size: 13px; }
+.ta3-quota-window-percent { font-size: 13px; }
+.ta3-quota-bar { height: 6px; margin-top: 8px; background: color-mix(in oklab, var(--text-1) 7%, transparent); }
+.ta3-quota-window-foot { margin-top: 8px; min-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ta3-quota-window .ta3-quota-hint.warn { margin-top: 4px; }
+.ta3-quota-window-actions { margin-top: auto; padding-top: 10px; align-items: center; gap: 8px; min-width: 0; }
+.ta3-quota-window-actions .ta3-quota-muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* ── ⑤ 记忆页 / 拓展页（plan-114-452） ───────────────────────
+ * 记忆页：页头 → AI 开关组 → 工具条 → 单张列表卡；卡片本身是滚动边界，滚动条在卡片内侧，
+ *   组头吸顶、批量操作在卡片顶部的固定表头行（无选中时仍占位 ⇒ 全选 / 取消不引起换行或跳变）。
+ * plan-20261213-1：筛选与搜索按内容宽度换行，来源筛选出现时也不覆盖分类标签。 */
+.ui-toolbar.is-nowrap { flex-wrap: wrap; }
+.ui-toolbar.is-nowrap > .ui-seg { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.ui-toolbar.is-nowrap .ui-toolbar-end { flex: 1 1 180px; justify-content: flex-end; flex-wrap: wrap; }
+.ui-toolbar.is-nowrap .ui-toolbar-search { flex: 1 1 150px; width: auto; min-width: 120px; max-width: 260px; }
+@container preferences (max-width: 600px) {
+  .ui-toolbar.is-nowrap .ui-toolbar-search { max-width: none; }
+  .ui-toolbar.is-nowrap .ui-seg-item { flex-shrink: 0; padding-inline: var(--sp-3); }
+}
+
+
+.mem-page { padding-bottom: var(--sp-5); }
+.mem-listcard { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-color: var(--border-light, var(--border)); }
+.mem-listhead {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+  height: 44px; padding: 0 var(--sp-5);
+  border-bottom: 1px solid var(--border-light, var(--border));
+  font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums;
+}
+.mem-listhead .ui-batch-slot { margin-left: auto; }
+.mem-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0; scrollbar-gutter: auto; }
+.mem-group { margin: 0; }
+.mem-group + .mem-group { margin-top: var(--sp-2); }
+/* plan-memory-fix：组头不再是灰色色带，改为卡片同底的小标题 + 计数胶囊；吸顶时靠底色遮住下方行 */
+.mem-group-title {
+  position: sticky; top: 0; z-index: 1; margin: 0;
+  display: flex; align-items: center; gap: 8px; padding: 14px var(--sp-5) 6px;
+  font-size: 12px; font-weight: 600; color: var(--text-1);
+  background: var(--color-card);
+}
+.mem-group-count { font-weight: 500; font-variant-numeric: tabular-nums; }
+.mem-group-desc { font-weight: 400; color: var(--text-3); margin-left: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 行：与表头左右对齐，行间用从正文起始处开始的内缩分隔线，悬停行隐藏相邻分隔线 */
+.mem-card {
+  position: relative; gap: 12px;
+  padding: 12px var(--sp-5);
+  border-bottom: none;
+}
+.mem-card + .mem-card::before {
+  content: ""; position: absolute; top: 0; left: calc(var(--sp-5) + 26px); right: var(--sp-5);
+  border-top: 1px solid var(--border-light, var(--border));
+}
+.mem-card:hover::before, .mem-card:hover + .mem-card::before { opacity: 0; }
+.mem-card-check { padding-top: 3px; }
+.mem-card-body { gap: 7px; }
+.mem-card-text { font-size: 13px; line-height: 1.6; color: var(--text-1); }
+.mem-card-meta { gap: 6px; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.mem-card-info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mem-tag { height: 18px; padding: 0 7px; font-size: 11px; font-weight: 500; background: var(--surface-inset); color: var(--text-2); }
+.mem-tag.kind-pitfall { background: color-mix(in oklab, var(--warning) 13%, transparent); color: color-mix(in oklab, var(--warning) 80%, var(--text-1)); }
+.mem-tag.kind-convention { background: color-mix(in oklab, var(--success) 13%, transparent); color: color-mix(in oklab, var(--success) 85%, var(--text-1)); }
+.mem-tag.kind-decision { background: color-mix(in oklab, var(--info) 13%, transparent); color: color-mix(in oklab, var(--info) 85%, var(--text-1)); }
+.mem-tag.cand { background: transparent; color: var(--warning); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warning) 45%, transparent); }
+.mem-card-actions { align-self: center; }
+.mem-more-hint { padding: 14px var(--sp-5) 6px; text-align: center; font-size: 12px; color: var(--text-3); }
+
+/* 拓展页：行等高（无描述的行不再比有描述的矮）；滚动条悬浮在内容列外侧，卡片右缘与工具条对齐 */
+/* plan-20261213-2：分类按实际计数占宽，右侧来源固定、搜索可伸缩。窄窗口两组分别占满一行。 */
+.inst-toolbar.ui-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(328px, 1fr);
+  gap: var(--sp-4);
+  flex: none;
+}
+.inst-toolbar .ui-seg { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.inst-toolbar .ui-seg .ui-seg-item {
+  flex: 1 0 auto; justify-content: center; gap: 4px;
+  height: calc(var(--ctl-h-md) - 6px); padding-inline: clamp(7px, 1.3cqi, 12px);
+}
+.inst-toolbar .ui-toolbar-end { gap: 8px; margin: 0; justify-content: flex-end; }
+.inst-toolbar .ui-select-trigger { flex: none; width: 108px; font-size: var(--fs-label); }
+.inst-toolbar .ui-toolbar-search { flex: 1 1 auto; width: auto; min-width: 0; max-width: 264px; }
+.inst-toolbar .ui-input { font-size: var(--fs-label); }
+.inst-row { min-height: 64px; align-items: center; gap: var(--sp-4); }
+.inst-row .inst-hit { gap: var(--sp-4); align-items: center; }
+.inst-row .inst-name { line-height: var(--lh-label); }
+.inst-row .inst-desc { margin-top: 0; line-height: var(--lh-description); }
+.inst-row .inst-actions .sb-hover-actions { gap: 2px; }
+@container preferences (max-width: 699px) {
+  .inst-toolbar.ui-toolbar { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+  .inst-toolbar .ui-toolbar-search { max-width: none; }
+  .inst-row { padding-inline: var(--sp-4); }
+}
+@container preferences (max-width: 359px) {
+  .inst-toolbar .ui-toolbar-end { flex-wrap: wrap; }
+  .inst-toolbar .ui-toolbar-search { order: -1; flex-basis: 100%; }
+  .inst-toolbar .ui-select-trigger { flex: 1; }
+  .inst-row { gap: var(--sp-3); flex-wrap: wrap; }
+  .inst-row .inst-actions { margin-left: auto; }
+}
+.inst-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inst-name .sb-badge { flex-shrink: 0; }
+.inst-row .inst-desc { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.inst-desc.is-empty { opacity: .6; }
+.inst-scroll { scrollbar-gutter: auto; }
+
+/* plan-20261213-1：小窗口优先保留完整搜索和恢复入口。 */
+.archive-toolbar .ui-toolbar-end { flex-wrap: wrap; gap: 4px; }
+@container preferences (max-width: 550px) {
+  .archive-toolbar .archive-search-input { flex-basis: 100%; }
+  .archive-toolbar .ui-toolbar-end { width: 100%; }
+  .archive-toolbar .archive-picked { margin-right: auto; text-align: left; }
+}
+.archive-picked { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.archive-toolbar > .btn { flex-shrink: 0; }
+
+/* ---------------------------------------------------------------------------
+   antigravity 配额面板（环形仪表盘 + 状态总览带 + 多账号切换器）
+   ---------------------------------------------------------------------------
+   - 圆角严格复用令牌：--r-md(8px) / --r-lg(12px) / 999px(胶囊)；
+   - 面板内全部文字显式声明 line-height，不依赖继承（AGENTS.md §2.1.3）；
+   - 不使用左侧装饰竖线，层级依靠浅面卡片、留白与健康/警示语义色表达。 */
+
+.ag-quota-title,
+.ag-quota-title-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 20px;
+}
+.ag-quota-subacct {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--text-3);
+}
+.ag-quota-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.ag-quota-info-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  color: var(--text-3);
+  cursor: help;
+  transition: color var(--dur-2) var(--ease-standard), background var(--dur-2) var(--ease-standard);
+}
+.ag-quota-info-ic:hover,
+.ag-quota-info-ic:focus-visible {
+  color: var(--text-1);
+  background: var(--bg-hover);
+  outline: none;
+}
+
+/* 多账号切换条（仅 2+ OAuth 账号时渲染） */
+.ag-quota-acctbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ag-quota-acctbar-label {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+.ag-quota-acct-select {
+  flex: 1 1 200px;
+  max-width: 300px;
+  min-width: 0;
+}
+
+/* 顶部状态总览带 */
+.ag-quota-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-light, var(--border));
+  font-size: 12px;
+  line-height: 18px;
+}
+.ag-quota-strip.tone-warn {
+  background: var(--warning-soft);
+  border-color: color-mix(in oklab, var(--warning) 28%, transparent);
+}
+.ag-quota-strip.tone-danger {
+  background: var(--error-soft);
+  border-color: color-mix(in oklab, var(--error) 30%, transparent);
+}
+.ag-quota-strip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-1);
+  font-weight: 500;
+  line-height: 18px;
+}
+.ag-quota-strip-text {
+  min-width: 0;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.ag-quota-strip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--success);
+  flex-shrink: 0;
+}
+.ag-quota-strip.tone-warn .ag-quota-strip-dot { background: var(--warning); }
+.ag-quota-strip.tone-danger .ag-quota-strip-dot { background: var(--error); }
+.ag-quota-strip.tone-unknown .ag-quota-strip-dot { background: var(--text-3); }
+.ag-quota-strip-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+/* 环形仪表盘池卡片网格：三池单排铺开，窄屏自动折行 */
+.ag-quota-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+.ag-quota-pool-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 10px;
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-light, var(--border));
+  transition: border-color var(--dur-2) var(--ease-standard),
+    background var(--dur-2) var(--ease-standard),
+    box-shadow var(--dur-2) var(--ease-standard);
+}
+.ag-quota-pool-card.is-clickable {
+  cursor: pointer;
+}
+.ag-quota-pool-card.is-clickable:hover {
+  border-color: var(--border-hover);
+}
+.ag-quota-pool-card.is-clickable:focus-visible {
+  outline: 2px solid var(--border-strong);
+  outline-offset: 1px;
+}
+.ag-quota-pool-card.tone-warn {
+  background: color-mix(in oklab, var(--warning) 6%, var(--bg-panel));
+  border-color: color-mix(in oklab, var(--warning) 26%, transparent);
+}
+.ag-quota-pool-card.tone-danger {
+  background: color-mix(in oklab, var(--error) 6%, var(--bg-panel));
+  border-color: color-mix(in oklab, var(--error) 28%, transparent);
+}
+.ag-quota-pool-card.is-selected {
+  background: var(--color-card);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-xs);
+}
+.ag-quota-pool-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.ag-quota-pool-card-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--text-1);
+}
+.ag-quota-pool-card-foot {
+  border-top: 1px solid var(--border-light, var(--border));
+  padding-top: 7px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 池内环形仪表组 */
+.ag-quota-rings {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-around;
+  gap: 8px;
+  padding: 2px 0;
+}
+.ag-quota-ring-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+.ag-quota-ring-wrap {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ag-quota-ring-arc {
+  transition: stroke-dashoffset var(--dur-3) var(--ease-standard), stroke var(--dur-2) var(--ease-standard);
+}
+.ag-quota-ring-num {
+  position: absolute;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+.ag-quota-ring-item.tone-warn .ag-quota-ring-num { color: var(--warning); }
+.ag-quota-ring-item.tone-danger .ag-quota-ring-num { color: var(--error); }
+.ag-quota-ring-item.tone-unknown .ag-quota-ring-num { color: var(--text-3); }
+.ag-quota-ring-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.ag-quota-ring-reset {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* 展开的模型明细面板 */
+.ag-quota-models-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-light, var(--border));
+}
+.ag-quota-models-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+/* plan-20261123-ux-fixes：额度池筛选标签自然换行、超长池名省略，避免在 Collapse 容器内横向裁切 */
+.ag-quota-pool-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ag-quota-pool-btn.btn {
+  max-width: 220px;
+  gap: 5px;
+}
+.ag-quota-pool-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-quota-pool-btn-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+.ag-quota-models-caption {
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--text-3);
+}
+.ag-quota-models-search {
+  width: 100%;
+  max-width: 260px;
+  min-width: 0;
+}
+.ag-quota-models-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 6px;
+}
+.ag-quota-model-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  background: var(--color-card);
+  border: 1px solid var(--border-light, var(--border));
+  transition: border-color var(--dur-2) var(--ease-standard);
+}
+.ag-quota-model-chip:hover {
+  border-color: var(--border-hover);
+}
+.ag-quota-model-chip-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ag-quota-model-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--text-1);
+}
+.ag-quota-model-chip-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-3);
+}
+.ag-quota-model-chip-pct {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--info);
+}
+.ag-quota-model-chip.tone-warn .ag-quota-model-chip-pct { color: var(--warning); }
+.ag-quota-model-chip.tone-danger .ag-quota-model-chip-pct { color: var(--error); }
+.ag-quota-model-chip.tone-unknown .ag-quota-model-chip-pct { color: var(--text-3); }
+.ag-quota-models-empty {
+  padding: 12px 4px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+}
+
+/* 加载骨架：总览条 + 3 卡片网格定高，避免下方凭据区跳动 */
+.ag-quota-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 202px;
+}
+.ag-quota-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 10px;
+}

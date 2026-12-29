@@ -11,11 +11,16 @@
  *    预留空间（卡片与热力图下移），放不下则整张隐藏、绝不叠在卡片上；水平方向钳制在首页可视区内；
  *  · 点击换下一枚（绕竖轴翻转），下方圆点同样可切换；一天一枚，刷新不换。
  * 减弱动效档：不做倾斜 / 视差 / 翻转，只保留淡入淡出。 */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { IconMessageSquare } from "../icons";
 import { Dada } from "../mascot/Dada";
-import { motionDisabled } from "../ui/usePresence";
+import { h } from "vue";
+import { useUiStore } from "../../store/ui";
+import { NaiveHost } from "../ui/NaiveHost";
+import { installGroup } from "../../../../frontend/src/core/plugins";
+import { minimalMotion, watchMotion } from "../../../../frontend/src/core/motion";
+import { BadgeOptions, BadgeExamples, badgeCopy, badgeKey } from "../../../../frontend/src/plugins/homeBadge";
 import { useThemeStore } from "../../store/theme";
 import { BADGES, todayBadgeIndex } from "./badgeData";
 import { makeScene } from "./BadgeScenes";
@@ -24,15 +29,20 @@ import { makeScene } from "./BadgeScenes";
 const NOTE_MARGIN = 8;
 const NOTE_GAP = 14;
 
+const entry = installGroup("workbench.home-badge", { options: BadgeOptions, examples: BadgeExamples });
+if (import.meta.hot) import.meta.hot.dispose(entry.dispose);
+const native = typeof location !== "undefined" && new URLSearchParams(location.search).get("legacy") !== "1";
+
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
 /** 弹簧跟手：把指针相对徽章中心的位置（-1..1）经弹簧模拟写入 CSS 变量，静止即停。
  *  变量写到每个目标元素上：徽章与浮签分属两棵子树（浮签经 portal 挂在 body 下），各自都要拿到。 */
-function useSwing(targets: Array<React.RefObject<HTMLElement | null>>, onLook: (x: number, y: number) => void) {
+function useSwing(targets: Array<React.RefObject<HTMLElement | null>>) {
   const st = useRef({ x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, raf: 0, last: 0 });
 
+  // 眼神跟随与图层复用同一对 CSS 变量，指针事件不再重建 8 个示例和整张插画。
   const write = () => {
     const s = st.current;
     for (const ref of targets) {
@@ -59,22 +69,30 @@ function useSwing(targets: Array<React.RefObject<HTMLElement | null>>, onLook: (
   };
   const kick = () => { if (!st.current.raf) st.current.raf = requestAnimationFrame(tick); };
 
-  useEffect(() => () => { if (st.current.raf) cancelAnimationFrame(st.current.raf); }, []);
+  useEffect(() => {
+    const stop = watchMotion(minimal => {
+      if (!minimal) return;
+      cancelAnimationFrame(st.current.raf);
+      st.current = { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, raf: 0, last: 0 };
+      write();
+    });
+    return () => { stop(); cancelAnimationFrame(st.current.raf); };
+    // 前一帧仅引用稳定的 wrapRef / noteRef，不因文案或选中项变化重建监听。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return {
     move(e: ReactPointerEvent<HTMLElement>) {
-      if (motionDisabled() || e.pointerType === "touch") return;
+      if (minimalMotion() || e.pointerType === "touch" || e.buttons !== 0) return;
       const r = e.currentTarget.getBoundingClientRect();
       st.current.tx = clamp((e.clientX - (r.left + r.width / 2)) / (r.width / 2), -1, 1);
       st.current.ty = clamp((e.clientY - (r.top + r.height / 2)) / (r.height / 2), -1, 1);
-      onLook(st.current.tx, st.current.ty);
       kick();
     },
     leave() {
       st.current.tx = 0;
       st.current.ty = 0;
-      onLook(0, 0);
-      kick();
+      if (!minimalMotion()) kick();
     },
   };
 }
@@ -103,23 +121,39 @@ export function BadgeHero() {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [idx, setIdx] = useState(() => todayBadgeIndex());
   const [phase, setPhase] = useState<"idle" | "out" | "in">("idle");
-  const [look, setLook] = useState({ x: 0, y: 0 });
+  const en = useUiStore(s => s.language === "en");
+  const cards = useMemo(() => badgeCopy(BADGES, en), [en]);
+  useSyncExternalStore(entry.subscribe, entry.version, entry.version);
+  const Options = native && entry.get("options"), Examples = native && entry.get("examples");
+  const [minimal, setMinimal] = useState(minimalMotion);
+  const [dismissed, setDismissed] = useState(false);
   /** 悬停（指针在徽章组上）与键盘聚焦（focus-visible）分开记 */
   const [hover, setHover] = useState(false);
   const [kbd, setKbd] = useState(false);
   /** 徽章上方放得下浮签（由 measureRoom 量得）。放不下时浮签整张隐藏，不叠在卡片上 */
   const [room, setRoom] = useState(false);
   /** 浮签显示条件：悬停或键盘聚焦任一为真，且上方放得下 */
-  const open = (hover || kbd) && room;
+  const open = !dismissed && (hover || kbd) && room;
   const wrapRef = useRef<HTMLDivElement>(null);
   const badgeRef = useRef<HTMLButtonElement>(null);
   const noteRef = useRef<HTMLDivElement>(null);
-  const timers = useRef<number[]>([]);
-  const swing = useSwing([wrapRef, noteRef], (x, y) => setLook({ x, y }));
-  const def = BADGES[idx];
+  const target = useRef(idx);
+  const timers = useRef({ out: 0, enter: 0 });
+  const swing = useSwing([wrapRef, noteRef]);
+  const def = cards[idx];
   const scene = useMemo(() => makeScene(world, uid), [world, uid]);
 
-  useEffect(() => () => { timers.current.forEach((t) => window.clearTimeout(t)); }, []);
+  const cancel = useCallback(() => {
+    clearTimeout(timers.current.out); clearTimeout(timers.current.enter);
+    timers.current.out = timers.current.enter = 0;
+  }, []);
+  useEffect(() => {
+    const stop = watchMotion(value => {
+      setMinimal(value);
+      if (value) { cancel(); setIdx(target.current); setPhase("idle"); }
+    });
+    return () => { stop(); cancel(); };
+  }, [cancel]);
 
   /** 浮签定位：恒在徽章上方（不翻到下方），水平钳制在首页可视区内。
    *  上方的空间由 measureRoom 检查；放不下时浮签根本不打开（见 open），这里的钳制只作兜底。
@@ -196,17 +230,23 @@ export function BadgeHero() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const goTo = (target: number) => {
-    if (phase !== "idle" || target === idx) return;
-    if (motionDisabled()) { setIdx(target); return; }
-    setPhase("out");
-    timers.current.push(window.setTimeout(() => {
-      setIdx(target);
-      setPhase("in");
-      timers.current.push(window.setTimeout(() => setPhase("idle"), 480));
-    }, 150));
+  // 快速点击把意图合并到下一次翻面；键盘逐项移动，立即跟读，不吞键也不留下过期回调。
+  const goTo = (next: number, instant = false) => {
+    if (next === target.current && !instant) return;
+    target.current = next;
+    if (instant || minimalMotion()) {
+      cancel(); setIdx(next); setPhase("idle"); return;
+    }
+    if (timers.current.out) return;
+    cancel(); setPhase("out");
+    timers.current.out = window.setTimeout(() => {
+      timers.current.out = 0;
+      setIdx(target.current); setPhase("in");
+      timers.current.enter = window.setTimeout(() => {
+        timers.current.enter = 0; setPhase("idle");
+      }, 480);
+    }, 150);
   };
-  const step = (delta: number) => goTo((idx + delta + BADGES.length) % BADGES.length);
   const d = scene.dada;
 
   // 浮签挂到 body 下：不受首页滚动容器与其 overflow 裁切，位置由 placeNote 决定。
@@ -215,14 +255,14 @@ export function BadgeHero() {
   // 未选中的浮签只做占位（visibility 隐藏、aria-hidden），当前一枚贴着容器底部，与徽章的间距不变。
   const note = createPortal(
     <div ref={noteRef} className="es-note" role="note" data-open={open ? "true" : "false"} aria-hidden={!open}>
-      {BADGES.map((b, i) => (
+      {Examples ? <NaiveHost className="wb-pass" node={h(Examples, { cards, index: idx, en })} /> : cards.map((b, i) => (
         <div key={b.id} className="es-note-sway" data-on={i === idx ? "true" : "false"} aria-hidden={i !== idx}>
           <div className="es-note-card">
             <div className="es-note-title">{b.title}</div>
             <p className="es-note-body">{b.body}</p>
             <div className="es-note-say">
               <IconMessageSquare size={13} />
-              <span>试试说：「{b.ask}」</span>
+              <span>{en ? "Try: “" + b.ask + "”" : "试试说：「" + b.ask + "」"}</span>
             </div>
           </div>
         </div>
@@ -237,7 +277,28 @@ export function BadgeHero() {
       className="es-badge-wrap"
       data-phase={phase}
       data-world={world}
-      onPointerEnter={() => setHover(true)}
+      data-minimal={minimal ? "true" : "false"}
+      onFocus={(e) => {
+        const visible = e.target.matches(":focus-visible");
+        setKbd(visible);
+        if (visible) setDismissed(false);
+      }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setKbd(false); }}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+        if (e.key === "Escape") {
+          if (open) { e.preventDefault(); e.stopPropagation(); setDismissed(true); }
+          return;
+        }
+        const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(".es-dot"));
+        const position = buttons.indexOf(e.target as HTMLButtonElement);
+        const next = badgeKey(e.key, position < 0 ? target.current : position, cards.length);
+        if (next < 0) return;
+        e.preventDefault();
+        goTo(next, true);
+        if (position >= 0) buttons[next]?.focus({ preventScroll: true });
+      }}
+      onPointerEnter={e => { if (e.pointerType !== "touch") { setHover(true); setDismissed(false); } }}
       onPointerLeave={() => setHover(false)}
     >
       {note}
@@ -246,16 +307,12 @@ export function BadgeHero() {
         ref={badgeRef}
         type="button"
         className="es-badge"
-        onClick={() => step(1)}
+        onClick={e => goTo((target.current + 1) % cards.length, e.detail === 0)}
         onPointerMove={swing.move}
         onPointerLeave={swing.leave}
-        onFocus={(e) => setKbd(e.currentTarget.matches(":focus-visible"))}
-        onBlur={() => setKbd(false)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
-          else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
-        }}
-        aria-label={`嗒嗒徽章「${def.char}」：${def.title}。点击换一枚`}
+        aria-label={en ? "Dada badge: " + def.title + ". Show the next badge."
+          : "嗒嗒徽章「" + def.char + "」：" + def.title + "。点击换一枚"}
+        aria-description={en ? "Try: " + def.ask : "试试说：" + def.ask}
       >
         <span className="es-badge-tilt">
           <span className="es-badge-flip">
@@ -267,7 +324,7 @@ export function BadgeHero() {
                   className="bd-dada"
                   style={{ left: `${d.x}%`, top: `${d.y}%`, width: `${d.size}%`, ["--d" as string]: 2 }}
                 >
-                  <Dada variant="rich" mood={d.mood} size={200} look={look} style={{ width: "100%", height: "auto" }} />
+                  <Dada variant="rich" mood={d.mood} size={200} style={{ width: "100%", height: "auto" }} />
                 </span>
                 <span className="bd-layer" style={{ ["--d" as string]: 6 }}>{scene.front}</span>
               </span>
@@ -284,18 +341,20 @@ export function BadgeHero() {
       </button>
 
       {/* 圆点：8 枚的位置；聚焦徽章时才浮现，固定占位不让版面跳动 */}
-      <div className="es-dots" role="group" aria-label="切换徽章">
-        {BADGES.map((s, i) => (
+      {Options ? <NaiveHost className="wb-pass" node={h(Options, { cards, index: idx, en, choose: goTo })} /> :
+      <div className="es-dots" role="group" aria-label={en ? "Choose a badge" : "切换徽章"}>
+        {cards.map((s, i) => (
           <button
             key={s.id}
             type="button"
             className={"es-dot" + (i === idx ? " is-on" : "")}
-            aria-label={`第 ${i + 1} 枚：${s.char}`}
+            tabIndex={i === idx ? 0 : -1}
+            aria-label={s.label}
             aria-current={i === idx}
             onClick={() => goTo(i)}
           />
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

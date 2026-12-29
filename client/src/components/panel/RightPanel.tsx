@@ -6,9 +6,10 @@
  *      空态由四条灰色长条改为 2×2 工具启动卡（角色色磁贴，闲置灰度、聚焦彩色）。
  *      例外：「微应用」磁贴是强调卡，常驻角色色（--pc-cyan），不遵循闲置灰度。
  */
-import { IxTasks, IxBrowser, IxTerminal, IxFiles, IxBot, IxBug, IxWorkflow, IxExtensions } from "../iconkit/StackIcons";
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, type MicroAppOut } from "../../api/client";
+import { IxTasks, IxBrowser, IxTerminal, IxFiles, IxBot, IxWorkflow, IxExtensions } from "../iconkit/StackIcons";
+import { PanelTabs, PanelLaunch, PanelTabMenu, PanelAddMenu, PanelApps, menuAnchor } from "../../plugins/panels/Hub";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type MicroAppOut } from "../../api/client";
 import { isBusy, subscribe } from "../../perf/bus";
 import { usePanelStore, bucketSessionId, panelTabKey } from "../../store/panel";
 import { sessionKey, useBrowserStore } from "../../store/browser";
@@ -16,6 +17,7 @@ import type { PanelTab, PanelTabId } from "../../store/panel";
 import { useI18n } from "../../store/i18n";
 import { useChatStore } from "../../store/chat";
 import { useMicroAppsStore } from "../../store/microapps";
+import { openExtensionMarket } from "../../store/navIntent";
 import { describeExtError, useMicroappsExtStore } from "../../store/microappsExt";
 import { notify } from "../../store/toast";
 import { openMicroAppWindow } from "../../utils/microappWindow";
@@ -23,45 +25,63 @@ import {
   IconCheck, IconChevronDown, IconGitBranch, IconMessageSquare, IconPlus, IconPuzzle, IconRotateCcw, IconX,
 } from "../icons";
 import { Badge, Button, Collapse, Popover, Tooltip } from "../ui";
-import { TaskSummaryPanel } from "./TaskSummaryPanel";
-import { BrowserPanel } from "./BrowserPanel";
-import { SubagentPanel } from "./SubagentPanel";
-import { DebugPanel } from "./DebugPanel";
-import { WorkflowPanel } from "../workflow/WorkflowPanel";
-import { SidePanel } from "./SidePanel";
-import { GitPanel } from "./GitPanel";
-import { MicroAppPanel } from "./MicroAppPanel";
+
 import { ErrorBoundary } from "../ErrorBoundary";
 
-/** 文件树（内含 Monaco 编辑器）与终端（内含 xterm）体积大，只在对应标签打开时才加载，不进首屏包。
- *  占位层与面板同样撑满剩余空间，加载瞬间不产生布局跳动。 */
-const FileTreePanel = lazy(() => import("./FileTreePanel").then((m) => ({ default: m.FileTreePanel })));
-const TerminalPanel = lazy(() => import("./TerminalPanel").then((m) => ({ default: m.TerminalPanel })));
-const LazyPanelFallback = () => <div style={{ flex: 1, minHeight: 0 }} aria-busy="true" />;
+/** 右栏只预装导航和常驻宿主。每个标签在对应会话桶中单独加载、保活及隔离异常；
+ *  不能把 Suspense 提到 .rp-head 之外，否则首次打开会连带卸载其它面板和迷你对话停靠点。 */
+const GitPanel = lazy(() => panelCompatibility
+  ? import("./GitPanel").then(m => ({default:m.GitPanel}))
+  : import("../../plugins/panels/Git").then(m => ({default:m.GitPanel})));
+const FileTreePanel = lazy(() => panelCompatibility
+  ? import("./FileTreePanel").then(m => ({default:m.FileTreePanel}))
+  : import("../../plugins/panels/Files").then(m => ({default:m.FileTreePanel})));
+const TerminalPanel = lazy(() => panelCompatibility
+  ? import("./TerminalPanel").then(m => ({default:m.TerminalPanel}))
+  : import("../../plugins/panels/Terminal").then(m => ({default:m.TerminalPanel})));
+const LazyPanelFallback = () => <div role="status" aria-label="正在打开工具" style={{ flex:1,minHeight:0 }} aria-busy="true" />;
 
 /** plan-75-334 阶段3：面板内容按 tab/sessionId/visible 记忆化。
  *  此前标签列表无关变化（新增/关闭其它标签、全屏切换等）会重建**全部**面板内容，
  *  包括已保活的终端与浏览器；memo 后只有本标签自身的可见性与 tab 变化才重渲染。 */
-const PanelContent = memo(function PanelContent({ tab, sessionId, visible }: { tab: PanelTab; sessionId: number | null; visible: boolean }) {
-  switch (tab.id) {
-    case "task-summary": return <TaskSummaryPanel visible={visible} />;
-    case "browser": return <BrowserPanel sessionId={sessionId} visible={visible} />;
-    case "terminal": return (
-      <Suspense fallback={<LazyPanelFallback />}>
-        <TerminalPanel tab={tab} sessionId={sessionId} visible={visible} />
-      </Suspense>
-    );
-    case "files": return (
-      <Suspense fallback={<LazyPanelFallback />}>
-        <FileTreePanel key={`files-${sessionId ?? "home"}`} visible={visible} sessionId={sessionId} />
-      </Suspense>
-    );
-    case "subagent": return <SubagentPanel threadId={tab.meta?.threadId} agentName={tab.meta?.agentName} visible={visible} />;
-    case "debug": return <DebugPanel sessionId={sessionId} />;
-    case "workflow": return <WorkflowPanel sessionId={sessionId} visible={visible} />;
-    case "side": return <SidePanel visible={visible} />;
-    case "git": return <GitPanel key={`git-${sessionId ?? "home"}`} sessionId={sessionId} visible={visible} />;
-    case "microapp": return (
+import { useSyncExternalStore } from "react";
+import { installGroup } from "../../../../frontend/src/core/plugins";
+type PanelInput = { tab: PanelTab; sessionId: number | null; visible: boolean };
+const panelCompatibility = new URLSearchParams(window.location.search).get("legacy") === "1";
+const TaskSummaryPanel=lazy(()=>panelCompatibility
+  ? import("./TaskSummaryPanel").then(m=>({default:m.TaskSummaryPanel}))
+  : import("../../plugins/panels/TaskSummary").then(m=>({default:m.TaskSummaryPanel})));
+const SubagentPanel=lazy(()=>panelCompatibility
+  ? import("./SubagentPanel").then(m=>({default:m.SubagentPanel}))
+  : import("../../plugins/panels/Subagent").then(m=>({default:m.SubagentPanel})));
+const SidePanel=lazy(()=>panelCompatibility
+  ? import("./SidePanel").then(m=>({default:m.SidePanel}))
+  : import("../../plugins/panels/Side").then(m=>({default:m.SidePanel})));
+const MicroAppPanel=lazy(()=>panelCompatibility
+  ? import("./MicroAppPanel").then(m=>({default:m.MicroAppPanel}))
+  : import("../../plugins/panels/MicroApp").then(m=>({default:m.MicroAppPanel})));
+const BrowserPanel=lazy(()=>panelCompatibility
+  ? import("./BrowserPanel").then(m=>({default:m.BrowserPanel}))
+  : import("../../plugins/panels/Browser").then(m=>({default:m.BrowserPanel})));
+const WorkflowPanel=lazy(()=>panelCompatibility
+  ? import("../workflow/WorkflowPanel").then(m=>({default:m.WorkflowPanel}))
+  : import("../../plugins/panels/Workflow").then(m=>({default:m.WorkflowPanel})));
+const panelPlugins = installGroup("workbench.panels", {
+  "task-summary": ({ visible }: PanelInput) => <TaskSummaryPanel visible={visible} />,
+  "browser": ({ visible, sessionId }: PanelInput) => <BrowserPanel sessionId={sessionId} visible={visible} />,
+  "terminal": ({ tab, visible, sessionId }: PanelInput) => (
+      <TerminalPanel tab={tab} sessionId={sessionId} visible={visible} />
+    ),
+  "files": ({ visible, sessionId }: PanelInput) => (
+      <FileTreePanel key={`files-${sessionId ?? "home"}`} visible={visible} sessionId={sessionId} />
+    ),
+  "subagent": ({ tab, visible }: PanelInput) => <SubagentPanel threadId={tab.meta?.threadId} agentName={tab.meta?.agentName} visible={visible} />,
+  "workflow": ({ visible, sessionId }: PanelInput) => <WorkflowPanel sessionId={sessionId} visible={visible} />,
+  "side": ({ visible }: PanelInput) => <SidePanel visible={visible} />,
+  "git": ({ visible, sessionId }: PanelInput) => (
+      <GitPanel key={`git-${sessionId ?? "home"}`} sessionId={sessionId} visible={visible} />
+    ),
+  "microapp": ({ tab, visible, sessionId }: PanelInput) => (
       <MicroAppPanel
         appId={tab.meta?.appId ?? ""}
         version={tab.meta?.version ?? ""}
@@ -77,9 +97,13 @@ const PanelContent = memo(function PanelContent({ tab, sessionId, visible }: { t
         // plan-external-microapps：外置微应用直连它自己的 http 地址（不带宿主桥、不拼 uid）
         externalUrl={tab.meta?.externalUrl}
       />
-    );
-    default: return null;
-  }
+    ),
+});
+if (import.meta.hot) import.meta.hot.dispose(panelPlugins.dispose);
+const PanelContent = memo(function PanelContent(props: PanelInput) {
+  useSyncExternalStore(panelPlugins.subscribe, panelPlugins.version);
+  const Render = panelPlugins.get(props.tab.id);
+  return Render ? <Render {...props} /> : null;
 });
 
 /**
@@ -95,9 +119,19 @@ const GuardedPanelContent = memo(function GuardedPanelContent({ tabKey, tab, ses
 }) {
   return (
     <ErrorBoundary variant="panel" resetKey={tabKey}>
-      <PanelContent tab={tab} sessionId={sessionId} visible={visible} />
+      <Suspense fallback={<LazyPanelFallback />}>
+        <PanelContent tab={tab} sessionId={sessionId} visible={visible} />
+      </Suspense>
     </ErrorBoundary>
   );
+});
+
+/** plan-20261216-panel-owner：只订阅本子代理所属的会话是否还在内存，不在每次流更新枚举所有会话。 */
+const ResidentSubagent = memo(function ResidentSubagent(
+  { current, ...props }: PanelInput & { current: boolean; tabKey: string },
+) {
+  const resident = useChatStore(s => props.sessionId != null && !!s.sessionState[props.sessionId]);
+  return current || resident ? <GuardedPanelContent {...props} /> : null;
 });
 
 /** 标签图标（与加号菜单、启动卡共用同一套） */
@@ -108,7 +142,6 @@ function tabIcon(id: PanelTabId, size: number) {
     case "terminal": return <IxTerminal size={size} />;
     case "files": return <IxFiles size={size} />;
     case "subagent": return <IxBot size={size} />;
-    case "debug": return <IxBug size={size} />;
     case "workflow": return <IxWorkflow size={size} />;
     case "side": return <IconMessageSquare size={size} />;
     case "git": return <IconGitBranch size={size} />;
@@ -127,7 +160,7 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
   const activeKey = usePanelStore((s) => s.activeKey);
   const buckets = usePanelStore((s) => s.buckets);
   const activeBucket = usePanelStore((s) => s.activeBucket);
-  const hotSessions = useChatStore((s) => Object.keys(s.sessionState).join(","));
+  const currentSession = useChatStore((s) => s.currentSessionId);
   const openTab = usePanelStore((s) => s.openTab);
   const openNewTab = usePanelStore((s) => s.openNewTab);
   const closeTab = usePanelStore((s) => s.closeTab);
@@ -138,20 +171,27 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
   const [showTabsMenu, setShowTabsMenu] = useState(false);
   // plan-20261015-browser-agent：当前会话的 AI 正在操作浏览器——「浏览器」标签上给出状态点
   const browserAgentBusy = useBrowserStore((s) => (s.sessions[sessionKey(bucketSessionId(activeBucket))]?.agent.phase ?? "idle") === "working");
-  /** 连接器「开发调试」是否已启用——启用后才提供调试面板入口（需求：如果 mcp 开启了）。
-   *  面板入口是低频操作，在打开「+」菜单时重查即可，无需全局订阅。 */
-  const [debugEnabled, setDebugEnabled] = useState(false);
-  const refreshDebugEnabled = () => {
-    void api.listMcpServers()
-      .then((list) => setDebugEnabled(list.some((m) => m.name === "debugger" && m.is_active)))
-      .catch(() => setDebugEnabled(false));
-  };
-  useEffect(refreshDebugEnabled, []);
   const tabsRef = useRef<HTMLDivElement>(null);
   const addBtnRef = useRef<HTMLButtonElement>(null);
   const tabsBtnRef = useRef<HTMLButtonElement>(null);
   const [tabsOverflow, setTabsOverflow] = useState(false);
+  const add=menuAnchor(addBtnRef,showAddMenu,setShowAddMenu);
+  const choose=menuAnchor(tabsBtnRef,showTabsMenu,setShowTabsMenu);
+  useLayoutEffect(()=>{
+    // 不能将上一会话的菜单或最近关闭项带到新桶。
+    if(panelCompatibility)return;
+    setShowAddMenu(false);setShowTabsMenu(false);
+  },[activeBucket,visible]);
 
+  // 同一轮标签、全部标签菜单和面板名称共用一份序号表，避免每个标签遍历列表导致平方开销。
+  const ordinals=useMemo(()=>{
+    const result=new Map<PanelTab,number>(),counts=new Map<PanelTabId,number>();
+    for(const tab of tabs){
+      const n=(counts.get(tab.id)??0)+1;
+      counts.set(tab.id,n);result.set(tab,n);
+    }
+    return result;
+  },[tabs]);
   const tabLabel = (tTab: PanelTab): string => {
     const base: Record<PanelTabId, string> = {
       "task-summary": t("rp.tab_task_summary"),
@@ -159,7 +199,6 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
       terminal: t("rp.tab_terminal"),
       files: t("rp.tab_files"),
       subagent: t("rp.tab_subagent"),
-      debug: t("rp.tab_debug"),
       workflow: t("rp.tab_workflow"),
       side: "侧边对话",
       git: "Git",
@@ -169,8 +208,7 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
     // plan-693-2868：微应用标签标题取 appId（manifest.name 需要异步读，标签条不等异步数据）
     if (tTab.id === "microapp" && tTab.meta?.appId) return tTab.meta.appId.slice(0, 12);
     // 序号按「当前标签条里的同类型顺序」实时算：标签关闭后不会留下「终端 3」这类空编号
-    const sameKind = tabs.filter((t) => t.id === tTab.id).indexOf(tTab);
-    const ordinal = sameKind >= 0 ? sameKind + 1 : tTab.instance;
+    const ordinal = ordinals.get(tTab) ?? tTab.instance;
     return ordinal > 1 ? `${base[tTab.id]} ${ordinal}` : base[tTab.id];
   };
 
@@ -224,6 +262,23 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
   const microAppsLoading = useMicroAppsStore((s) => s.loading);
   /** 空态启动卡里的微应用列表是否就地展开（方案 C：点卡片展开，选中才开标签） */
   const [showAppsList, setShowAppsList] = useState(false);
+  const appsListRef = useRef<HTMLDivElement>(null);
+  // 小窗口展开后，第一排操作可能还在启动台下方。只滚动本列，保留触发按钮的键盘焦点。
+  useLayoutEffect(() => {
+    if (!visible || tabs.length || !showAppsList) return;
+    const list = appsListRef.current;
+    const scroller = list?.closest<HTMLElement>(".rp-launch");
+    if (!list || !scroller) return;
+    let live = true;
+    const frame = requestAnimationFrame(async () => {
+      const motion = list.closest(".ui-collapse")?.getAnimations?.() ?? [];
+      if (motion.length) await Promise.allSettled(motion.map(item => item.finished));
+      if (!live || !list.isConnected || list.closest("[inert]")) return;
+      const delta = list.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom;
+      if (delta > 0) scroller.scrollTop += Math.ceil(delta) + 8;
+    });
+    return () => { live = false; cancelAnimationFrame(frame); };
+  }, [showAppsList, visible, tabs.length, microAppsLoaded]);
   const refreshMicroApps = () => { void useMicroAppsStore.getState().refreshIfStale(); };
   useEffect(() => { void useMicroAppsStore.getState().load(); }, []);
 
@@ -272,14 +327,14 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
   /** 微应用空态①「让 AI 创建」：与「/」菜单（CommandMenu）同一套做法——只把诉求写进输入框、
    *  聚焦过去，**不替用户按发送**（composer-prefill 是既有回填通道）。 */
   const requestCreateMicroApp = () => {
-    window.dispatchEvent(new CustomEvent("chatcoder:composer-prefill", { detail: { text: "帮我创建一个微应用：", ifEmpty: true } }));
+    window.dispatchEvent(new CustomEvent("chatcoder:composer-prefill", { detail: { text: "帮我创建一个微应用：", ifEmpty: true, origin: "right-panel" } }));
     setShowAppsList(false);
     setShowAddMenu(false);
   };
 
-  /** 微应用空态②「去拓展里安装」：微应用是拓展的第四类，落到设置 → 拓展（与「/」菜单同一个跳转）。 */
+  /** 与「/」菜单一致；「已安装」的添加菜单没有微应用导入入口。 */
   const goInstallMicroApp = () => {
-    window.dispatchEvent(new CustomEvent("chatcoder:open-settings", { detail: { tab: "extensions" } }));
+    openExtensionMarket("microapp");
     setShowAppsList(false);
     setShowAddMenu(false);
   };
@@ -316,7 +371,7 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
         <Tooltip content="把创建诉求写进输入框，由 AI 生成微应用">
           <Button size="xs" variant="subtle" role={inMenu ? "menuitem" : undefined} icon={<IconPlus size={12} />} onClick={requestCreateMicroApp}>让 AI 创建</Button>
         </Tooltip>
-        <Tooltip content="打开设置 → 拓展，安装别人做好的微应用">
+        <Tooltip content="打开「拓展 → 微应用」，选择本地包或浏览社区">
           <Button size="xs" role={inMenu ? "menuitem" : undefined} icon={<IconPuzzle size={12} />} onClick={goInstallMicroApp}>去拓展里安装</Button>
         </Tooltip>
       </span>
@@ -377,7 +432,7 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
     </Tooltip>
   );
 
-  /** 启动卡 / 加号菜单共用的入口清单（调试按条件出现） */
+  /** 启动卡 / 加号菜单共用的入口清单 */
   const entries: Array<{ id: PanelTabId; title: string; desc: string; onPick: () => void }> = [
     { id: "task-summary", title: t("rp.tab_task_summary"), desc: t("rp.desc_task"), onPick: () => handleAdd("task-summary") },
     { id: "browser", title: t("rp.tab_browser"), desc: t("rp.desc_browser"), onPick: () => handleAdd("browser") },
@@ -386,8 +441,21 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
     { id: "workflow", title: t("rp.tab_workflow"), desc: t("rp.desc_workflow"), onPick: () => handleAdd("workflow") },
     { id: "side", title: "侧边对话", desc: "单独提问，可按需挑选主对话的上下文", onPick: () => handleAdd("side") },
     { id: "git", title: "Git", desc: "查看变更、暂存、提交、同步与切换分支", onPick: () => handleAdd("git") },
-    ...(debugEnabled ? [{ id: "debug" as const, title: t("rp.tab_debug"), desc: t("rp.desc_debug"), onPick: () => handleAdd("debug") }] : []),
   ];
+
+  const tabItems=panelCompatibility?[]:tabs.map(tab=>{
+    const label=tabLabel(tab);
+    const title=tab.id==="subagent"?tab.meta?.agentName:tab.id==="microapp"?tab.meta?.appId:undefined;
+    return {key:panelTabKey(tab),id:tab.id,label,title:title||label};
+  });
+  const listing={
+    loaded:microAppsLoaded,loading:microAppsLoading,
+    entries:panelCompatibility||!(showAddMenu||showAppsList)?[]:[
+      ...extItems.map(app=>({key:"external:"+app.id,name:app.name||app.id,version:app.version||"1.0.0",pick:()=>openExtMicroApp(app)})),
+      ...microApps.map(app=>({key:"builtin:"+app.appId,name:app.name||app.appId,version:app.version,pick:add.pick(()=>openMicroAppTab(app))})),
+    ],
+    create:requestCreateMicroApp,install:goInstallMicroApp,retry:retryMicroApps,
+  };
 
   const launchTileOf = (en: (typeof entries)[number]) => (
     <Tooltip key={en.id} content={en.desc} side="bottom">
@@ -403,6 +471,11 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
       <div className="rp-head">
         <div className={"rp-tabs" + (tabsOverflow ? " is-overflow" : "")} ref={tabsRef} onWheel={onTabsWheel} role="tablist" aria-label="右侧工具">
           {ind && <span className="rp-tab-ind" aria-hidden style={{ transform: `translateX(${ind.x}px)`, width: ind.w }} />}
+          {!panelCompatibility ? <PanelTabs
+            tabs={tabItems}
+            active={activeKey} empty={t("rp.tabs_empty")} closeLabel={t("rp.close_tab")}
+            browserBusy={browserAgentBusy} activate={setActiveTab} close={closeTab}
+          />:<>
           {tabs.map((tTab, index) => {
             const key = panelTabKey(tTab);
             const label = tabLabel(tTab);
@@ -411,7 +484,7 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
               <div
                 key={key}
                 className={`rp-tab${active ? " is-active" : ""}`}
-                role="tab"
+                role="tab" data-panel-key={tTab.id}
                 aria-selected={active}
                 tabIndex={active ? 0 : -1}
                 onClick={() => setActiveTab(key)}
@@ -445,14 +518,16 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
             );
           })}
           {tabs.length === 0 && <div className="rp-tabs-empty">{t("rp.tabs_empty")}</div>}
+          </>}
         </div>
         <div className="rp-head-actions">
+          <span className="rp-chat-dock" />
           {/* 没有标签时只有一行空态提示，不提供「全部标签」入口（此前空态文字被判为溢出，出现一枚空下拉） */}
           {tabsOverflow && tabs.length > 0 && (
             <div className="rp-anchor">
               <Tooltip content={t("rp.all_tabs")} side="bottom" disabled={showTabsMenu}>
                 <button
-                  ref={tabsBtnRef}
+                  ref={tabsBtnRef} aria-haspopup="menu" onKeyDown={panelCompatibility?undefined:choose.open}
                   type="button"
                   className={"rp-hbtn" + (showTabsMenu ? " is-open" : "")}
                   aria-label={t("rp.all_tabs")}
@@ -464,8 +539,10 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
                   <IconChevronDown size={14} />
                 </button>
               </Tooltip>
-              <Popover open={showTabsMenu} onClose={() => setShowTabsMenu(false)} placement="bottom-end" className="rp-menu" ignoreRefs={[tabsBtnRef]} role="menu" aria-label={t("rp.all_tabs")}>
-                {tabs.map((tTab) => {
+              <Popover open={showTabsMenu} onClose={panelCompatibility?()=>setShowTabsMenu(false):choose.menu.dismiss} placement="bottom-end" className="rp-menu" ignoreRefs={[tabsBtnRef]} role="menu" aria-label={t("rp.all_tabs")}>
+                {!panelCompatibility?<PanelTabMenu {...choose.menu} tabs={tabItems} selected={activeKey}
+                  activate={key=>choose.pick(()=>{setActiveTab(key);setShowTabsMenu(false);})()}/>
+                :tabs.map((tTab) => {
                   const key = panelTabKey(tTab);
                   const active = activeKey === key;
                   return (
@@ -482,7 +559,7 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
           <div className="rp-anchor">
             <Tooltip content={t("rp.new_tab")} side="bottom" disabled={showAddMenu}>
               <button
-                ref={addBtnRef}
+                ref={addBtnRef} aria-haspopup="menu" onKeyDown={panelCompatibility?undefined:add.open}
                 type="button"
                 className={"rp-hbtn" + (showAddMenu ? " is-open" : "")}
                 aria-label={t("rp.new_tab")}
@@ -492,15 +569,22 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
                   setShowAddMenu(next);
                   setShowTabsMenu(false);
                   // plan-693-2868：打开菜单时才补一次微应用清单（store 侧按 loadedAt 去重，3s 内不重复拉）
-                  if (next) { refreshDebugEnabled(); refreshAllMicroApps(); }
+                  if (next) { refreshAllMicroApps(); }
                 }}
               >
                 <IconPlus size={14} />
               </button>
             </Tooltip>
-            <Popover open={showAddMenu} onClose={() => setShowAddMenu(false)} placement="bottom-end" className="rp-menu rp-menu-add" ignoreRefs={[addBtnRef]} role="menu" aria-label={t("rp.new_tab")}>
+            <Popover open={showAddMenu} onClose={panelCompatibility?()=>setShowAddMenu(false):add.menu.dismiss} placement="bottom-end" className="rp-menu rp-menu-add" ignoreRefs={[addBtnRef]} role="menu" aria-label={t("rp.new_tab")}>
+              {!panelCompatibility?<PanelAddMenu {...add.menu} listing={listing}
+                tools={entries.map(item=>({...item,onPick:add.pick(item.onPick)}))}
+                recentLabel={t("rp.recent_closed")}
+                recent={closedStack.slice(0,5).map((tab,i)=>({
+                  key:panelTabKey(tab)+":"+i,label:tabLabel(tab),
+                  pick:add.pick(()=>{reopenClosedTab(i);setShowAddMenu(false);}),
+                }))}/>:<>
               {entries.map((en) => (
-                <button key={en.id} type="button" role="menuitem" className="pop-item" onClick={en.onPick}>
+                <button key={en.id} type="button" role="menuitem" data-panel-key={en.id} className="pop-item" onClick={en.onPick}>
                   <span className="pop-item-icon">{tabIcon(en.id, 16)}</span>
                   <span className="pop-item-main">
                     <span className="pop-item-title">{en.title}</span>
@@ -529,6 +613,7 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
                   ))}
                 </>
               )}
+              </>}
             </Popover>
           </div>
           {/* plan-20261025-shell：「全屏 / 收起」与窗口按钮合并为右上角全局控件组（WindowControls），
@@ -536,15 +621,20 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
         </div>
       </div>
       <div className="rp-content">
-        {/* plan-41-233：跨会话保活渲染——所有会话桶内的标签实例都保持挂载（display 切换可见性），
+        {/* plan-41-233：原生工具跨会话保活（display 切换可见性），
             切换会话 / 折叠面板都不会卸载终端与浏览器（PTY 不关闭、网页不刷新）。
             可见性 = 「属于当前会话桶」且「是该桶的激活标签」。
             plan-282-1421（第3项）：激活 tab 播放统一过渡（类名 "" → "ui-tab-enter" 触发动画）。 */}
         {Object.entries(buckets).flatMap(([bKey, bucket]) =>
           bucket.tabs.map((tTab) => {
+            const sessionId = bucketSessionId(bKey);
+            const current = bKey === activeBucket;
+            // 侧聊和摘要从当前会话投影读取；后台实例并未保存原会话，反而会为新会话各发一遍请求。
+            // 桶内标签顺序/激活项仍保留，切回按原会话重新建立唯一订阅，收起同会话不销毁草稿。
+            if ((tTab.id === "side" || tTab.id === "task-summary") &&
+                (!current || sessionId !== currentSession)) return null;
             const key = panelTabKey(tTab);
-            const isActive = visible && bKey === activeBucket && key === activeKey;
-            const keepMessageView = bKey === activeBucket || hotSessions.split(",").includes(String(bucketSessionId(bKey)));
+            const isActive = visible && current && key === activeKey;
             // plan-20261015-browser-agent：浏览器标签不能 display:none（网页视口会变 0×0，AI 无法在后台操作），
             // 改为不可见但保留布局；其中的 webview 由 BrowserPanel 停泊在视口内继续渲染
             const keepAlive = !isActive && tTab.id === "browser";
@@ -553,11 +643,13 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
                 key={`${bKey}:${key}`}
                 className={isActive ? "ui-tab-enter" : keepAlive ? "rp-keepalive" : ""}
                 style={{ display: isActive || keepAlive ? "block" : "none", height: "100%" }}
-                role="tabpanel"
+                role="tabpanel" data-panel-key={tTab.id}
                 aria-label={isActive ? tabLabel(tTab) : undefined}
                 aria-hidden={!isActive || undefined}
               >
-                {(tTab.id !== "subagent" || keepMessageView) && <GuardedPanelContent tabKey={`${bKey}:${key}`} tab={tTab} sessionId={bucketSessionId(bKey)} visible={isActive} />}
+                {tTab.id === "subagent"
+                  ? <ResidentSubagent current={current} tabKey={`${bKey}:${key}`} tab={tTab} sessionId={sessionId} visible={isActive} />
+                  : <GuardedPanelContent tabKey={`${bKey}:${key}`} tab={tTab} sessionId={sessionId} visible={isActive} />}
               </div>
             );
           })
@@ -565,6 +657,11 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
         {tabs.length === 0 && (
           <div className="rp-launch">
             <div className="rp-launch-inner">
+              {!panelCompatibility ? <PanelLaunch title={t("rp.launch_title")} subtitle={t("rp.launch_sub")}
+                key={activeBucket} entries={entries.map(item=>({...item,onPick:add.pick(item.onPick)}))}
+                count={microAppCount} open={showAppsList} target={APPS_LIST_ID}
+                toggle={()=>{const next=!showAppsList;setShowAppsList(next);if(next)refreshAllMicroApps();}}
+              />:<>
               <div className="rp-launch-head">
                 <h2 className="rp-launch-title">{t("rp.launch_title")}</h2>
                 <div className="rp-launch-sub">{t("rp.launch_sub")}</div>
@@ -573,9 +670,10 @@ export function RightPanel({ visible = true }: { visible?: boolean }) {
                 {entries.map(launchTileOf)}
                 {microAppTile}
               </div>
+              </>}
               <Collapse open={showAppsList} lazy className="in-gap">
-                <div id={APPS_LIST_ID} className="rp-apps" role="group" aria-label="已装微应用">
-                  {renderMicroAppBody(false)}
+                <div ref={appsListRef} id={APPS_LIST_ID} className="rp-apps" role="group" aria-label="已装微应用">
+                  {panelCompatibility?renderMicroAppBody(false):<PanelApps {...listing}/>}
                 </div>
               </Collapse>
             </div>

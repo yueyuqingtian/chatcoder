@@ -3,6 +3,7 @@
  * 所有设置项「修改即保存」（300ms 防抖），走 /settings/global 持久化（config.json），重启不丢。
  * 外观（主题、字号、行距、宽度）见「外观」页；电脑操控与内置浏览器见「电脑操控」页；子代理见「子代理」页。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DisplayExtension } from "../../plugins/dsh/DisplayExtension";
 import { api, type TerminalShellOption } from "../../api/client";
 import { useUiStore } from "../../store/ui";
 import { useChatStore } from "../../store/chat";
@@ -405,6 +406,7 @@ export function GeneralPanel() {
         </CardRow>
       </Section>
 
+      <DisplayExtension />
       {/* plan-20261124-context-sanitize：上下文脱敏开关与可编辑关键词词表 */}
       <ContextSanitizeSection
         enabled={cfg.context_sanitize_enabled}

@@ -56,6 +56,8 @@ export interface PopoverProps {
   onClose: () => void;
   children: ReactNode;
   placement?: PopoverPlacement;
+  /** 仅在调用方观测到锚点移动时重排，不因列表内容更新或高亮变化测量。 */
+  geometryKey?: string;
   className?: string;
   style?: CSSProperties;
   /** 不视为「外部」的元素（通常是触发按钮——避免点按钮时先关后开） */
@@ -73,7 +75,7 @@ export interface PopoverProps {
 }
 
 export function Popover({
-  open, onClose, children, placement = "top-start", className = "", style,
+  open, onClose, children, placement = "top-start", geometryKey, className = "", style,
   ignoreRefs, closeOnOutside = true, role = "dialog", onMouseEnter, onMouseLeave, ...rest
 }: PopoverProps) {
   const presence = usePresence(open, 140);
@@ -115,11 +117,14 @@ export function Popover({
       if (lo < min) return min - lo;
       return 0;
     };
-    const x = fit(r.left, r.right, b.left + pad, b.right - pad);
-    const y = side === "left" || side === "right" ? fit(r.top, r.bottom, b.top + pad, b.bottom - pad) : 0;
-    if (x !== 0 || y !== 0) setShift({ x, y });
+    // 旧的 translate 已包含在 DOMRect 中。重测时先扣掉，避免窗口往返时累积位移。
+    const dx = geometryKey === undefined ? 0 : shift.x;
+    const dy = geometryKey === undefined ? 0 : shift.y;
+    const x = fit(r.left - dx, r.right - dx, b.left + pad, b.right - pad);
+    const y = side === "left" || side === "right" ? fit(r.top - dy, r.bottom - dy, b.top + pad, b.bottom - pad) : 0;
+    if (x !== dx || y !== dy) setShift({ x, y });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, presence.mounted, actual]);
+  }, [open, presence.mounted, actual, geometryKey]);
 
   // 点外部 + Esc（Esc 只关栈顶）
   useEffect(() => {
@@ -137,7 +142,8 @@ export function Popover({
       closeRef.current();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      // 中文组词时第一个 Esc 属于输入法；已被上层消费的按键也不能跨层关闭。
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       // plan-562-2318 B6：栈顶判定走共享模块——与 Floating 同一份栈
       if (!isTopLayer(id)) return;
       e.stopPropagation();

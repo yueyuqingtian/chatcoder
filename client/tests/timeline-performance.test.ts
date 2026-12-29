@@ -12,7 +12,8 @@
  *   node .tmp-timeline-test.mjs
  */
 import assert from "node:assert/strict";
-import { buildTimeline, createTimelineBuilder } from "../src/components/chat/timeline";
+import { markMessageAppend } from "../src/utils/messageChanges";
+import { buildTimeline, createTimelineBuilder, createVisibleTimelineBuilder, pruneModelDividers } from "../src/components/chat/timeline";
 import type { TimelineEntry, ToolNode } from "../src/components/chat/timeline";
 import { MsgType, SenderType } from "@chatcoder/shared";
 import type { MessageOut } from "@chatcoder/shared";
@@ -331,6 +332,73 @@ check("回退路径：乐观用户消息被替换（同 id 新引用）", () => 
       && (replacedEntry.items[0].msg as MessageOut) === replaced,
     "entry 指向被替换后的消息对象",
   );
+});
+
+// plan-20261216：一个刷新周期内同时收到多个新轮次与首次乱序补写。
+check("追加批中交错两个全新轮次，不能为同一轮制造重复条目", () => {
+  const builder = createTimelineBuilder();
+  const start = [userMsg(1, 1, "问题"), textMsg(2, 1, "原答复")];
+  const initial = builder(start);
+  const tail = [...start, textMsg(3, 2, "甲上"), textMsg(4, 3, "乙"),
+    textMsg(5, 2, "甲下"), textMsg(6, null, "甲补充")];
+  const next = builder(tail);
+  assert.deepEqual(next, buildTimeline(tail));
+  assert.equal(next.length, 3);
+  assert.equal(next[0], initial[0]);
+  const more = [...tail, textMsg(7, 2, "甲继续"), textMsg(8, 4, "丙")];
+  assert.deepEqual(builder(more), buildTimeline(more));
+});
+
+// plan-20261216：每次追加、回滚、新分叉和分隔线裁剪均与无缓存构建对照。
+check("碎片乱序/增量/回退交替时，两个构建器与无缓存全量一致", () => {
+  const build = createTimelineBuilder(), visible = createVisibleTimelineBuilder();
+  let seed = 122016, uid = 1;
+  const draw = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
+  let rows: MessageOut[] = [];
+  for (let step = 0; step < 280; step++) {
+    if (step % 23 === 22) rows = rows.slice(0, draw(Math.max(1, rows.length)));
+    const extra: MessageOut[] = [];
+    const round = step + 1;
+    for (let i = 0, end = 1 + draw(6); i < end; i++) {
+      const id = uid++;
+      switch (draw(9)) {
+        case 0: extra.push(userMsg(id, null, "独立")); break;
+        case 1: extra.push(msg(id, null, "text", {divider:"model_changed"}, SenderType.System)); break;
+        case 2: extra.push(msg(id, null, "text", {divider:"fork"}, SenderType.System)); break;
+        case 3: extra.push(textMsg(id, null, "无编号")); break;
+        case 4: extra.push(textMsg(id, Math.max(1, round-1), "旧轮次")); break;
+        default: extra.push(textMsg(id, round + draw(2), "追加"));
+      }
+    }
+    const next = [...rows, ...extra];
+    rows = step % 7 === 2 ? next : markMessageAppend(rows, next);
+    assert.deepEqual(build(rows), buildTimeline(rows), "原始轮次 " + step);
+    const cleaned = pruneModelDividers(rows);
+    assert.deepEqual(visible(rows), buildTimeline(cleaned), "展示轮次 " + step);
+  }
+});
+
+check("分隔线裁剪不回扫受信任的完整前缀，悬空分隔线在正文到达后出现", () => {
+  const build = createVisibleTimelineBuilder();
+  let reads=0;
+  const previous = Array.from({length:5000}, (_, index) => {
+    const row = textMsg(index + 1, index + 1, "历史");
+    Object.defineProperty(row, "sender_type", {get(){reads++; return SenderType.Agent;}});
+    return row;
+  });
+  const before = build(previous);
+  reads = 0;
+  const next = markMessageAppend(previous, [...previous, textMsg(5001,5001,"新正文")]);
+  const after = build(next);
+  assert.equal(reads, 0);
+  assert.equal(after[0], before[0]);
+  const models = markMessageAppend(next, [...next,
+    msg(5002, null, "text", {divider:"model_changed"}, SenderType.System),
+    msg(5003, null, "text", {divider:"model_changed"}, SenderType.System)]);
+  assert.deepEqual(build(models), after);
+  const ready = markMessageAppend(models, [...models, userMsg(5004,5002,"继续")]);
+  assert.deepEqual(pruneModelDividers(ready).slice(-2).map(row=>row.id), [5003,5004]);
+  assert.deepEqual(build(ready), buildTimeline(pruneModelDividers(ready)));
 });
 
 console.log(`\n完成：${passed} 项通过${process.exitCode ? "，存在失败项" : "，全部通过"}`);

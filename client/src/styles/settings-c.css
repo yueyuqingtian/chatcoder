@@ -311,3 +311,7 @@
 /* ③ 归档工具条：去掉外包 Card 负边距，由 Section 内容器直接承载全宽底线 */
 /* plan-20261101-performance：异步设置页的占位保持同一内容区域，不挤动侧栏。 */
 .settings-loading { min-height: 160px; padding: 24px; color: var(--text-2); font-size: 13px; line-height: 20px; }
+.settings-load-problem {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3);
+  padding: var(--sp-4); color: var(--text-2); overflow-wrap: anywhere;
+}

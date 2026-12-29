@@ -23,6 +23,8 @@ interface Props {
   /** plan-20261016-ux（问题 10）：按窗口宽放大的上限比例——静态上限取 max(maxWidth, 窗口宽 × 比例)，
    *  大屏上面板可以拖得更宽，小屏仍保持 maxWidth；拖拽开始时按当时的窗口宽计算。 */
   maxViewportRatio?: number;
+  /** 存储层可持久化的绝对上限。传入时开启键盘调整，与布局求解器使用同一份约束。 */
+  savedMax?: number;
   /** plan-95: 拖拽方向上其余区域需保留的最小空间(px)，动态上限 = 容器宽 - reservePx */
   reservePx?: number;
   /** 拖拽过程中直接操作的 DOM 元素 ref */
@@ -107,11 +109,15 @@ export function unfreezePaneContents(list: PaneFollowEntry[]) {
   }
 }
 
-export function ResizeHandle({ side, baseWidth, minWidth, maxWidth, maxViewportRatio = 0, reservePx = 0, panelEl, onCommit, freezeRefs, disabled = false }: Props) {
+/** 两套渲染器共用同一个帧调度、内容钉住和收敛控制器；Vue 支持原生指针捕获。 */
+export function useResizeController({ side, baseWidth, minWidth, maxWidth, maxViewportRatio = 0, savedMax, reservePx = 0,
+  panelEl, onCommit, freezeRefs, disabled = false }: Props, pointer = false) {
+  const cancelled = useRef(false);
+  const detachPointer = useRef<(() => void) | null>(null);
   const startXRef = useRef(0);
   const baseWRef = useRef(baseWidth);
   const draggingRef = useRef(false);
-  const handleRef = useRef<HTMLDivElement>(null);
+  const handleRef = useRef<HTMLDivElement | null>(null);
   // plan-95: 动态实际上限——静态 maxWidth 不考虑窗口可用空间，窄窗口下拖到
   // "拖不动"后 DOM 宽度仍超布局，溢出部分被裁剪（面板右缘图标不可见）。
   // 上限取 min(maxWidth, 容器宽 - reservePx)，到达上限后宽度与视觉完全静止。
@@ -272,8 +278,54 @@ export function ResizeHandle({ side, baseWidth, minWidth, maxWidth, maxViewportR
     const staticMax = maxViewportRatio > 0
       ? Math.max(maxWidth, Math.round(window.innerWidth * maxViewportRatio))
       : maxWidth;
-    effectiveMaxRef.current = Math.max(minWidth, Math.min(staticMax, avail));
-  }, [maxWidth, maxViewportRatio, minWidth, panelEl, reservePx]);
+    effectiveMaxRef.current = Math.max(minWidth, Math.min(staticMax, avail, savedMax ?? Infinity));
+    const node = handleRef.current;
+    const value = String(effectiveMaxRef.current);
+    if (savedMax && node && node.getAttribute("aria-valuemax") !== value) node.setAttribute("aria-valuemax", value);
+  }, [maxWidth, maxViewportRatio, minWidth, panelEl, reservePx, savedMax]);
+
+  // plan-20261216-split-ink：键盘焦点停留时，窗口改变也要同步可达范围。
+  // 仅在聚焦期间观察宿主，失焦或组件卸载就断开，拖动每帧仍然不读布局。
+  const adjustable = !disabled && savedMax !== undefined;
+  useEffect(() => {
+    const handle = handleRef.current;
+    if (!adjustable || !handle) return;
+    let observer: ResizeObserver | undefined;
+    const end = () => { observer?.disconnect(); observer = undefined; };
+    const start = () => {
+      end();
+      clampMax();
+      const parent = panelEl.current?.parentElement;
+      if (!parent || typeof ResizeObserver === "undefined") return;
+      observer = new ResizeObserver(() => {
+        if (document.activeElement === handle && !draggingRef.current) clampMax();
+      });
+      observer.observe(parent, { box: "border-box" });
+    };
+    if (document.activeElement === handle) start();
+    handle.addEventListener("focus", start);
+    handle.addEventListener("blur", end);
+    return () => {
+      end();
+      handle.removeEventListener("focus", start);
+      handle.removeEventListener("blur", end);
+    };
+  }, [adjustable, clampMax, panelEl]);
+
+  // 物理方向对应分隔条而非面板的增减。
+  const handleKey = (event: React.KeyboardEvent | KeyboardEvent) => {
+    if (!adjustable || draggingRef.current || event.altKey || event.ctrlKey || event.metaKey ||
+        ("nativeEvent" in event ? event.nativeEvent : event).isComposing || event.keyCode === 229) return;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    clampMax();
+    const sign = (event.key === "ArrowLeft") === (side === "right") ? 1 : -1;
+    const limit = effectiveMaxRef.current;
+    const target = event.key === "Home" ? minWidth : event.key === "End" ? limit
+      : Math.min(limit, Math.max(minWidth, baseWidth + sign * (event.shiftKey ? 48 : 16)));
+    if (target !== baseWidth) onCommit(target);
+  };
 
   const applyWidth = useCallback((w: number) => {
     const el = panelEl.current;
@@ -289,6 +341,8 @@ export function ResizeHandle({ side, baseWidth, minWidth, maxWidth, maxViewportR
    *  提交拖拽中间值会污染用户保存的面板宽度。 */
   useEffect(() => () => {
     if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; }
+    detachPointer.current?.();
+    detachPointer.current = null;
     removeShield(); // 遮罩兜底：任何卸载路径都不留下盖住全窗口的残留层
     if (!draggingRef.current) return;
     draggingRef.current = false;
@@ -357,6 +411,8 @@ export function ResizeHandle({ side, baseWidth, minWidth, maxWidth, maxViewportR
   const handleMouseUp = useCallback(() => {
     if (!draggingRef.current) return;
     draggingRef.current = false;
+    detachPointer.current?.();
+    detachPointer.current = null;
     handleRef.current?.classList.remove("is-dragging");
 
     // 取消未执行的那一帧，并**用最终目标值同步落一次**：
@@ -395,13 +451,15 @@ export function ResizeHandle({ side, baseWidth, minWidth, maxWidth, maxViewportR
       effectiveMaxRef.current,
       el ? parseInt(el.style.width, 10) || baseWRef.current : baseWRef.current,
     );
-    onCommit(finalWidth);
+    if (!cancelled.current) onCommit(finalWidth);
   }, [handleMouseMove, panelEl, onCommit, applyWidth, unfreezeContents, followContents, removeShield]);
 
   // 保持收尾函数最新引用（endDragRef 声明处：供 mousemove 的「左键已松开」兜底调用）
   useEffect(() => { endDragRef.current = handleMouseUp; });
 
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+  const handleMouseDown = useCallback((e: React.MouseEvent | PointerEvent) => {
+    if (e.button !== 0 || draggingRef.current || document.body.classList.contains("panel-dragging")) return;
+    cancelled.current = false;
     e.preventDefault();
     e.stopPropagation();
     draggingRef.current = true;
@@ -437,8 +495,10 @@ export function ResizeHandle({ side, baseWidth, minWidth, maxWidth, maxViewportR
     //   （布局尚未被拖拽改写，锚点不被污染）。
     window.dispatchEvent(new CustomEvent("chatcoder:panel-drag-start"));
 
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
+    if (!pointer) {
+      document.addEventListener("mousemove", handleMouseMove);
+      document.addEventListener("mouseup", handleMouseUp);
+    }
     // 记录本实例实际挂上的引用，供卸载时精确摘除（见 moveListenerRef 声明处）
     moveListenerRef.current = handleMouseMove;
     upListenerRef.current = handleMouseUp;
@@ -448,16 +508,48 @@ export function ResizeHandle({ side, baseWidth, minWidth, maxWidth, maxViewportR
     // 取消拖拽、解冻、按当前宽度收尾。
     window.addEventListener("blur", handleMouseUp);
     window.addEventListener("resize", handleMouseUp);
-  }, [baseWidth, clampMax, freezeContents, handleMouseMove, handleMouseUp, setHandleY, readDragLayoutPref, addShield, panelEl]);
+  }, [baseWidth, clampMax, freezeContents, handleMouseMove, handleMouseUp, setHandleY, readDragLayoutPref, addShield, panelEl, pointer]);
 
+  function startPointer(event: PointerEvent) {
+    if (disabled || !event.isPrimary || event.button !== 0 || draggingRef.current) return null;
+    const stop = handleMouseUp;
+    handleMouseDown(event);
+    if (!draggingRef.current) return null;
+    return {
+      move: handleMouseMove,
+      finish(save: boolean) {
+        if (draggingRef.current && !save) {
+          cancelled.current = true;
+          pendingWRef.current = baseWRef.current;
+        }
+        stop();
+      },
+      onEnd: (releaseListeners: () => void) => { detachPointer.current = releaseListeners; },
+    };
+  }
+  function hover(y: number) { if (!draggingRef.current) setHandleY(y); }
+  return { handleRef, handleKey, handleMouseDown, adjustable, hover, startPointer };
+}
+
+export function ResizeHandle(props: Props) {
+  const { side, disabled, minWidth, savedMax, baseWidth } = props;
+  const { handleRef, handleKey, handleMouseDown, adjustable, hover } = useResizeController(props);
   return (
     <div
       ref={handleRef}
       className={`resize-handle resize-handle-${side}${disabled ? " is-disabled" : ""}`}
       onMouseDown={disabled ? undefined : handleMouseDown}
-      onMouseMove={(e) => { if (!draggingRef.current) setHandleY(e.clientY); }}
+      onMouseMove={(e) => hover(e.clientY)}
       role="separator"
       aria-orientation="vertical"
+      tabIndex={adjustable ? 0 : undefined}
+      aria-hidden={disabled || undefined}
+      aria-label={adjustable ? (side === "left" ? "导航栏宽度" : "工具面板宽度") : undefined}
+      aria-valuemin={adjustable ? minWidth : undefined}
+      aria-valuemax={adjustable ? savedMax : undefined}
+      aria-valuenow={adjustable ? baseWidth : undefined}
+      aria-valuetext={adjustable ? baseWidth + " 像素" : undefined}
+      onKeyDown={adjustable ? handleKey : undefined}
     />
   );
 }

@@ -40,6 +40,7 @@ export function AccountSwitchResumeDialog({
   const accountsLoading = useBot((s) => s.accountsLoading);
   const refreshingIds = useBot((s) => s.refreshingAccountIds);
   const loadAccounts = useBot((s) => s.loadAccounts);
+  const issue = useBot((s) => s.accountsIssue);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [strategy, setStrategy] = useState<ResumeStrategy>(defaultStrategy);
@@ -61,7 +62,7 @@ export function AccountSwitchResumeDialog({
     }
     setError("");
     setStrategy(defaultStrategy);
-    void loadAccounts(true);
+    void loadAccounts(false);
     setLoadingPreview(true);
     void botApi
       .resumePreview(room.id, agent, roundId)
@@ -104,7 +105,7 @@ export function AccountSwitchResumeDialog({
       await botApi.deleteAccount(acct.id);
       if (selectedId === acct.id) setSelectedId(null);
       notify.success(`已移除账号「${acct.label}」`);
-      await loadAccounts(true);
+      await loadAccounts(false);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -119,7 +120,7 @@ export function AccountSwitchResumeDialog({
     try {
       const acct = await botApi.activateAccount(selectedId);
       notify.success(`已切换 ${names[agent]} 账号为「${acct.label}」`);
-      await loadAccounts(true);
+      await loadAccounts(false);
       onClose();
     } catch (e) {
       setError(String(e));
@@ -141,7 +142,7 @@ export function AccountSwitchResumeDialog({
         round_id: roundId,
       });
       useBot.getState().patchLocalRoom(res.room);
-      void loadAccounts(true);
+      void loadAccounts(false);
       notify.success(
         `已切换为「${res.account.label}」并${
           strategy === "new_session_summary" ? "在新对话注入摘要续接" : "在原有会话继续执行"
@@ -220,9 +221,10 @@ export function AccountSwitchResumeDialog({
               </div>
             </div>
 
+            <small>{issue ? <span role="alert">{issue}</span> : "额度为已保存的快照，并非实时数据。"}</small>
             {!providerAccounts.length ? (
               <div className="co-acct-empty">
-                尚未保存任何 {names[agent]} 账号，点击上方「登录新账号」完成添加。
+                {accountsLoading ? "正在读取账号…" : "点击「刷新额度」同步本机账号，或选择「登录新账号」。"}
               </div>
             ) : (
               <div className="co-resume-accounts" role="radiogroup" aria-label="目标账号列表">
@@ -376,7 +378,7 @@ export function AccountSwitchResumeDialog({
         onClose={() => setAddOpen(false)}
         onAdded={(acct) => {
           setSelectedId(acct.id);
-          void loadAccounts(true);
+          void loadAccounts(false);
         }}
       />
     </>

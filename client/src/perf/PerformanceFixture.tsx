@@ -3,8 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { MessageOut, TurnOut } from "../api/client";
 import { useChatStore } from "../store/chat";
+import { LiveFixture } from "./LiveFixture";
+import { FormattedFixture } from "./FormattedFixture";
+import { displayFixture } from "./DisplayFixture";
+import { makeReplay } from "./fixtureReplay";
 import { initialMessages } from "../store/messageHistory";
 import { registerBuiltinPlugins } from "../plugins/builtin";
+import { ReaderPort } from "../plugins/ReaderPort";
 import { MessageFlow } from "../components/chat/MessageFlow";
 import { SubagentPanel } from "../components/panel/SubagentPanel";
 import { ResizeHandle } from "../components/ResizeHandle";
@@ -28,13 +33,13 @@ const message = (turn: number, type: string, content: Record<string, unknown>, u
   id: ++sequence, session_id: SID, turn_id: turn, thread_id: null, sender_type: user ? "user" : "agent",
   sender_id: 1, msg_type: type, content, token_usage: 0, created_at: "2026-11-01T05:00:00Z",
 });
-function fixture(rounds: number, heavy: boolean) {
+function fixture(rounds: number, heavy: boolean, toolsPerRound = 2) {
   sequence = 0;
   history = [];
   const turns: TurnOut[] = [];
   for (let index = 1; index <= rounds; index++) {
     history.push(message(index, "text", { text: `请检查第 ${index} 轮的渲染与操作。` }, true));
-    for (let tool = 0; tool < (heavy && index === rounds ? 1000 : 2); tool++) {
+    for (let tool = 0; tool < (heavy && index === rounds ? 1000 : toolsPerRound); tool++) {
       const call_key = `call-${index}-${tool}`;
       history.push(message(index, "tool_call", { tool: "fs_read", call_key, args: { path: `src/module-${tool}.ts` } }));
       history.push(message(index, "tool_result", { tool: "fs_read", call_key, output: "检查通过，文件内容完整。", ok: true }));
@@ -81,6 +86,7 @@ void initialMessages(SID).then((batch) => {
 
 function FixtureApp() {
   const left = useRef<HTMLDivElement>(null), right = useRef<HTMLDivElement>(null);
+  const [reader, setReader] = useState(() => new URLSearchParams(location.search).get("reader") === "1");
   const [leftWidth, setLeftWidth] = useState(260), [rightWidth, setRightWidth] = useState(400);
   const [rounds, setRounds] = useState(100), [dialog, setDialog] = useState(false), [report, setReport] = useState("尚未采集");
   const [rate, setRate] = useState(0);
@@ -157,7 +163,8 @@ function FixtureApp() {
       </aside>
       <ResizeHandle side="left" baseWidth={leftWidth} minWidth={180} maxWidth={400} panelEl={left} onCommit={setLeftWidth} />
       <main className="perf-main"><header>前端展示与性能优化 <span>{rounds} 轮历史</span></header>
-        <MessageFlow source="main" features={{ suggestionCard: false }} />
+        {reader ? <ReaderPort sid={SID} close={() => setReader(false)} />
+          : <MessageFlow source="main" features={{ suggestionCard: false }} />}
         <footer><Input placeholder="输入任务目标…" /><Button variant="primary" onClick={() => setDialog(true)}>发送</Button></footer>
       </main>
       <ResizeHandle side="right" baseWidth={rightWidth} minWidth={280} maxWidth={1000} panelEl={right} onCommit={setRightWidth} freezeRefs={[right]} />
@@ -173,4 +180,33 @@ function FixtureApp() {
     <output className="perf-status" aria-live="polite">{report === "尚未采集" ? "回放就绪" : report}</output>
   </div>;
 }
-createRoot(document.getElementById("root")!).render(<FixtureApp />);
+createRoot(document.getElementById("root")!).render(
+  location.host==="local.ui" && new URLSearchParams(location.search).get("live")==="1" ? <LiveFixture /> :
+  new URLSearchParams(location.search).get("formatted") === "1" ? <FormattedFixture /> :
+  new URLSearchParams(location.search).get("settings-card") === "1" ? displayFixture() : <FixtureApp />,
+);
+
+// 只进入显式 CHATCODER_PERF_FIXTURE 构建，主窗口不会在 window 上暴露状态。
+const rehearsal = {
+  load(rounds = 200, heavy = false) {
+    fixture(rounds, heavy, 4);
+    useChatStore.setState({ messages: history });
+    return history.length;
+  },
+  state() { return useChatStore.getState().messages.length; },
+  start() {
+    useChatStore.setState({ isRunning: true, runningTurnId: 201, streamingBuffers: {}, thinkingBuffers: {}, runningToolResults: {} });
+  },
+  send(tokens: number, tools: number) {
+    const dispatch = useChatStore.getState().handleWs;
+    for (let i = 0; i < tokens; i++) dispatch("token.delta", { session_id: SID, agent_id: 1, delta: "预览" });
+    for (let i = 0; i < tools; i++) dispatch("tool.result", { session_id: SID, agent_id: 1, call_key: "call-200-0", ok: true, output_preview: "QA" + i, duration_ms: 50 });
+  },
+  stop() { useChatStore.setState({ isRunning: false, runningTurnId: null, streamingBuffers: {}, runningToolResults: {} }); },
+};
+const canonicalReplay = makeReplay(data => {
+  fixture(200, false, 4);
+  history = data.messages;
+  child = data.messages.slice(-6).map(item => ({ ...item, thread_id: 91 }));
+});
+Object.assign(window, { QA: { ...rehearsal, ...canonicalReplay } });

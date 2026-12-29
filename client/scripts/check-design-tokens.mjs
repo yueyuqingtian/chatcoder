@@ -25,7 +25,9 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+import ts from "typescript";
 const SRC = join(ROOT, "src");
+const WORKBENCH = join(ROOT, "..", "frontend", "src");
 const EXCLUDE_DIRS = new Set([join(SRC, "pet")]);
 const BASELINE_FILE = join(ROOT, "scripts", "design-baseline.json");
 
@@ -40,7 +42,7 @@ function walk(dir, out = []) {
     if (EXCLUDE_DIRS.has(p)) continue;
     const st = statSync(p);
     if (st.isDirectory()) walk(p, out);
-    else if (/\.(css|tsx)$/.test(name)) out.push(p);
+    else if (/\.(css|tsx)$/.test(name) || (p.startsWith(WORKBENCH + sep) && name.endsWith(".ts"))) out.push(p);
   }
   return out;
 }
@@ -151,9 +153,38 @@ const report = (file, line, rule, msg) => {
   found.get(key).push({ line, msg });
 };
 
-for (const file of walk(SRC)) {
+/** Vue h() 的原生 title、内联静态样式。动态值交给浏览器检查，业务组件 title 不算。 */
+function checkVue(file, raw, report) {
+  const source = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const position = node => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+  function visit(node) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "h") {
+      const [tag, props] = node.arguments;
+      if (tag && props && ts.isStringLiteralLike(tag) && tag.text !== "iframe" &&
+          ts.isObjectLiteralExpression(props)) {
+        for (const prop of props.properties) {
+          if (prop.name && prop.name.text === "title") {
+            report(file, position(prop), "native-title", "原生 h(" + tag.text + ") 请改用 Tooltip");
+          }
+        }
+      }
+    }
+    if (ts.isPropertyAssignment(node) && ts.isStringLiteralLike(node.initializer)) {
+      const key = node.name.text;
+      if (key && /^(?:borderRadius|borderLeft|borderInlineStart|boxShadow|transition|transitionDuration)$/.test(key)) {
+        const css = key.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase()) + ":" + node.initializer.text;
+        checkCss(file, css, (_, __, rule, message) => report(file, position(node), rule, message));
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+}
+
+for (const file of [...walk(SRC), ...walk(WORKBENCH)]) {
   const raw = readFileSync(file, "utf8");
   if (file.endsWith(".css")) checkCss(file, raw, report);
+  else if (file.endsWith(".ts")) checkVue(file, raw, report);
   else checkTsx(file, raw, report);
 }
 

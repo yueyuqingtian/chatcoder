@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.orchestration.tools.base import ToolContext
 from app.orchestration.tools.feature_lookup import FeatureLookupTool
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models import MemoryEntry  # noqa: F401 注册全部模型
 from app.services import feature_map_service as fms
 from app.services import symbol_index_service as sis
@@ -33,9 +33,7 @@ def _reset_shared_test_db():
 @pytest.fixture
 async def db(tmp_path):
     """独立临时库：不污染全局测试库，也不需要 write_engine（本模块只读记忆）。"""
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/feature_map.db")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    engine = create_async_engine(f"sqlite+aiosqlite:///{empty_database(tmp_path, 'feature_map.db')}")
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session:
         yield session

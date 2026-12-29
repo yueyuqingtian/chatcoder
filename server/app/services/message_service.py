@@ -1,6 +1,6 @@
 """消息创建/列表服务（v2，含 WS 广播）。"""
-import asyncio
 import logging
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError, PendingRollbackError
@@ -26,7 +26,16 @@ def _is_db_lock_error(exc: BaseException) -> bool:
     return False
 
 
-def enrich_content_abs_path(content: dict | None) -> dict | None:
+def attachment_root() -> Path | None:
+    from app.core.config import settings
+
+    try:
+        return Path(settings.uploads_dir).resolve()
+    except (OSError, ValueError):
+        return None
+
+
+def enrich_content_abs_path(content: dict | None, *, uploads_root: Path | None = None) -> dict | None:
     """问题15: 为消息附件增加服务器绝对路径 abs_path。
 
     附件 path 是相对路径（{file_id}/{filename}），复制到新上下文后 AI 无法定位；
@@ -38,11 +47,9 @@ def enrich_content_abs_path(content: dict | None) -> dict | None:
     atts = content.get("attachments")
     if not isinstance(atts, list):
         return content
-    from pathlib import Path
-    from app.core.config import settings
-    try:
-        uploads_root = Path(settings.uploads_dir).resolve()
-    except (OSError, ValueError):
+    if uploads_root is None:
+        uploads_root = attachment_root()
+    if uploads_root is None:
         return content
     new_atts: list = []
     for a in atts:

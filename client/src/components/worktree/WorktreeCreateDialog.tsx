@@ -1,3 +1,5 @@
+import { oldWorkspace, WorkspaceFooter } from "../../plugins/WorkspaceDialogProject";
+import { TreeFields } from "../../plugins/WorkspaceDialogTree";
 /** 新建工作树（plan-20261017-goal12 项 6；plan-20261017-frontend-polish 重构）。
  *
  * 同一弹窗服务两个入口：
@@ -32,6 +34,9 @@ export function WorktreeCreateDialog({ open, subtitle, withName = false, explain
   const [error, setError] = useState<string | null>(null);
   const [repoList, setRepoList] = useState<RepoCandidate[] | null>(null);
   const [reposLoading, setReposLoading] = useState(false);
+  const [readFailed,setReadFailed]=useState(false);
+  const [attempt,retry]=useState(0);
+  const visit=useRef(0);
   const [picked, setPicked] = useState<Set<string>>(new Set());
 
   // loadRepos 通常是内联箭头函数：用 ref 固定最新值，避免每次父组件重渲染都重新拉取
@@ -41,12 +46,19 @@ export function WorktreeCreateDialog({ open, subtitle, withName = false, explain
   /** 每次打开都从空白开始，并重新读取仓库候选（项目可能刚新增了子仓库） */
   useEffect(() => {
     if (!open) return;
+    ++visit.current;
     setName("");
     setBranch("");
     setError(null);
     setBusy(false);
     setRepoList(null);
     setPicked(new Set<string>());
+    return ()=>{++visit.current;};
+  },[open,subtitle]);
+  useEffect(()=>{
+    if(!open)return;
+    setReadFailed(false);
+    setReposLoading(false);
     const load = loadRef.current;
     if (!load) return;
     let cancelled = false;
@@ -58,10 +70,10 @@ export function WorktreeCreateDialog({ open, subtitle, withName = false, explain
         // 空仓库不能作为起点：默认只选有提交的仓库
         setPicked(new Set(list.filter((r) => r.has_commits).map((r) => r.path)));
       })
-      .catch(() => { if (!cancelled) setRepoList([]); })
+      .catch(() => { if (!cancelled){setReadFailed(true);setRepoList([]);} })
       .finally(() => { if (!cancelled) setReposLoading(false); });
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open,subtitle,attempt]);
 
   const usable = useMemo(() => (repoList ?? []).filter((r) => r.has_commits), [repoList]);
   const multi = usable.length > 1;
@@ -82,7 +94,7 @@ export function WorktreeCreateDialog({ open, subtitle, withName = false, explain
   /** 单仓库时不再让用户勾选，只展示它的分支与改动状态 */
   const single = usable.length === 1 ? usable[0] : null;
   const noRepo = !reposLoading && repoList != null && usable.length === 0;
-  const canSubmit = !busy && !branchInvalid && !nothingPicked && !reposLoading && !noRepo;
+  const canSubmit = !busy && !branchInvalid && !nothingPicked && !reposLoading && !noRepo && !readFailed && (!loadRepos||repoList!=null);
 
   const toggleRepo = (path: string) => {
     setPicked((prev) => {
@@ -94,6 +106,7 @@ export function WorktreeCreateDialog({ open, subtitle, withName = false, explain
 
   const submit = async () => {
     if (!canSubmit) return;
+    const request=visit.current;
     setBusy(true);
     setError(null);
     try {
@@ -103,11 +116,11 @@ export function WorktreeCreateDialog({ open, subtitle, withName = false, explain
         // 单仓库交给后端自动探测；多仓库时只创建勾选的部分
         repos: multi ? [...picked] : undefined,
       });
-      onClose();
+      if(request===visit.current)onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message.replace(/^Error:\s*/, "") : String(e));
+      if(request===visit.current)setError(e instanceof Error ? e.message.replace(/^Error:\s*/, "") : String(e));
     } finally {
-      setBusy(false);
+      if(request===visit.current)setBusy(false);
     }
   };
 
@@ -118,8 +131,8 @@ export function WorktreeCreateDialog({ open, subtitle, withName = false, explain
       title="新建工作树"
       subtitle={subtitle}
       width={560}
-      footer={
-        <>
+      footer={!oldWorkspace()?<WorkspaceFooter label="创建工作树" cancel={onClose} busy={busy}
+        disabled={!canSubmit} submit={()=>void submit()}/> : <>
           <Button variant="secondary" onClick={onClose}>取消</Button>
           <Button variant="primary" loading={busy} disabled={!canSubmit} onClick={() => void submit()}>
             创建工作树
@@ -127,6 +140,11 @@ export function WorktreeCreateDialog({ open, subtitle, withName = false, explain
         </>
       }
     >
+      {!oldWorkspace()?<TreeFields explain={explain} withName={withName} showRepos={!!loadRepos}
+        loading={reposLoading} multi={multi} noRepo={noRepo} nothingPicked={nothingPicked}
+        rows={repoList} picked={picked} single={single} toggle={toggleRepo} base={baseLabel}
+        name={name} edit={setName} branch={branch} changeBranch={setBranch} invalid={branchInvalid}
+        busy={busy} error={error} readFailed={readFailed} retry={()=>retry(value=>value+1)}/> : <>
       <DialogSection>
         <InsetCard>
           <InsetRow icon={<IconGitBranch size={15} />} title="独立的工作目录与分支" desc={explain} />
@@ -217,6 +235,7 @@ export function WorktreeCreateDialog({ open, subtitle, withName = false, explain
       </DialogSection>
 
       {error && <div className="wtc-error" role="alert">{error}</div>}
+      </>}
     </Dialog>
   );
 }

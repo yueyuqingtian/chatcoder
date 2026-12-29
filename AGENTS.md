@@ -65,3 +65,17 @@
 - 每阶段完成即做类型检查与关键路径走查；回归优先覆盖：左右面板拖拽、消息流虚拟化、设置页滚动与表单。
 - 长驻进程（dev server / watch / 后端服务）一律后台启动并保留日志；失败时先读完整报错定位根因，禁止盲目重试。
 - 进行前端设计时，要从用户视角分析，分析怎么改更优雅，简洁，并且从用户操作角度分析，有没有问题，操作是否合理，分析用户的操作路线，第一眼看到页面知不知道怎么操作，用户会怎么操作。
+
+## 6. 新版 Vue + Rust 整改与多会话并发接单规则（强制）
+
+凡涉及新版 Vue 前端（`frontend/`）、Rust 后端（`server-rs/`）或新版桌面宿主（`electron/native-*.cjs`、`electron/preload.cjs`）的会话，**必须**遵守以下唯一权威入口（旧 `docs/refactor-handoffs/kernel/` 仅作历史只读备查，不得修改、不得再作为派单依据）：
+
+- **架构总纲**：[docs/native-master/00-ARCHITECTURE.md](docs/native-master/00-ARCHITECTURE.md)（微内核边界、120Hz/8.3ms 自适应渲染引擎、多会话动态性能分配、Rust Cargo Workspace 模块化与合批优化、Copy-on-Upgrade 数据无缝衔接）。
+- **并发协作铁律**：[docs/native-master/01-CONCURRENCY-RULES.md](docs/native-master/01-CONCURRENCY-RULES.md)（查碰撞 → 先上锁再动代码 → 定期刷新心跳 → 收工写齐四要素证据再释锁 → 失联超过 2 小时仅标 `STALE`，须经确认才可接管）。
+- **长期分层任务总账**：[docs/native-master/02-TASK-BOARD.md](docs/native-master/02-TASK-BOARD.md)（L0–L6 全量任务与顶部「当前在跑任务锁表」）。
+
+硬性要求：
+1. 每次开工必须先重读 `02-TASK-BOARD.md` 锁表，确认目标任务与触碰路径无冲突后登记上锁，写完立刻重读复核。
+2. 第一阶段坚持 **1:1 复刻老版本**（不含已退役的调试器 / Arthas / IDEA 集成）；未接通能力诚实提示暂不可用，禁止假成功、禁止把 React 或 Python 运行时混入新版交付。
+3. 严禁 `git reset`、`git checkout -- .`、`git clean` 或覆盖他人未提交改动；严禁覆盖判退旧包 A 或在未获授权下触碰用户真实日用数据库/账号。
+4. 跨端共享契约（`electron/`、`client/src/api/`、`client/src/types/`）变更须先在总账「跨端协调队列」登记；发现锁表外问题时只追加 `TODO`，不得顺手越界重构。

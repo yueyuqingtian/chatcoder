@@ -3,14 +3,16 @@
 import { create } from "zustand";
 
 export type ExtKind = "plugin" | "skill" | "connector";
+// 安装包在市场的微应用页；不向旧的插件、技能、连接器三项管理菜单注入新类型。
+type MarketIntent = ExtKind | "microapp";
 
 interface NavIntentState {
   /** 设置 → 拓展（已安装管理）要预选的分类 */
   installedKind: ExtKind | null;
   /** 左侧「拓展」市场页要预选的标签 */
-  marketKind: ExtKind | null;
+  marketKind: MarketIntent | null;
   takeInstalledKind: () => ExtKind | null;
-  takeMarketKind: () => ExtKind | null;
+  takeMarketKind: () => MarketIntent | null;
 }
 
 export const useNavIntentStore = create<NavIntentState>((set, get) => ({
@@ -35,7 +37,7 @@ export function openExtensionsManager(kind: ExtKind) {
 }
 
 /** 打开左侧「拓展」市场页并预选标签 */
-export function openExtensionMarket(kind: ExtKind) {
+export function openExtensionMarket(kind: MarketIntent) {
   useNavIntentStore.setState({ marketKind: kind });
   window.dispatchEvent(new CustomEvent("chatcoder:navigate", { detail: { nav: "skills" } }));
 }

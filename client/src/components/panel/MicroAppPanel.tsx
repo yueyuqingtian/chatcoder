@@ -45,7 +45,7 @@ function bridgeSrc(appId: string, version: string, entry: string | undefined, ui
   return `${base}${base.includes("?") ? "&" : "?"}uid=${encodeURIComponent(uid)}`;
 }
 
-export function MicroAppPanel({ appId, version, entry, visible, uid = "", sessionId = null, externalUrl = "" }: {
+export interface MicroAppProps {
   appId: string;
   version: string;
   entry?: string;
@@ -57,7 +57,12 @@ export function MicroAppPanel({ appId, version, entry, visible, uid = "", sessio
   sessionId?: number | null;
   /** plan-external-microapps：外置微应用的前端地址；给了就直连它，不注入宿主桥 */
   externalUrl?: string;
-}) {
+}
+interface MicroViews {
+  empty(ready:boolean,external:boolean):React.ReactNode;
+  open(use:()=>void):React.ReactNode;
+}
+export function MicroAppPanel({appId, version, entry, visible, uid="", sessionId=null, externalUrl="",views}:MicroAppProps & {views?:MicroViews}) {
   const external = Boolean(externalUrl);
   const src = bridgeSrc(appId, version, entry, uid, externalUrl || undefined);
   // 空态**不再走早返回**：它必须和 webview 共用同一个 viewport 容器才拿得到满高，
@@ -82,7 +87,7 @@ export function MicroAppPanel({ appId, version, entry, visible, uid = "", sessio
   // 不会出现「只看得到一条」的坍缩（容器高度见 global.css 的 .microapp-viewport）。
   return (
     <div className="microapp-viewport" style={{ display: visible ? "flex" : "none" }}>
-      {!ready ? (
+      {views&&(!ready||!isElectron)?views.empty(ready,external):!ready ? (
         <div className="microapp-empty">
           <div className="microapp-empty-title">没有绑定微应用</div>
           <div className="microapp-empty-desc">从输入框的微应用菜单或「拓展」页注入一个后再打开。</div>
@@ -99,6 +104,7 @@ export function MicroAppPanel({ appId, version, entry, visible, uid = "", sessio
           {/* 面板内的标签照旧可用（AI 仍可在面板里操作它）；这里只额外给一条「在独立窗口里看」的路：
               同一个应用同时存在面板标签与窗口实例时用两个不同的 uid，互不抢地址。
               窗口里的实例仍属于**这个标签所属的会话**（sessionId 一并带过去），宿主桥不会断。 */}
+          {views?views.open(()=>void openMicroAppWindow({appId,version,entry,uid,sessionId,externalUrl,name:appId})):
           <div className="microapp-tools">
             <Tooltip content="在独立窗口里打开（仍属于当前会话）" side="left">
               <button
@@ -110,7 +116,7 @@ export function MicroAppPanel({ appId, version, entry, visible, uid = "", sessio
                 <IconExternalLink size={14} />
               </button>
             </Tooltip>
-          </div>
+          </div>}
         </>
       ) : (
         <div className="microapp-empty">

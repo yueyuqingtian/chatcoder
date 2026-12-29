@@ -24,6 +24,8 @@ a = Analysis(
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 exe = EXE(
     pyz, a.scripts, [], exclude_binaries=True, name="chatcoder-index-worker",
+    # 两个 exe 最终相邻；同名 _internal 会让 worker 覆盖主服务的 Python 基础库和 DLL。
+    contents_directory="_index_runtime",
     debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
     console=True, disable_windowed_traceback=False,
 )

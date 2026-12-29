@@ -114,7 +114,7 @@ function Overview() {
     const timer = window.setInterval(() => void loadPool(), 5000);
     return () => window.clearInterval(timer);
   }, [loadPool]);
-  if (!pool) return null;
+  if (!pool?.global) return null;
   const inUse = pool.global.in_use;
   const limit = pool.global.limit;
   const programs = pool.programs ?? { running: 0, paused: 0 };

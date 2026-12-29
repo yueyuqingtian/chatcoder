@@ -142,24 +142,8 @@ def _write_state(workspace: str | Path, **kv) -> None:
 def get_state(workspace: str | Path) -> dict:
     """返回工作区索引状态（默认关闭 / 未索引）。"""
     ws = _norm(workspace)
-    s = _read_state(ws)
-    enabled = s.get("enabled") == "1"
-    status = s.get("status") or ("ready" if enabled else "off")
-    # 进行中的实时计数（UI 展示“已扫描 x / 共 y 个文件”）；非索引期间归零，
-    # 避免完成/关闭后残留上轮扫描计数。
-    in_progress = status in ("queued", "scanning", "parsing")
-    return {
-        "workspace": ws,
-        "enabled": enabled,
-        "status": status,
-        "files": int(s.get("files") or 0),
-        "symbols": int(s.get("symbols") or 0),
-        "last_updated": float(s["last_updated"]) if s.get("last_updated") else None,
-        "progress": int(s.get("progress") or 0),
-        "error": s.get("error") or None,
-        "files_scanned": int(s.get("files_scanned") or 0) if in_progress else 0,
-        "files_total": int(s.get("files_total") or 0) if in_progress else 0,
-    }
+    from app.services.symbol_workspaces import describe
+    return describe(ws, _read_state(ws))
 
 
 async def _broadcast(workspace: str, payload: dict) -> None:
@@ -558,34 +542,18 @@ async def stop() -> None:
 
 
 async def list_workspaces() -> list[dict]:
-    """列出全部已知工作区（项目 + 已开启目录）的索引状态，供索引库页面。"""
+    """只读列出项目和历史启用目录；不建目录，不写索引，不阻塞事件循环。"""
     from app.persistence.database import async_session_factory
-    from app.services import project_service
+    from app.services.symbol_workspaces import active_projects, inventory
 
-    rows: list[dict] = []
-    seen: set[str] = set()
+    projects = []
     try:
         async with async_session_factory() as db:
-            projects = await project_service.list_projects(db)
-        for p in projects:
-            path = getattr(p, "path", None) or getattr(p, "workspace_root", None)
-            if not path:
-                continue
-            ws = _norm(path)
-            if ws in seen:
-                continue
-            seen.add(ws)
-            rows.append({**get_state(ws), "name": getattr(p, "name", None) or Path(ws).name,
-                         "exists": Path(ws).is_dir()})
+            projects = await active_projects(db)
     except Exception:  # noqa: BLE001
         logger.debug("[symbols] 列出工作区失败", exc_info=True)
-    # 补上历史开启但已不在项目列表的目录
-    for ws in list(_registry.keys()):
-        if ws in seen:
-            continue
-        seen.add(ws)
-        rows.append({**get_state(ws), "name": Path(ws).name, "exists": Path(ws).is_dir()})
-    return rows
+    # 在事件循环中拍下注册表和迁移记录，磁盘读取在线程里完成，不跨线程传数据库连接。
+    return await asyncio.to_thread(inventory, projects, tuple(_registry), frozenset(_migrated), _norm)
 
 
 __all__ = [

@@ -2,10 +2,12 @@
  * 顶部错误横幅（可关闭） + 消息流 + ComposerBox
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SessionPanelPort } from "../plugins/SessionPanelPort";
+import { SessionFlow } from "../plugins/ReaderSwitch";
 import { PluginSlot } from "../plugins/registry";
 import { ContentWidthResizer } from "./chat/ContentWidthResizer";
 import { useContentColumnGeometry } from "./chat/useContentColumnGeometry";
-import { SessionToolCard } from "./chat/toolcard/SessionToolCard";
+import { SessionToolCard } from "../plugins/DeferredTools";
 import { CLEARANCE_NONE, clearanceForForm } from "./chat/contentColumnGeometry";
 import type { ToolCardForm } from "./chat/toolcard/useToolCardFit";
 
@@ -13,17 +15,26 @@ import type { ToolCardForm } from "./chat/toolcard/useToolCardFit";
 const SHIFT_WINDOW_MS = 420;
 
 export function ChatPanel() {
+  const original = <ClassicChatPanel />;
+  if (new URLSearchParams(window.location.search).get("legacy") === "1") return original;
+  return <SessionPanelPort fallback={original} />;
+}
+
+// 保留原入口与手动回退。两套容器共用消息槽位、输入框与同一宽度控制器。
+function ClassicChatPanel() {
   const panelRef = useRef<HTMLDivElement>(null);
 
   /** plan-156-619 S7 / plan-156-620：工具卡对右侧空间的需求随形态变化（展开 / 胶囊 / 隐藏）。
    *  内容列只在右缘真的会被遮住时才左移，且只移需要的那一段（宽度冻结）。
-   *  plan-20261019-toolcard-v2：胶囊悬浮在右上角、不让位，消息列保持居中；只有展开卡片才会按需左移。 */
+   *  plan-20261019-toolcard-v2：胶囊浮在右上角，挡正文时仅给消息视口留顶部空间，消息列保持居中；只有展开卡片才会按需左移。 */
   const [clearance, setClearance] = useState(CLEARANCE_NONE);
   /** 用户手动展开 / 收起卡片时，内容列的平移需要与卡片形变同步过渡；
    *  窗口缩放 / 拖面板造成的几何变化不能过渡（会让正文逐帧滞后于容器），所以只在这个窗口内开启 */
   const [shifting, setShifting] = useState(false);
   const shiftTimer = useRef<number | null>(null);
   const onCardFormChange = useCallback((form: ToolCardForm, animate = false) => {
+    // 只在形态改变时写一次；宽度阈值交给容器内 CSS，拖面板不读取布局也不触发 React 逐帧重绘。
+    if(panelRef.current)panelRef.current.dataset.toolsForm=form;
     setClearance(clearanceForForm(form));
     if (!animate) return;
     setShifting(true);
@@ -52,7 +63,7 @@ export function ChatPanel() {
           横幅与 Toast 同时渲染两遍。 */}
       <div className="chat-panel-flow">
         {/* v19: 插件 slot 渲染（可被用户外挂组件替换） */}
-        <PluginSlot slot="message-flow" />
+        <SessionFlow />
       </div>
       <div className="chat-panel-composer">
         {/* plan-156-619 S7：输入框上方的三段胶囊已移除——

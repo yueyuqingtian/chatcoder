@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { api, type MessageOut, type MessagePage } from "../src/api/client.ts";
 import {
   aroundMessages,
+  aroundTurnMessages,
+  abortMessageHistory,
   clearMessageHistory,
   getMessageHistoryState,
   initialMessages,
@@ -213,6 +215,129 @@ try {
     assert.equal(getMessageHistoryState(sid).disjointBefore, false);
   }
 
+  // plan-20261216：清除时仍在请求的旧页不得复活已清游标，或覆盖同 id 新窗口。
+  {
+    const sid = 107;
+    clearMessageHistory(sid);
+    let cancel!: (e: Error) => void;
+    api.messagePage = async (_sid, params) => params?.before_id
+      ? new Promise((_resolve,reject) => { cancel=reject; })
+      : makePage([makeMsg(40)], { has_before: true });
+    (await initialMessages(sid)).commit();
+    const old = olderMessages(sid);
+    clearMessageHistory(sid);
+    cancel(new DOMException("切换", "AbortError"));
+    await assert.rejects(old);
+    assert.equal(getMessageHistoryState(sid).before,null,"旧请求的 catch 不得复活游标");
+  }
+  {
+    const sid = 108;
+    let finish!: (value: MessagePage) => void, calls = 0;
+    api.messagePage = async () => ++calls === 1
+      ? new Promise(resolve => {finish = resolve;})
+      : makePage([makeMsg(90)]);
+    const old=initialMessages(sid);
+    const rejected=assert.rejects(old,{name:"AbortError"});
+    abortMessageHistory(sid);
+    const active=initialMessages(sid);
+    finish(makePage([makeMsg(4)])); // 模拟传输层未采纳取消
+    await rejected;
+    const fresh=await active;
+    fresh.commit();
+    assert.equal(calls,2,"同步切回不得复用刚取消的同一页请求");
+    assert.deepEqual(fresh.items.map(m=>m.id),[90]);
+    assert.equal(getMessageHistoryState(sid).before,90);
+  }
+  {
+    const sid = 109;
+    api.messagePage = async () => makePage([makeMsg(12)]);
+    const stale=await initialMessages(sid);
+    clearMessageHistory(sid);
+    api.messagePage = async () => makePage([makeMsg(86)]);
+    const fresh=await initialMessages(sid);
+    fresh.commit();
+    stale.commit();
+    assert.equal(getMessageHistoryState(sid).before,86,"已领取的过期批次不得覆盖同号新窗口");
+  }
+  {
+    const sid=110;
+    const first=[makeMsg(1)];
+    api.messagePage=async()=>makePage(first);
+    (await initialMessages(sid)).commit();
+    let calls=0;
+    api.messagePage=async (_sid,params)=>{
+      if (++calls>2) throw new Error("重复请求异常分页");
+      return makePage([], {after_id:params?.after_id??null,has_after:true});
+    };
+    await assert.rejects(refreshMessageWindow(sid,first),/分页未推进/);
+    assert.equal(calls,1);
+    assert.equal(getMessageHistoryState(sid).after,1);
+    api.messagePage=async(_sid,params)=>{
+      const next=(params?.after_id??0)+1;
+      return makePage([makeMsg(next)],{has_after:next<101});
+    };
+    const recovered=await refreshMessageWindow(sid,first);
+    assert.equal(recovered.current(),true);
+    assert.deepEqual(recovered.items.map(m=>m.id),Array.from({length:100},(_,i)=>i+2));
+    recovered.commit();
+    assert.equal(getMessageHistoryState(sid).after,101);
+    abortMessageHistory(sid);
+    assert.equal(recovered.current(),false);
+  }
+  {
+    const sid=111;
+    let fail!: (error: Error) => void;
+    api.messagePage=async()=>new Promise((_resolve,reject)=>{fail=reject;});
+    const old=initialMessages(sid);
+    const cancelled=assert.rejects(old,{name:"AbortError"});
+    clearMessageHistory(sid);
+    fail(new Error("迟到的网络错误"));
+    await cancelled;
+    assert.equal(getMessageHistoryState(sid).error,null);
+  }
+  // 定位页到达之前用户已点别处：不可给未被接收的页面签发历史断层。
+  {
+    const sid=112;
+    const row=(id:number)=>({...makeMsg(id),session_id:sid});
+    api.messagePage=async()=>makePage([row(50),row(51)],{has_before:true});
+    (await initialMessages(sid)).commit();
+    api.messagePage=async()=>makePage([row(7),row(8)]);
+    assert.deepEqual(await aroundTurnMessages(sid,4,undefined,()=>false,7),[]);
+    assert.deepEqual(await aroundTurnMessages(sid,4,undefined,()=>true,9),[]);
+    assert.deepEqual(await aroundMessages(sid,7,undefined,()=>false),[]);
+    assert.deepEqual(await aroundMessages(sid,10,undefined,()=>true),[]);
+    assert.equal(getMessageHistoryState(sid).disjointBefore,false);
+    api.messagePage=async()=>makePage([makeMsg(7)]); // 同号消息来自另一会话
+    assert.deepEqual(await aroundTurnMessages(sid,4,undefined,()=>true,7),[]);
+    assert.deepEqual(await aroundMessages(sid,7,undefined,()=>true),[]);
+    assert.equal(getMessageHistoryState(sid).disjointBefore,false);
+    // 两个组件订阅相同定位，过期消费者不能阻止仍在场的消费者采纳。
+    let calls=0;
+    api.messagePage=async()=>{calls++;return makePage([row(7),row(8)]);};
+    const [old,current]=await Promise.all([
+      aroundTurnMessages(sid,4,undefined,()=>false,7),
+      aroundTurnMessages(sid,4,undefined,()=>true,7),
+    ]);
+    assert.equal(calls,1);
+    assert.deepEqual(old,[]);
+    assert.deepEqual(current.map(m=>m.id),[7,8]);
+    assert.equal(getMessageHistoryState(sid).disjointBefore,true);
+    assert.equal(getMessageHistoryState(sid).before,50);
+    clearMessageHistory(sid);
+  }
+  {
+    const sid=113,thread=99;
+    const row=(id:number,thread_id=thread)=>({...makeMsg(id),session_id:sid,thread_id});
+    api.messagePage=async()=>makePage([row(50)],{has_before:true});
+    (await initialMessages(sid,thread)).commit();
+    api.messagePage=async()=>makePage([row(7,101)]);
+    assert.deepEqual(await aroundMessages(sid,7,thread,()=>true),[]);
+    assert.equal(getMessageHistoryState(sid,thread).disjointBefore,false);
+    api.messagePage=async()=>makePage([row(7)]);
+    assert.equal((await aroundMessages(sid,7,thread,()=>true)).length,1);
+    assert.equal(getMessageHistoryState(sid,thread).disjointBefore,true);
+    clearMessageHistory(sid);
+  }
   console.log("消息流历史窗口与游标一致性回归全部通过");
 } finally {
   api.messagePage = origMessagePage;

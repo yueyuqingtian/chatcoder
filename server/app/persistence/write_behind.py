@@ -56,6 +56,7 @@ class GlobalWriteQueue:
     def __init__(self, *, max_batch: int = MAX_BATCH, max_batch_bytes: int = MAX_BATCH_BYTES,
                  sink: Callable[[list[WriteItem]], Awaitable[None]] | None = None):
         self._queue: deque[WriteItem] = deque()
+        self._closing = False
         self._seq = 0
         self._done_seq = 0
         self._wake = asyncio.Event()
@@ -70,6 +71,13 @@ class GlobalWriteQueue:
 
     def enqueue(self, item: WriteItem) -> int:
         """同步入队（无 await、无 IO、即时返回），返回全局序号。"""
+        if self._closing:
+            if self._consumer and not self._consumer.done():
+                raise RuntimeError("写入队列正在关闭")
+            # 同一进程多次创建应用（测试环境、重新启动）时需绑定当前循环。
+            self._wake = asyncio.Event()
+            self._cond = asyncio.Condition()
+            self._closing = False
         self._seq += 1
         item.seq = self._seq
         self._queue.append(item)
@@ -118,6 +126,8 @@ class GlobalWriteQueue:
             await self._wake.wait()
             self._wake.clear()
             await self._drain()
+            if self._closing and not self._queue:
+                return
 
     async def _drain(self) -> None:
         while self._queue:
@@ -173,13 +183,15 @@ class GlobalWriteQueue:
 
     async def shutdown(self) -> None:
         """关停排空：等待消费者结束当前工作并清空队列。"""
+        self._closing = True
         if self._consumer is not None and not self._consumer.done():
             self._wake.set()
             try:
-                await asyncio.wait_for(self._consumer, timeout=30.0)
+                # 提交可能在独立写线程继续；不要取消后重投同一批。
+                await asyncio.wait_for(asyncio.shield(self._consumer), timeout=30.0)
             except asyncio.TimeoutError:
-                logger.warning("[write_queue] shutdown 等待消费者超时，强制结束")
-                self._consumer.cancel()
+                logger.error("[write_queue] 关停时仍有未确认的写入，请检查磁盘")
+                raise
         while self._queue:
             batch = self._take_batch()
             if not batch:

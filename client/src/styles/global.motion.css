@@ -1,0 +1,560 @@
+/* ═══════════════════════════════════════════════════════════
+ * 弹窗组件（Modal / ConfirmDialog / 回滚确认等）
+ * 统一迁移：移除内联 <style>，样式集中管理，毛玻璃/阴影令牌生效
+ * ═══════════════════════════════════════════════════════════ */
+.modal-overlay { position: fixed; inset: 0; z-index: 1000; background: var(--bg-overlay); display: flex; align-items: center; justify-content: center; animation: modal-fade var(--dur-normal) var(--ease-emphasized-decel); }
+@keyframes modal-fade { from { opacity: 0; } to { opacity: 1; } }
+.modal-window { max-height: 86vh; display: flex; flex-direction: column; background: var(--color-popover); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-xl); overflow: hidden; animation: modal-pop var(--dur-normal) var(--ease-emphasized-decel); }
+@keyframes modal-pop { from { transform: translateY(calc(10px * var(--motion-dist))) scale(0.96); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
+.modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border); background: var(--bg-elevated); flex-shrink: 0; }
+.modal-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.modal-back, .modal-close { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: var(--r-ctl); border: none; background: transparent; color: var(--text-2); cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-normal) var(--ease-spring); }
+.modal-back:hover, .modal-close:hover { background: var(--bg-hover); color: var(--text-1); }
+.modal-close:hover { transform: rotate(90deg); }
+.modal-title { font-size: 15px; font-weight: 600; color: var(--text-1); letter-spacing: 0.2px; }
+.modal-subtitle { font-size: 12px; color: var(--text-3); font-family: var(--font-mono); margin-left: 4px; }
+.modal-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.modal-body { flex: 1; overflow: hidden; padding: 0; }
+/* ConfirmDialog（组件内 confirm-overlay/confirm-dialog，与下方 confirm-dialog-overlay 区分） */
+.confirm-overlay { position: fixed; inset: 0; z-index: 2000; background: var(--bg-overlay); display: flex; align-items: center; justify-content: center; animation: modal-fade var(--dur-normal) var(--ease-emphasized-decel); }
+.confirm-dialog { background: var(--color-popover); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-xl); padding: 24px; max-width: 400px; width: 92%; animation: modal-pop var(--dur-normal) var(--ease-emphasized-decel); }
+.confirm-title { font-size: var(--fs-lg); font-weight: 600; margin-bottom: 8px; color: var(--text-1); letter-spacing: 0.2px; }
+.confirm-msg { font-size: var(--fs-sm); color: var(--text-2); line-height: 1.65; margin-bottom: 20px; }
+.confirm-actions { display: flex; gap: 8px; justify-content: flex-end; }
+/* 通用工具 ── */
+/* 分隔条只负责提供拖拽命中区；视觉分隔由左右面板自身绘制（避免中心变换落在半像素上）。 */
+.resize-handle {
+  flex-shrink: 0;
+  width: 10px;
+  margin-left: -5px;
+  margin-right: -5px;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  z-index: 6;
+  --handle-y: 50%;
+  /* 接缝线宽（唯一真源，::before / ::after 共用）：
+     默认 1px 在 1.5× 缩放下会被栅格化为 2 物理像素，而顶部基准线（同为 1px border）
+     只有 1 物理像素 ⇒ 观感“比顶部粗”。0.6667px × 1.5 = 1.0 物理像素，与顶部同宽。
+     实测依据：ai/_seam_shot.py（dsf=1.5 逐像素测线宽与色差）。 */
+  --seam-w: 0.6667px;
+}
+/* 接缝线（唯一绘制点）——本轮定案：**宽度与颜色都向顶部基准线对齐**。
+   实测（1.5× DPI，工具见 ai/_seam_shot.py）查出两项不一致，已同时修正：
+     ① 粗细：1 CSS px 在 1.5× 下被栅格化为 2 物理 px，而顶部横线只有 1 物理 px
+        （用户反馈“比顶部横线粗”），改用 --seam-w（⇒ 1 物理 px）；
+     ② 颜色：原用 --divider（主色 20%），比顶部线的 --border（10%）浓一倍 ⇒ 改用 --border。
+        注：**只收窄不改色无效**——20% 浓度在次像素上的残留色差仍超可辨阈值，
+        实测仍报 2 物理 px；必须宽度与颜色同时改。
+     ③ 落位：right/left: 50% 直接对齐，**不叠加 translateX(-50%)**
+        （半像素变换会稀释 1px 两端，正是“细线时隐时现”的成因之一）。
+   架构要点（勿改）：
+     · 画在分隔条伪元素上——分隔条是 z-index:6 的独立元素，线在左右面板**之上**，
+       不会被内容（.sidebar / .right-panel 的不透明背景）盖住，也不随面板图层重建而消失；
+     · **不要**加 translateZ(1px) 图层提升——实测同位会把线淡化（色差峰值 45 → 33）。
+   毛玻璃例外：玻璃面上 10% 的白线看不清（历史坑），故仍用更实的 --frost-seam
+   （可见性优先于“与顶部同色”；宽度同样走 --seam-w）。
+   两侧定位见下方 .resize-handle-left/right 规则：线落在**原 border 的同一像素列**上
+   （左 = 左面板最右 1px，右 = 右面板最左 1px），布局零位移。 */
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--seam-w);
+  box-sizing: border-box;
+  border-left: var(--seam-w) solid var(--border);
+  pointer-events: none;
+  isolation: isolate;
+  /* 展开时等左栏到位后再淡入，避免接缝线跟着面板一路扫过顶部导航区 */
+  /* plan-621-2572: 补齐缺失的过渡缓动函数，修复为标准 transition 语法 */
+  transition: opacity var(--dur-fast) var(--ease-standard) var(--dur-pane);
+}
+/* plan-128-518：折叠中的分隔条只承载边框，不接收指针。
+   接缝线在折叠瞬间直接隐藏、不随左栏收窄：收窄时它以亚像素位置扫过导航按钮，
+   玻璃态下颜色更实，会表现为一根闪烁的竖线；左栏收起后本就没有需要分隔的边。 */
+.resize-handle.is-disabled { pointer-events: none; cursor: default; }
+.resize-handle.is-disabled::before,
+.resize-handle.is-disabled::after { opacity: 0; transition: none; }
+.resize-handle-left::after { right: 50%; }
+.resize-handle-right::after { left: 50%; }
+/* 毛玻璃：颜色换更实的 --frost-seam（宽度不用改，已由 --seam-w 统一）。 */
+[data-glass="on"] .resize-handle::after { border-left-color: var(--frost-seam); }
+
+/* 拖拽悬停高亮：保留原有 160px 渐隐段，水平方向/宽度与常驻接缝线**严格同列同宽**
+   （原 translate(-50%) 落在半像素上、且宽 1px 会跨 2 物理像素 ⇒ 悬停时视觉变粗）。 */
+.resize-handle::before {
+  content: "";
+  position: absolute;
+  top: var(--handle-y, 50%);
+  transform: translateY(-50%);
+  width: var(--seam-w);
+  height: 160px;
+  background: linear-gradient(to bottom, transparent, var(--text-3) 28%, var(--text-2) 50%, var(--text-3) 72%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast);
+}
+.resize-handle-left::before { right: 50%; }
+.resize-handle-right::before { left: 50%; }
+.resize-handle:hover::before,
+.resize-handle:active::before,
+.resize-handle.is-dragging::before {
+  opacity: 1;
+}
+/* 接缝线绘制机制迁移记录：曾先后试过「面板 border」与「面板 inset box-shadow」两条路——
+   前者会被拖拽期图层合并 / 亚像素稀释（"偶尔消失"），后者被子元素不透明背景整条盖住
+   （"完全看不见"，且内缩 1px 与透明 border 色带叠加显得"变粗"）。
+   现统一为上方 .resize-handle::after 绘制（分隔条是独立元素，线不随面板图层重建）。 */
+body.panel-dragging { cursor: col-resize !important; }
+
+/* 运动期折行降级（拖拽卡顿治理 P1-2）：
+   折行成本 = 逐字 shaping + 断行计算；CJK 与代码混排时 kerning/ligature 在拖拽的 1~2 秒内
+   收益可忽略，关掉可省下可观帧预算（窗口几何运动与拖分隔条同样适用）。 */
+/* plan-r0108-13：补齐 body.panel-animating 折行与命中降级，且右栏开合过渡期锁定内部宽度避免逐帧重排与 384px 双行闪跳。 */
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .md-body,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .turn-agent-text {
+  text-rendering: optimizeSpeed;
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+body.panel-animating .app-pane-right:not(.fullscreen):not(.wb-inspector-drawer) > .right-panel {
+  width: var(--right-target-w, 400px);
+  min-width: var(--right-target-w, 400px);
+  flex-shrink: 0;
+}
+/* 拖拽期不再做 hover 命中测试（P1-2）：指针扫过消息树时会连续触发 .msg-actions /
+   .md-code-copy-btn / .todo-float-item 等 hover 规则，每次都是一次 style recalc + paint，
+   与折行重排抢同一份帧预算。拖拽期间本就不需要点击/滚轮（指针被拖拽占用），
+   松手即恢复（body.panel-dragging 当帧移除）。 */
+:is(body.panel-dragging, body.panel-animating) .app-main { pointer-events: none; }
+/* 拖拽期间禁用面板宽度过渡，保证宽度即时跟随鼠标 */
+body.panel-dragging .app-pane { transition: none; }
+/* 拖拽期全屏遮罩（ResizeHandle 拖拽时插入 / 松手即移除，plan-114-448）：
+   指针永远命中宿主文档，不再进入右面板内的 webview/iframe——在 guest 上方松开左键
+   时宿主收不到 mouseup，会导致拖拽状态残留（松手后移动鼠标，面板宽度仍继续跟随）。
+   z-index 取整型上限附近：拖拽为瞬态独占交互，须盖住一切内容（含 webview）。 */
+body > .panel-drag-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483640;
+  cursor: col-resize;
+}
+/* plan-26-126 P6：窗口拖动中——统一光标，并关掉面板宽度过渡（此时宽度是被动跟随，
+   过渡会让内容"追着窗口跑"）。渲染层另据 body 上的这个类跳过位置补偿类重活。 */
+body.window-dragging { cursor: move !important; user-select: none; }
+body.window-dragging .app-pane { transition: none; }
+
+/* ══ 窗口"运动中"统一降级（本轮优化：全屏⇄小窗动画 / 拖尺寸的流畅度）══
+ *
+ * 背景（用户反馈"缩放动画不流畅、界面与内容抖动严重""拖尺寸时内容重渲染延迟很高"）：
+ *   自研全屏补间每帧都在改窗口几何；此刻若还并发这些开销，帧预算直接被吃穿：
+ *     ① 面板宽度 transition —— 宽度是被动跟随窗口，过渡会让内容"追着窗口跑"，
+ *        且在动画期间持续制造新的重排，与补间相位错开 ⇒ 抖动；
+ *     ② 左列玻璃面的 backdrop 材质合成 —— 窗口尺寸每变一帧，系统就要重新采样
+ *        模糊区域（DWM acrylic），是最贵的一段；
+ *     ③ 各面板内部的过渡/动画（终端、文件树、消息流卡片等）。
+ *   因此：运动期间一律"降级为静态"——关过渡、把玻璃面临的时降为不透明实底，
+ *   运动结束（主进程派发 chatcoder:window-motion{active:false}）当帧即恢复原样。
+ *   二者都是纯 CSS 切换，零 React 重渲染。
+ *
+ * 为什么用 html[data-window-motion] 而不是 body 类：该属性由主进程 executeJavaScript
+ *   一次注入（见 main.cjs setWindowMotion），与 __chatcoderWindowMotion 同源，
+ *   避免渲染层为了加类再走一次 React 生命周期。 */
+html[data-window-motion="1"] .app-pane { transition: none !important; }
+/* 运动期间暂停持续型循环动画（spinner/pulse/breath 等）。
+   为什么用**精确类名列表**而不是 `*`：通配选择器在属性切换那一刻要对整棵样式树
+   重新匹配，本身就是一次可观的开销；而这些类名数量固定、维护成本可控。
+   本轮（问题2卡顿治理）：面板分隔条拖拽（body.panel-dragging）与窗口运动同为
+   "几何每帧变化"场景，同样暂停这些循环动画，避免动画与重排抢帧预算。 */
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .spinning,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .sb-session-pulse,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .anim-breath,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .anim-pulse,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .text-shine,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .usage-skeleton-card,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .usage-skeleton-block,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .todo-float-item .status-icon.running,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .debug-card-dot.paused,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .dbg-dot.paused,
+/* 本轮补全（拖拽期卡顿治理）：此前漏掉的运动期常驻循环动画——
+   呼吸点/状态行闪烁/目标运行态/环形进度/浏览器镜像横幅/索引脉冲点，
+   任务执行期间它们逐帧参与合成，与几何变化抢同一份帧预算。 */
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .thinking-breath-dot,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .turn-status-line > span:last-child,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .goal-pill.running .goal-pill-label,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .icon-ring-spin,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .idx-dot {
+  animation-play-state: paused !important;
+}
+/* plan-20261020-retry-cred-perf A1：此前漏在运动期暂停清单之外的常驻循环动画——
+   工具卡运行中图标（12 种 SVG 子元素动画）、各类转圈弧线、排队 shimmer、侧聊直播点、
+   等待光标。它们在面板展开/收起、分隔条拖拽、窗口运动期间逐帧重绘，与几何变化抢帧预算。
+   只在运动期暂停（结束当帧恢复），视觉与动画时长不变。
+   A3：body.panel-animating 由 applyPaneUpdate 写入/摘除，这 260ms 的降级此前是死钩子。 */
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .ic-spinner-arc,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .st-arc,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .tcard-step-arc,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .btn-spinner,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .sd-tab-dot.is-live,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .cc-queue-item.is-flushing,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .wait-mark .wm-dot,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .wait-mark .wm-caret,
+:is(html[data-window-motion="1"], body.panel-dragging, body.panel-animating) .tc-row[data-tool-state="running"] .tc-icon {
+  animation-play-state: paused !important;
+}
+/* plan-329-1647：运动期「左列实底」降级已整体撤除。
+   历史规则曾在此把 .app-pane-left 的 background 强制为 var(--bg-sidebar)（配合主进程的
+   acrylic→none 与 data-glass-drag 标记），覆盖拖窗 / 拖分隔条 / 伪全屏补间三种场景。
+   现在玻璃全程保留：上述三种场景下左列与静止态同材质，观感连续。
+   历史教训（保留备查）：--frost-* 与 data-glass 同挂在 <html> 上，若要写玻璃相关覆盖，
+   必须写在**同一个**选择器主体里——`html[...] [data-glass="on"]` 这类后代写法永不匹配。 */
+/* plan-308-1555 M7：已删除客户端启动蒙层（.splash / .splash-overlay）。
+   开屏统一由主进程 loading.html 承担（带加载指示 + 玻璃质感），避免两个开屏叠放。 */
+.confirm-dialog-overlay { position: fixed; inset: 0; z-index: 1000; background: var(--bg-overlay); display: flex; align-items: center; justify-content: center; }
+.confirm-dialog { width: min(400px, 90vw); padding: 20px; border-radius: var(--r-md); background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: var(--shadow-lg); }
+.confirm-dialog-title { font-size: 15px; font-weight: 600; color: var(--text-1); margin-bottom: 8px; }
+.confirm-dialog-message { font-size: 13px; color: var(--text-2); margin-bottom: 16px; line-height: 1.5; }
+.confirm-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* 鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺? * v6 琛ヤ竵鏍峰紡锛歋idebar 浜や簰銆丮arkdown 鎺掔増銆丆omposer 楂樺害銆? * 璁剧疆椤垫粴鍔ㄦ潯銆佹墽琛岀瓥鐣ユ壒閲忋€佸彸闈㈡澘鍏ㄥ睆/鏈€澶у搴﹂檺鍒? * 鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺愨晲鈺?*/
+/* ══ final layout fix ══ */
+/* v14: 参考界面的面板骨架——外框、连续标题栏、可见分割线与折叠图标轨 */
+/* plan-114-450：窗口外框的自绘 border / 圆角已移除（默认不自绘，见文件顶部 .app-shell 注释）；
+   无原生圆角的平台由 [data-native-corners="0"] 分支统一补回 border 与圆角。 */
+/* 侧栏全高后，标题栏不再与侧栏对齐分列，左区宽度自适应 */
+.titlebar-left { flex: 0 0 auto; min-width: 0; }
+/* 侧栏头部（logo + 前进/后退）：与标题栏同高。
+   plan-26-126 P2：同样取消系统 drag 区（原因见 .titlebar），保留布局与内边距不变。 */
+/* plan-128-518：.sb-head 退化为纯占位（控件由全局固定层 .nav-cluster 悬浮在此） */
+.sb-head { height: var(--titlebar-h); flex-shrink: 0; }
+/* 左上角导航控件组：absolute 定位在窗口左上角，折叠 / 展开 / 设置页都不动。
+   尺寸只有这一份：宽 --nav-cluster-w（标题栏让出的左侧宽度）、左内边距 10px、间距 4px、按钮 24px，最大化时跟随标题栏的 8px 外扩补偿。
+   底色与底线不做「瞬时切换」：由左栏实时宽度 --pane-w 切出分界——分界左侧透明（透出左栏自身材质），
+   分界右侧才是标题栏同款底色与底线。分界与左栏右缘逐帧同位，顶部与下方不会错开。
+
+   plan-565-2323 G13（固定层范式，新增固定层请照此复制）：
+     ① 顶层控件组一律 position: fixed，与 .win-cluster 同构，不参与普通流的拖拽区计算；
+     ② 容器 pointer-events: none（容器本身不拦截指针，空隙下方的卡片照常可拖可点）；
+     ③ 每个可交互元素（按钮 / logo）pointer-events: auto + 内联 WebkitAppRegion:"no-drag"；
+     ④ 这里同时兜底声明 no-drag !important——global.css:137-139 已记录过「仅靠父级 no-drag 的继承链
+        在部分环境下会被系统拖拽 hit-test 吞掉点击」，.nav-cluster 不在 .titlebar 清单内，必须自己强声明；
+     ⑤ 控件组的矩形不得与任何 -webkit-app-region: drag 的元素重叠（本次事故即 .sb-head 的 drag 罩住了它，
+        见 shell.css 的 .app-pane-left .sb-head 注释）。
+     遗留记录（plan-565-2323 G13，本轮不改）：.settings-page-overlay（本文件 2023 行附近，fixed、top:40、z-index 200）
+     在页面态会覆盖 [40,46] 的 6px 条带，与 .nav-cluster 盒底相交；目前不拦截按钮主体、不影响点击，
+     但它压在同一矩形上，属同一类隐患，纳入下轮整理。 */
+.nav-cluster {
+  position: fixed; left: 0; top: 0; z-index: 30;
+  width: var(--nav-cluster-w); height: var(--titlebar-h); display: flex; align-items: center; gap: 4px;
+  padding: 0 10px; -webkit-app-region: no-drag !important;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, transparent var(--pane-w), var(--border) var(--pane-w)),
+    linear-gradient(to right, transparent var(--pane-w), var(--bg-panel) var(--pane-w));
+  background-repeat: no-repeat;
+  background-size: 100% 1px, 100% 100%;
+  background-position: left bottom, left top;
+}
+/* 最大化补偿与标题栏同源（plan-20261016-ux 问题 6）：只按实测外扩量下移 / 内缩，正常为 0，
+   导航控件与标题栏始终同高、同一中线，左栏折叠 / 展开不影响其纵向位置 */
+.nav-cluster { padding-top: var(--win-inset-top, 0px); padding-left: calc(10px + var(--win-inset-left, 0px)); }
+.nav-cluster .sb-logo-img { margin: 0 4px 0 6px; -webkit-app-region: no-drag !important; pointer-events: auto; }
+.nav-cluster button { -webkit-app-region: no-drag !important; pointer-events: auto; }
+/* 导航控件让出的左侧宽度：标题栏左缘的下限（见下方 .titlebar） */
+:root { --nav-cluster-w: 148px; }
+.titlebar-workspace { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: min(720px, 42vw); height: 100%; }
+.titlebar-workspace-title {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-strong); font-size: 14px; font-weight: 600; line-height: var(--lh-label);
+}
+.titlebar-workspace-project {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: min(220px, 14vw);
+  color: var(--text-2); font-size: var(--fs-sm); line-height: var(--lh-label); white-space: nowrap;
+}
+.titlebar-workspace-project > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.titlebar-workspace-project svg { flex-shrink: 0; }
+/* plan-234-1171 R6: 左栏折叠时 logo 从 .sb-head（padding 0 10px）搬到 .titlebar-left，
+   而后者原先 padding-left:0，logo 自身 margin 不变 → 水平位置跳变约 10px。
+   这里补同等左内边距，使 logo 在折叠/展开间位置连续。 */
+.titlebar-left { flex: 0 0 0; width: 0; padding: 0; overflow: hidden; transition: flex-basis var(--dur-pane) var(--ease-drawer), width var(--dur-pane) var(--ease-drawer); }
+/* 标题栏左缘 = max(左栏实时宽, 导航控件宽)。标题栏是系统拖拽区，不能压在导航控件（按钮）之下，
+   否则 Electron 命中测试会把按钮点击当成拖拽吞掉（折叠后无法再展开）。
+   margin 直接由同一个实时值 --pane-w 派生、不另起过渡：标题栏左缘与左栏右缘逐帧同位。
+   此前 margin 与左栏宽各走一条曲线、导航宽又瞬时切换，顶部会露出一截左栏底色（短竖线）与一条发丝缝。
+   折叠后会话标题仍在 160：148（导航宽）+ 12（padding）。 */
+.titlebar { margin-left: max(0px, calc(var(--nav-cluster-w) - var(--pane-w))); }
+.titlebar.left-collapsed .titlebar-left { flex-basis: 0; width: 0; }
+.titlebar.left-collapsed .titlebar-brand { display: none; }
+.titlebar-mid { flex: 1 1 auto; min-width: 8px; }
+/* 问题1: 右侧面板完整显示 - 三栏 flex 正确收缩 */
+.app-body { display: flex; flex: 1; overflow: hidden; min-height: 0; }
+/* v19: 左栏边界由面板自身的 1px border-right 绘制，拖拽条仅保留命中区。 */
+.app-pane-left { flex: 0 0 auto; overflow: hidden; min-height: 0; display: flex; flex-direction: column; }
+.app-pane-left.collapsed { width: 0 !important; flex-basis: 0 !important; min-width: 0; border-right-color: transparent; }
+.app-main { flex: 1 1 var(--main-min-w, 420px); min-width: var(--main-min-w, 420px); overflow: hidden; }
+/* 拖拽期失效边界（本轮拖拽卡顿治理 P0-1）：中列宽度逐帧变化，是唯一会逐帧重排的容器。
+   layout 隔离让折行只在面板内重算；paint 让重绘范围被裁剪在本面板内、不向左右面板扩散。
+   安全性：本元素已有 overflow:hidden，paint containment 的裁剪语义与现状一致；
+   且内部无 position:fixed 后代（overlay/modal 都挂在 .app-shell 层）。
+   注意：不可给 .message-flow 加 containment——.flow-scroll-bottom-btn 是它的直接子元素，
+   会从“悬浮固定”变成“随内容滚动”。 */
+.app-main { contain: layout paint; }
+/* 任务卡避让：滚动容器必须始终铺满中间面板，滚动条固定在中间面板最右侧。
+   只有消息内容列和输入框进入卡片左侧安全区，避免把 scrollbar 一起推到卡片左边。 */
+/* 容器查询收窄（P0-2）：3 处 @container main-pane 规则全部以 .todo-card-active 为前缀，
+   无任务卡时永不命中；无条件声明会让每次拖拽宽度变化都触发容器查询评估，故收窄。 */
+.app-main.todo-card-active { container-type: inline-size; container-name: main-pane; }
+.app-main.todo-card-active .message-flow,
+.app-main.todo-card-active .chat-panel-flow { width: 100%; max-width: none; padding-right: 0; }
+/* v45: 输入框容器保留与消息流同宽的滚动条 gutter，居中基准才能与 .mf-list 一致
+   （消息流内容盒被滚动条挤掉 --scrollbar-gutter-w，这里补上同等预留）。 */
+.app-main.todo-card-active .chat-panel-composer { width: 100%; max-width: none; padding-right: var(--scrollbar-gutter-w, 12px); }
+/* plan-156-619 S3（需求 C1）：任务卡避让**不再改宽度**。
+   旧实现 `width: min(--content-max-w, calc(100% - 360px))` 让宽度参与卡片占位计算，
+   卡片出现/消失时消息列整体重排、阅读位置丢失。现在宽度只由「几何纪元」决定
+   （窗口缩放 / 拖面板 / 折叠展开面板 / 用户改内容宽度），卡片只推动水平位置。 */
+.app-main.todo-card-active .mf-list,
+.app-main.todo-card-active .composer {
+  margin-left: max(0px, calc(var(--content-col-left, 0px) - 180px));
+  margin-right: 0;
+  box-sizing: border-box;
+}
+.app-main.todo-card-active .todo-float { right: 20px; width: min(288px, calc(100% - 40px)); }
+/* 中间区较窄时自动收起任务卡——优先保住内容列宽度（降级卡片，而不是压窄消息流）。 */
+@container main-pane (max-width: 960px) {
+  .app-main.todo-card-active .mf-list,
+  .app-main.todo-card-active .composer {
+    margin-left: var(--content-col-left, auto);
+    margin-right: 0;
+  }
+  .app-main.todo-card-active .todo-float { display: none; }
+}
+
+/* ══ plan-156-619 S3：内容列定宽（需求 C1 的落地点；plan-20261018 抖动根治） ══
+   宽度与位置**全部由 CSS 在布局阶段实时求解**，JS 只提供两个输入变量：
+
+     --content-col-max        用户偏好宽度（px）；100cqw = 不限（与 store 的 0 语义对齐）
+     --content-col-clearance  右上角卡片需要让出的右侧空间（px）
+
+   为什么不再由 JS 写 px：旧实现每帧在 rAF 里写 --content-col-w / --content-col-left，
+   而宿主宽度是异步观察到的，写入时宿主又变了 —— 实测一次拖拽收尾里列左缘出现
+   `421 → 173 → 297` 的跳变（248px），就是用户看到的左右抖动。改为纯 CSS 后，
+   浏览器按**当前**包含块一次算完，拖面板时内容列与宿主同帧变化，不存在滞后。
+
+   基准统一用 100cqw（`.chat-panel` 为容器）：
+   · `.mf-list` 的父（.message-flow）被滚动条挤掉 10px，而 `.composer` 的父用
+     padding-right 预留 12px——两者各自的 100% 不同，会错位 2px；cqw 只认容器，
+     两处基准因此严格一致，拖拽柄也能用同一套变量定位。
+   · 内容列可用宽扣掉 --scrollbar-gutter-w（与输入框的预留同源，两处对齐的前提）。
+
+   与 contentColumnGeometry.ts 的 shortfall 判据保持同源，改一处必须同步另一处。 */
+.chat-panel, .co-main {
+  /* 容器查询基准：内联尺寸 containment（宽度本就由外部 flex 决定，不影响布局结果） */
+  container-type: inline-size;
+
+  --content-col-pad: 16px;      /* 与 COLUMN_PAD 同值 */
+  --content-col-min: 560px;     /* 与 MIN_COL_W 同值 */
+  --content-col-max: 100cqw;    /* JS 写 px；100cqw = 不限 */
+  --content-col-clearance: 0px; /* JS 按卡片形态写 */
+
+  /* 内容列可用宽 = 宿主宽 − 滚动条 gutter（与输入框预留 12px 同口径） */
+  --content-col-avail: calc(100cqw - var(--scrollbar-gutter-w, 12px));
+
+  /* 宽度优先级：物理可用宽 > 用户偏好 > 理想下限（与 contentColumnGeometry 同序） */
+  --content-col-w: max(0px, min(
+    calc(var(--content-col-avail) - var(--content-col-pad) * 2),
+    max(var(--content-col-min), var(--content-col-max))
+  ));
+
+  /* 原本的居中位置（宿主更窄时退化为 0，不会出现负边距） */
+  --content-col-ideal: max(0px, calc((var(--content-col-avail) - var(--content-col-w)) / 2));
+  /* 只移「右缘侵入卡片区域」的那一段：右侧本来放得下就一点不动 */
+  --content-col-intrusion: max(0px, calc(
+    var(--content-col-ideal) + var(--content-col-w) - var(--content-col-avail) + var(--content-col-clearance)
+  ));
+  /* 能左移的上限：不能突破左内距 */
+  --content-col-max-shift: max(0px, calc(var(--content-col-ideal) - var(--content-col-pad)));
+  --content-col-shift: min(var(--content-col-intrusion), var(--content-col-max-shift));
+  --content-col-left: calc(var(--content-col-ideal) - var(--content-col-shift));
+}
+.chat-panel .mf-list,
+.chat-panel .composer {
+  width: var(--content-col-w);
+  max-width: none;
+  margin-left: var(--content-col-left);
+  margin-right: 0;
+  box-sizing: border-box;
+}
+
+:root[data-theme="light"] .app-main,
+:root[data-theme="light"] .message-flow-wrap,
+:root[data-theme="light"] .message-flow-outer,
+:root[data-theme="light"] .message-flow,
+:root[data-theme="light"] .app-pane-right,
+:root[data-theme="light"] .right-panel,
+:root[data-theme="light"] .rp-content { background: var(--bg-panel); }
+/* 分隔条负 margin 叠在面板接缝上，避免中间/右侧多出一条空隙 */
+/* plan-128-518：侧栏折叠不再重排内容——内容始终按展开宽度布局（--left-w），由左面板宽度收窄 + overflow:hidden 裁切呈现，
+   所以折叠时左侧内容原地不动，只有右边缘（边框）与中间面板向左移。 */
+.app-pane-left > .sidebar { width: var(--left-w, 264px); flex: 0 0 auto; }
+
+.right-panel { display: flex; flex-direction: column; height: 100%; overflow: hidden; min-width: 0; background: var(--bg-panel); color: var(--text-1); }
+.rp-content { flex: 1; overflow: hidden; position: relative; min-height: 0; background: var(--bg-panel); color: var(--text-1); }
+/* 问题2: 消息流/工具调用/思考/输入框统一宽度和对齐 */
+.message-flow { flex: 1; overflow-x: hidden; overflow-y: auto; padding: 10px 0 4px; width: 100%; }
+/* 消息流滚动条：不占布局、无上下箭头；静止隐藏。
+   v45: 触发条件收紧——仅在「上下滚动中」或「指针悬停滚动条条带本身」时显示，
+   不再因焦点/鼠标移入消息流中间面板而出现（旧 .message-flow:hover 会把整个面板算作热区）。
+   .is-scrollbar-hover 由 MessageFlow 按指针横坐标落在右侧条带内时添加。 */
+.message-flow {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  /* plan-329-1647 S6（RFL-4）：显式声明浏览器原生滚动锚定。
+     RFL-1 取消内容宽度冻结后，拖拽期文本逐帧折行、项高度随之变化；视口稳定交给浏览器的
+     滚动锚定（Chromium 默认 auto：锚点元素上方内容尺寸变化时自动补偿 scrollTop），
+     于是无需 JS 逐帧改 scrollTop。此处显式声明是防御性的——避免祖先规则把它关掉后，
+     静默退回「拖宽时消息位置漂移」。 */
+  overflow-anchor: auto;
+  /* v45 对齐修复：恒定预留滚动条 gutter，使内容盒宽度在「有/无滚动条」两种状态下相同。
+     否则无滚动条时内容盒回宽 --scrollbar-gutter-w，消息列会比输入框（恒定预留同宽 padding-right）
+     反向偏移半个 gutter。 */
+  scrollbar-gutter: stable;
+}
+/* plan-334-1661 修复：本规则曾被误删——缺它时滚动中 / 悬停滚动条条带也不显示滑块
+   （`.message-flow` 上的 scrollbar-color 恒为 transparent）。 */
+.message-flow.is-scrolling,
+.message-flow.is-scrollbar-hover {
+  scrollbar-color: color-mix(in srgb, var(--text-3) 70%, transparent) transparent;
+}
+
+.message-flow::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.message-flow::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.message-flow::-webkit-scrollbar-corner,
+.message-flow::-webkit-scrollbar-track {
+  background: transparent;
+}
+/* plan-156-619 S7：输入框上方的悬浮胶囊已下线（改由右上角综合工具卡承载），
+   此处原先的 `.message-flow-capsule-space` 占位块与 `.has-capsule` 根类规则一并移除——
+   没有胶囊就不需要 44px 让位区，也不需要为它做高度过渡。
+   注：只保留 `.message-flow.is-positioning` 的首帧隐藏逻辑（与胶囊无关）。 */
+/* plan-282-1434（B6）：会话首次填充贴底完成前隐藏内容。
+   配合 initialOffset（首帧即落在底部区域）与双帧补滚，使"点击会话"直接呈现底部，
+   不再出现"先渲染顶部、再滚下去"的过程。用 visibility 而非 display，保留滚动几何。 */
+.message-flow.is-positioning { visibility: hidden; }
+
+.message-flow::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: var(--r-sm);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+/* 滚动中 / 指针悬停滚动条条带 / 直接悬停滑块本身 → 显现细滑块 */
+.message-flow.is-scrolling::-webkit-scrollbar-thumb,
+.message-flow.is-scrollbar-hover::-webkit-scrollbar-thumb,
+.message-flow::-webkit-scrollbar:hover::-webkit-scrollbar-thumb,
+.message-flow::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text-3) 55%, transparent);
+}
+.message-flow.is-scrolling::-webkit-scrollbar-thumb:hover,
+.message-flow.is-scrollbar-hover::-webkit-scrollbar-thumb:hover,
+.message-flow::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text-2) 80%, transparent);
+}
+/* plan-156-619 S3：这里此前也定义了一份 `max-width + margin: 0 auto`，与文件前段重复。
+   保留同一口径（后定义生效），宽度切换由末尾的主面板定宽段承担。 */
+.mf-list { display: flex; flex-direction: column; max-width: var(--content-max-w); margin: 0 auto; padding: 0 32px; }
+.mf-entry { width: 100%; }
+/* plan-586-2374 阶段3：虚拟项的布局失效边界。
+   中间列宽度逐帧变化时（右面板展开 260ms），每个已挂载项的文本都要重新折行；没有失效边界时，
+   这次重排的影响范围会向上、向兄弟项扩散。contain: layout 让该项成为独立的格式化上下文，
+   折行与位置只在项内重算，同时保持「内容决定高度」——这是 measureElement 的前提。
+   **只用 layout，不加 paint、绝不用 size**：
+     · paint 会把盒子裁剪到 padding edge，并改变 absolute 后代的包含块，工具卡/悬停浮层/
+       代码块复制按钮都可能被裁或位移（同类约束见 .app-main 那段注释）；
+     · size 会剥夺「内容决定高度」，与虚拟器的测量机制直接冲突。
+   项本身已是 position:absolute + width:100%（见 MessageFlow 渲染处），
+   layout containment 不改变这一点，directDomUpdates 写入的 top 仍然生效。 */
+.message-flow-virtual-item { contain: layout; }
+.turn-group { margin-bottom: 4px; padding: 0; width: 100%; }
+/* 注（plan-387-1825 C4）：此处 `padding: 0` 是刻意保留的「消息流内各项内边距统一归零」——
+   同一批次下方还有 .turn-item-text / .turn-agent-text，.turn-item-summary 等子类的
+   内边距也依赖它被压平。**不要**为了让报错卡片有内边距而删掉此行（会连带恢复这些子类）。
+   报错卡片的内边距改用双类选择器单独声明（见上方 .turn-item.turn-item-error）。 */
+.turn-item { margin-bottom: var(--msg-gap, 10px); padding: 0; position: relative; }
+.turn-item-text { padding: 0; margin-bottom: var(--msg-gap, 10px); }
+.turn-agent-text { color: var(--text-1); font-size: var(--fs-md, 13px); line-height: var(--chat-line-height, 2.2); white-space: normal; padding: 0; }
+.turn-agent-text .md-body { font-size: var(--fs-md, 13px); line-height: var(--chat-line-height, 2.2); white-space: normal; }
+/* plan-20261213-2：Markdown 的排版统一由 flow.css 定义，避免代码块和行内代码互相覆盖。 */
+/* 工具调用/思考块统一左对齐，无额外 padding */
+/* v40: 旧 StreamingText 展开式思考卡样式已移除——思考流统一走 tc-row + ThinkingTicker 紧凑行 */
+/* 输入框与消息流同宽同 padding */
+/* plan-20261009-ui：工作区胶囊行已在输入卡下方，底部留白从 10+16 收到 4+6（胶囊底到窗口边约 10px），不再像「悬空」 */
+/* plan-156-619 S3：主聊天面板内由「内容列定宽」段接管宽度与位置，这里保留原居中口径作为其它宿主的兜底。 */
+.composer { position: relative; width: 100%; min-width: 360px; max-width: var(--content-max-w); margin: 0 auto; padding: 4px 32px 4px; }
+.composer-main { min-height: 60px; padding: 8px 10px; }
+/* plan-282-1421（第12项）：原「附件与任务贴条共享边框」的圆角联动规则已删除——
+   贴条已换成悬浮胶囊（不共享输入卡边框），附件态输入卡恢复完整圆角。 */
+/* v7: 输入框整体上移——给 composer 容器增加底部留白，避免输入框贴死窗口底部 */
+/* v45 对齐修复：消息列 .mf-list 在 .message-flow（overflow-y:auto）的内容盒内居中，
+ * 该内容盒已被滚动条挤掉 --scrollbar-gutter-w（12px）；而输入框容器无滚动条、按整宽居中，
+ * 于是输入框比消息列右移了半个 gutter（6px）。
+ * 处理：给 composer 容器预留同一宽度的右侧 gutter，使两者居中基准一致（左边界重合）。 */
+/* plan-20261121-center-card-edge：外框已负责描边，旧底线的高度并入留白，以免出现双线或输入卡跳位。 */
+.chat-panel-composer { min-width: 360px; padding-bottom: 7px; padding-right: var(--scrollbar-gutter-w, 12px); flex-shrink: 0; }
+/* plan-156-619 S7：输入框上方的悬浮胶囊已整体下线（任务进度 / 工作流 / 产物三段改由
+   右上角综合工具卡承载），因此旧胶囊的样式与降级规则一并移除：
+   .task-capsule* / .tc-seg* / .tc-pop* / .tc-step* / .tc-group* / .tc-file* / .tc-op / .tcap-* / .has-capsule。 */
+.chat-panel-composer { position: relative; }
+
+/* plan-282-1434（B2）：旧单浮层的横排/分隔线媒体查询已不再需要
+   （两个浮层各自纵向：固定标题 + 滚动体）。 */
+.composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-top: 6px; }
+.composer-image-preview { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; object-fit: contain; border-radius: var(--r-sm); }
+.usage-detail-title { font-weight: 600; color: var(--text-1); margin-bottom: 4px; }
+.tc-tool-name { color: var(--text-1); font-weight: 500; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-input-row { align-items: center; min-height: 44px; }
+.composer-tools-left { align-items: center; padding-bottom: 0; }
+.composer-right { align-items: center; padding-bottom: 0; flex-shrink: 1; min-width: 0; }
+
+/* 空态首页：复用 ComposerCore，但由外层卡片提供唯一边框 */
+.empty-state-card > .composer-home {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 8px;
+}
+.empty-state-card > .composer-home .composer-main {
+  min-height: 0;
+  padding: 0 12px 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.empty-state-card > .composer-home .composer-input {
+  min-height: 44px;
+  padding: 10px 4px 8px;
+  font-size: 14px;
+}
+.empty-state-card > .composer-home .composer-toolbar {
+  padding: 6px 0 0;
+}
+
+/* 浏览器标注 overlay（仅跨域 iframe 降级方案使用） */
+/* 设置页 */
+.settings-modal-body { display: flex; height: 100%; overflow: hidden; }
+.settings-nav { overflow-y: auto; flex-shrink: 0; height: 100%; }
+/* plan-282-1416：此处原第二份 .settings-content（overflow-y:auto + height:100%）已删除——
+   它与上方 flex+padding 版本语义冲突，是「滚动容器分层 + 宽度跳变」的根因之一；
+   滚动现由 PageShell 独占（scrollbar-gutter: stable）。 */
+.settings-modal-form { display: flex; flex-direction: column; gap: 12px; }
+.settings-modal-form-row { display: flex; flex-direction: column; gap: 4px; }
+.settings-modal-form-row label { font-size: 12px; color: var(--text-2); font-weight: 500; }
+/* 执行策略批量 */

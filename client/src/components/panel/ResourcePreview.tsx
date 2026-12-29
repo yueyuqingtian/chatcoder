@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { ReadingPosition } from "./ReadingPosition";
 import Editor from "./LocalEditor";
 import {
   previewApi,
@@ -15,7 +16,9 @@ import { Button, Segmented, Tooltip } from "../ui";
 const PresentationPreview = lazy(() => import("./PresentationPreview"));
 const PdfPreview = lazy(() => import("./PdfPreview"));
 const WordPreview = lazy(() => import("./WordPreview"));
-const SpreadsheetPreview = lazy(() => import("./SpreadsheetPreview"));
+const SpreadsheetPreview = lazy(() => new URLSearchParams(window.location.search).get("legacy")==="1"
+  ? import("./SpreadsheetPreview")
+  : import("../../plugins/panels/Spreadsheet"));
 const languages: Record<string, string> = {
   py: "python",
   pyi: "python",
@@ -334,12 +337,15 @@ function TextPreview({
   line?: number | null;
 }) {
   const fontSize = useUiStore((s) => s.globalFontSize);
+  const saved = useContext(ReadingPosition);
+  const spot = saved && source.source === "collaboration" && saved.roomId === source.room_id &&
+    saved.projectId === source.project_id && saved.path === source.path ? saved : null;
   const editorRef = useRef<{
     setPosition: (p: { lineNumber: number; column: number }) => void;
     revealLineInCenter: (line: number) => void;
   } | null>(null);
   useEffect(() => {
-    if (line && editorRef.current) {
+    if (line && editorRef.current && !spot?.view) {
       editorRef.current.setPosition({ lineNumber: line, column: 1 });
       editorRef.current.revealLineInCenter(line);
     }
@@ -379,10 +385,22 @@ function TextPreview({
       }}
       onMount={(editor) => {
         editorRef.current = editor;
-        if (line) {
-          editor.setPosition({ lineNumber: line, column: 1 });
-          editor.revealLineInCenter(line);
-        }
+        const position = () => {
+          if (spot?.view) editor.setScrollPosition(spot.view);
+          else if (line) {
+            editor.setPosition({ lineNumber: line, column: 1 });
+            editor.revealLineInCenter(line);
+          }
+          // 编辑器释放时一并销毁监听，不多存模型、行内容或用户数据。
+          if (spot) editor.onDidScrollChange(e => {
+            if (e.scrollTopChanged || e.scrollLeftChanged) {
+              spot.view = { scrollTop: e.scrollTop, scrollLeft: e.scrollLeft };
+            }
+          });
+        };
+        if (spot && content === undefined && !editor.getModel()?.getValueLength()) {
+          const ready = editor.onDidChangeModelContent(() => { ready.dispose(); position(); });
+        } else position();
       }}
     />
   );

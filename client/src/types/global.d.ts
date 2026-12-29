@@ -76,14 +76,17 @@ declare global {
     url?: string;
     /** 窗口标题里的应用名 */
     name?: string;
+    /** 正式原生工作台可开启内置微应用关闭对账回执（仅在桥暴露 ackMicroAppWindowClose 时使用） */
+    closeReconciliation?: 1;
   }
 
   interface MicroAppWindowResult {
     ok: boolean;
-    /** 窗口键（`builtin:<appId>` / `external:<appId>`）：关闭事件按它回传，用于释放绑定 */
+    /** 窗口键（旧路 `builtin:<appId>` / `external:<appId>`；V98 对账回执为不透明 key）：关闭事件按它回传，用于释放绑定 */
     key?: string;
     /** true = 该 appId 已有窗口，本次只是聚焦（调用方不必再持有一份宿主桥绑定） */
     reused?: boolean;
+    closeReconciliation?: 1;
     error?: string;
   }
 
@@ -137,8 +140,15 @@ declare global {
       selectDirectory: () => Promise<string | null>;
       /** plan-20261009-ui U1：拖入的文件 / 文件夹 → 绝对路径（Electron 32+ 已移除 File.path，须经 webUtils；拿不到返回空串） */
       getPathForFile?: (file: File) => string;
+      chooseCollaborationCli?: (tool: "codex" | "antigravity") => Promise<{ status: "selected" | "cancelled" | "unsupported" | "invalid" | "failed"; path?: string; revision?: number }>;
+      resetCollaborationCli?: (tool: "codex" | "antigravity") => Promise<{ status: "selected" | "cancelled" | "unsupported" | "invalid" | "failed"; path?: string; revision?: number }>;
       selectFiles?: (filters?: Array<{ name: string; extensions: string[] }>, opts?: { allowDirectories?: boolean }) => Promise<string[]>;
       getBackendPort?: () => Promise<number>;
+      getNativeCapabilities?: () => Promise<{isolated:true;protocols:string[];git:boolean;checkModels:boolean;textUploads:boolean;release?:boolean}>;
+      ackMicroAppWindowClose?: (key: string) => Promise<{ ok: boolean; key?: string; closed?: boolean; error?: string }>;
+      invalidateProjectSource?: () => void;
+      invalidateWorkflowView?: () => void;
+      suggestWorkbenchSession?: (project: number,session: number) => void;
       openPath?: (path: string) => Promise<string>;
       /** 用系统默认浏览器打开外部链接 */
       openExternal?: (url: string) => Promise<unknown>;
@@ -329,6 +339,48 @@ declare global {
       onPetFocusSession?: (cb: (sessionId: number) => void) => () => void;
       /** 宠物面板齿轮：打开「设置 → 宠物」 */
       onPetOpenSettings?: (cb: () => void) => () => void;
+      /** plan-r0108-2：全屏电脑操控蓝光流光覆盖层 + 双向语音交互通道 */
+      updateDesktopOverlay?: (payload: Record<string, unknown>) => void;
+      syncVoicePrefs?: (prefs: Record<string, unknown>) => void;
+      onDesktopOverlayAction?: (cb: (action: { kind?: string; text?: string; sessionId?: number | null; turnId?: number | null }) => void) => () => void;
+      /** plan-r0108-15：全局内存监控与自动/手动回收通道 */
+      getMemorySnapshot?: () => Promise<{
+        wsTotalMb: number;
+        pmTotalMb: number;
+        gpuMb: number;
+        gpuWsMb: number;
+        gpuPmMb: number;
+        backendPid: number;
+        processCount: number;
+        processes: Array<{ pid: number; kind: string; label: string; wsMb: number; pmMb: number }>;
+        lastReclaimAt: number;
+        lastReason: string;
+        totalReclaims: number;
+        autoEnabled: boolean;
+      } | null>;
+      reclaimMemory?: (level?: "soft" | "deep") => Promise<{
+        ok: boolean;
+        skipped?: boolean;
+        reason?: string;
+        clearedCaches?: number;
+        trimmedProcesses?: number;
+        reclaimedWsMb?: number;
+        after?: {
+          wsTotalMb: number;
+          pmTotalMb: number;
+          gpuMb: number;
+          gpuWsMb: number;
+          gpuPmMb: number;
+          backendPid: number;
+          processCount: number;
+          processes: Array<{ pid: number; kind: string; label: string; wsMb: number; pmMb: number }>;
+          lastReclaimAt: number;
+          lastReason: string;
+          totalReclaims: number;
+          autoEnabled: boolean;
+        };
+      } | null>;
+      onMemoryReclaim?: (cb: (payload: { level?: string; reason?: string; at?: number }) => void) => () => void;
       /** plan-693-2868（§6.5 / D20 / D36）：微应用社区发布与撤回。
        *
        *  只有桌面端有这条桥（`electron/preload.cjs:189-204` 暴露，主进程 `main.cjs` 里

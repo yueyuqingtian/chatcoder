@@ -1,6 +1,6 @@
 /** plan-20261213-panel-detail：npm test -- workbench */
 import assert from "node:assert/strict";
-import { orderedActivity, groupActivity, memberUsage, pathParts, usageInfo, roundSummary } from "../src/components/collaboration/workbenchData";
+import { orderedActivity, groupActivity, historyTarget, runningActivities, withCurrentActivity, memberUsage, pathParts, usageInfo, roundSummary } from "../src/components/collaboration/workbenchData";
 import type { Job, Round, Tool } from "../src/components/collaboration/model";
 
 const tool = (key: string, state: Tool["state"], started = 0): Tool => ({
@@ -26,9 +26,26 @@ assert.deepEqual(info.rows.map((r) => r.value), ["约 120", "0", "10,000"]);
 const first = round(1, [job({ tools: [tool("run", "running", 103), tool("old", "done")] })]);
 const second = round(2, [job({ agent: "antigravity", tools: [tool("A", "done"), tool("B", "done")] })]);
 const result = orderedActivity([first, second]);
+const cached = orderedActivity([first]);
+assert.deepEqual(withCurrentActivity(cached, second), result);
+assert.equal(runningActivities([first, second]), 1);
+assert.equal(withCurrentActivity(cached, round(3, [])), cached);
+const sameTime = round(3, [job({ tools: [tool("late", "done", 100)] })]);
+assert.deepEqual(withCurrentActivity(cached, sameTime), orderedActivity([first, sameTime]));
 assert.deepEqual(result.items.map((item) => item.tool.key), ["run", "B", "A", "old"]);
 assert.deepEqual([...result.byAgent].sort(), ["antigravity", "codex"]);
 assert.deepEqual(second.jobs[0].tools.map((t) => t.key), ["A", "B"]);
+const repeated = round(12, [
+  job({ job_id: "first", tools: [tool("read", "done")] }),
+  job({ job_id: "check", text: "复核了书签", tools: [tool("read", "failed")] }),
+]);
+assert.equal(historyTarget(repeated, "书签"), "check");
+assert.equal(historyTarget(repeated, "review"), "first");
+assert.equal(historyTarget(first, ""), "codex-0");
+assert.equal(historyTarget(round(3, []), ""), "");
+const steps = orderedActivity([repeated]).items;
+assert.equal(new Set(steps.map(step => step.id)).size, 2);
+assert.deepEqual(groupActivity(steps).map(g => g[0].target), ["first", "check"]);
 assert.equal(roundSummary(round(3, [])), "暂无回复");
 assert.equal(roundSummary(second), "已完成");
 assert.equal(roundSummary({ ...first, running: true }), "执行中");

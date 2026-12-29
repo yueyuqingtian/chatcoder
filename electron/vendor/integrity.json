@@ -1,0 +1,51 @@
+{
+  "manifest": "eb190149c61dd261049d25421733efbe9db43d08f3e5368bf33dfa944c3d60de",
+  "lock": "d93c4fc34630c783b2437dd256af5eb9372a81431b2c3f154241bc02577f7380",
+  "units": {
+    "@deepseek-ai/cordis": {
+      "version": "4.0.4",
+      "files": 32,
+      "sha256": "a9674a118cf34b2ffdef65afc1cd47bcdbec8157a4f752ff298bdf654e8c00ca"
+    },
+    "@deepseek-ai/cordis-plugin-include": {
+      "version": "1.0.9",
+      "files": 7,
+      "sha256": "077c27356266af4a23522f6a835f207365c87e7f80d08c6be3caa029e4b82165"
+    },
+    "@deepseek-ai/cordis-plugin-loader": {
+      "version": "1.0.5",
+      "files": 28,
+      "sha256": "92a3efb8c1deb77e0bc436f02803599095f3824244e819503591102c62925173"
+    },
+    "@deepseek-ai/cosmokit": {
+      "version": "1.8.5",
+      "files": 25,
+      "sha256": "f39d47d31e3e1a315f5450feb39ca0accd8bcab554dd4d111b50869ff5c423a1"
+    },
+    "@deepseek-ai/schemastery": {
+      "version": "3.18.4",
+      "files": 8,
+      "sha256": "a48b9cb1aa74974562fd970e302b4c1a57873c92ec82946dc595bbe5ee067326"
+    },
+    "@standard-schema/spec": {
+      "version": "1.1.0",
+      "files": 7,
+      "sha256": "8dc30451ce64e8c3ef20ab7993d5f59012462f7668dcf90a479f50295c42e499"
+    },
+    "argparse": {
+      "version": "2.0.1",
+      "files": 7,
+      "sha256": "235f2db8974ea86e3362a61bd8ede64f0e50db012fe97a42a38f816c1c172609"
+    },
+    "js-yaml": {
+      "version": "4.3.3",
+      "files": 36,
+      "sha256": "85c52360de04792c6e9f57959e2741637b262cf64b232e02c7a399be96fff6af"
+    },
+    "semver": {
+      "version": "7.8.6",
+      "files": 54,
+      "sha256": "aac5ae91209f160995afc91af213a8ecbccbaf399007694fc78ef25f5c8d630e"
+    }
+  }
+}

@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import * as roomEditReceipt from "../src/components/collaboration/roomEditReceipt";
+import * as roomSync from "../../frontend/src/core/roomDirectorySync";
 import * as inputResources from "../src/components/collaboration/inputResources";
 import * as model from "../src/components/collaboration/model";
 import type { CollabAccount } from "../src/components/collaboration/model";
@@ -104,6 +106,8 @@ const storeMod = transpile<{
   }
   if (id === "./model") return model;
   if (id === "./inputResources") return inputResources;
+  if (id === "./roomEditReceipt") return roomEditReceipt;
+  if (id === "../../../../frontend/src/core/roomDirectorySync") return roomSync;
   throw new Error(`未隔离的 store 依赖：${id}`);
 });
 
@@ -149,6 +153,12 @@ assert.deepEqual(storeMod.useBot.getState().refreshingAccountIds, []);
 postMock = async () => makeAccount(2, "codex", 71, false);
 const retryAttempt2 = await storeMod.useBot.getState().refreshAccount(2);
 assert.equal(retryAttempt2.min_remaining_pct, 71);
+
+// 单卡刷新不允许把其他账号的响应写入其卡片。
+postMock = async () => makeAccount(1, "codex", 1, true);
+await assert.rejects(storeMod.useBot.getState().refreshAccount(2), /未收到该账号/);
+assert.equal(storeMod.useBot.getState().accounts[0].min_remaining_pct, 87);
+assert.deepEqual(storeMod.useBot.getState().refreshingAccountIds, []);
 
 // 乱序竞态保护 A：慢 loadAccounts(false) 迟到返回时，不得把更新的单账号刷新结果覆盖回旧值
 const slowBatch = deferred<CollabAccount[]>();
@@ -198,7 +208,11 @@ assert.deepEqual(
 // 乱序竞态保护 C：loadAccounts(true) 探活期间触发的缓存 loadAccounts(false)，不得吞掉或覆盖 loadAccounts(true)
 const slowForcedLoad = deferred<CollabAccount[]>();
 const fastCachedLoad = deferred<CollabAccount[]>();
-getAccountsMock = (url) => (url.includes("refresh=true") ? slowForcedLoad.promise : fastCachedLoad.promise);
+const readModes: string[] = [];
+getAccountsMock = (url) => {
+  readModes.push(url);
+  return url.endsWith("?refresh=1") ? slowForcedLoad.promise : fastCachedLoad.promise;
+};
 const forcedP = storeMod.useBot.getState().loadAccounts(true);
 const cachedP = storeMod.useBot.getState().loadAccounts(false);
 fastCachedLoad.resolve([
@@ -223,6 +237,19 @@ assert.deepEqual(
   storeMod.useBot.getState().accounts.map((a) => [a.id, a.min_remaining_pct]),
   [[1, 88], [2, 89], [3, 96]],
 );
+
+assert.deepEqual(readModes, ["/collaboration/accounts?refresh=1", "/collaboration/accounts?snapshot=1"]);
+
+// 后发的空快照仍有权威性，旧快照不得恢复已经移除的账号。
+const lateSnapshot = deferred<CollabAccount[]>();
+getAccountsMock = () => lateSnapshot.promise;
+const oldSnapshot = storeMod.useBot.getState().loadAccounts(false);
+getAccountsMock = async () => [];
+await storeMod.useBot.getState().loadAccounts(false);
+lateSnapshot.resolve(initialList);
+await oldSnapshot;
+assert.deepEqual(storeMod.useBot.getState().accounts, []);
+storeMod.useBot.setState({ accounts: initialList });
 
 // 2) 验证 AccountQuotaPanel 渲染每张卡片独立的刷新按钮、单卡加载态与操作互斥禁用
 const { Button } = transpile<{ Button: unknown }>("../src/components/ui/Button.tsx", (id) => {
@@ -276,6 +303,7 @@ const quotaMod = transpile<{
 );
 
 const html = renderToStaticMarkup(createElement(quotaMod.AccountQuotaPanel));
+assert.ok(html.includes("已保存的快照，并非实时数据"));
 assert.ok(html.includes('aria-label="刷新 user1@example.com 额度"'));
 assert.ok(html.includes('aria-label="刷新 user2@example.com 额度"'));
 assert.ok(html.includes('aria-label="刷新 user3@example.com 额度"'));
@@ -325,6 +353,7 @@ const dialogHtml = renderToStaticMarkup(
     onClose: () => {},
   }),
 );
+assert.ok(dialogHtml.includes("已保存的快照，并非实时数据"));
 assert.ok(dialogHtml.includes('aria-label="刷新 user1@example.com 额度"'));
 assert.ok(dialogHtml.includes('aria-label="刷新 user2@example.com 额度"'));
 assert.match(

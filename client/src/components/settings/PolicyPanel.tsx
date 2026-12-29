@@ -11,13 +11,17 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { Badge, Button, CardRow, Checkbox, Empty, FormDialog, IconButton, Input, List, ListRow, Menu, PageActions, Section, Segmented, Select, Tag, Textarea, Tooltip } from "../ui";
 import { ModelPicker } from "../chat/ModelPicker";
 
+import { limitedBatch,payload,replaceRule,policyFailure } from "../../../../frontend/src/core/policy";
+
 const DECISION_OPTS = [
   { value: "allow", label: "放行", tone: "success" },
   { value: "deny", label: "拒绝", tone: "danger" },
   { value: "ask", label: "需审批", tone: "warning" },
 ] as const;
 /** v3.0 (plan-88): 常用命令前缀快捷选择 */
-const COMMAND_PRESETS = ["git *", "npm *", "pnpm *", "python *", "pip *", "docker *"];
+import {
+ COMMAND_PRESETS,MODE_TEMPLATES,TOOL_GROUP_FILTERS,TOOL_GROUP_LABEL,TOOL_GROUP_ORDER,
+} from "../../../../frontend/src/core/policyTemplates";
 
 type RuleType = "command" | "tool";
 
@@ -35,6 +39,7 @@ function RulesSection() {
   const [rules, setRules] = useState<ExecPolicyRuleOut[]>([]);
   const [tools, setTools] = useState<ExecPolicyToolInfo[]>([]);
   const [showCreate, setShowCreate] = useState(false);
+  const editingRow=useRef<ExecPolicyRuleOut>();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<PolicyForm>(EMPTY_FORM);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -66,31 +71,27 @@ function RulesSection() {
 
   const handleSave = async () => {
     if (!formValid()) return;
-    // 先新建、成功后再删旧规则：新建失败时原规则保持不变，不会出现“删了却没建上”的丢失。
-    // 后端 command_pattern 无唯一约束，同模式的新旧规则可以并存，不会因此冲突。
+    const tool=form.ruleType==="tool"?form.tool_name:null;
+    const pattern=tool?"(tool)"+tool:form.command_pattern.trim();
+    const justification=form.justification.trim()||null;
     try {
-      if (form.ruleType === "tool") {
-        // 工具级规则：command_pattern 存 "(tool)xxx"（与 ws.py 审批卡"始终允许"生成格式一致）
-        await api.createExecPolicyRule({
-          command_pattern: `(tool)${form.tool_name}`,
-          decision: form.decision,
-          justification: form.justification.trim() || undefined,
-          tool_name: form.tool_name,
+      if (editingId!=null) {
+        const original=editingRow.current;
+        if(!original||original.id!==editingId)throw Error();
+        await replaceRule(api.updateExecPolicyRule,original,{
+          command_pattern:pattern,tool_name:tool,justification,decision:payload(original,form.decision).decision,
         });
       } else {
-        await api.createExecPolicyRule({
-          command_pattern: form.command_pattern.trim(),
-          decision: form.decision,
-          justification: form.justification.trim() || undefined,
-        });
+        await api.createExecPolicyRule({command_pattern:pattern,decision:form.decision,
+          justification:justification??undefined,tool_name:tool??undefined});
       }
-      if (editingId != null) await api.deleteExecPolicyRule(editingId);
-      resetForm(); load();
-    } catch (e) { useChatStore.setState({ error: String(e) }); }
+      resetForm();void load();
+    } catch (error) { useChatStore.setState({error:policyFailure(error)}); }
   };
 
   const startEdit = (r: ExecPolicyRuleOut) => {
     const isTool = Boolean(r.tool_name);
+    editingRow.current=r;
     setEditingId(r.id);
     setForm({
       ruleType: isTool ? "tool" : "command",
@@ -106,34 +107,20 @@ function RulesSection() {
   const toggleSelectAll = () => setSelected((prev) => prev.size === rules.length ? new Set() : new Set(rules.map((r) => r.id)));
 
   const doDelete = async () => {
-    if (!confirmDelete) return;
-    if (confirmDelete.mode === "batch") {
-      for (const id of selected) { try { await api.deleteExecPolicyRule(id); } catch { /* ignore */ } }
-      setSelected(new Set());
-    } else {
-      try { await api.deleteExecPolicyRule(confirmDelete.id); } catch { /* ignore */ }
-    }
+    if(!confirmDelete)return;
+    const ids=confirmDelete.mode==="batch"?[...selected]:[confirmDelete.id];
     setConfirmDelete(null);
-    load();
+    const report=await limitedBatch(ids,async id=>{
+      if(!(await api.deleteExecPolicyRule(id)).ok)throw Error();
+    });
+    if(report.error)useChatStore.setState({error:"已完成 "+report.completed+" 条。"+report.error});
+    setSelected(new Set());void load();
   };
-
-  const batchSetDecision = async (decision: string) => {
-    if (selected.size === 0) return;
-    for (const id of selected) {
-      const r = rules.find((x) => x.id === id);
-      if (r && r.decision !== decision) {
-        try {
-          await api.deleteExecPolicyRule(id);
-          await api.createExecPolicyRule({
-            command_pattern: r.command_pattern,
-            decision,
-            justification: r.justification || undefined,
-            tool_name: r.tool_name || undefined,
-          });
-        } catch { /* ignore */ }
-      }
-    }
-    setSelected(new Set()); load();
+  const batchSetDecision = async (decision:string) => {
+    const rows=rules.filter(row=>selected.has(row.id)&&row.decision!==decision);
+    const report=await limitedBatch(rows,row=>replaceRule(api.updateExecPolicyRule,row,payload(row,decision)));
+    if(report.error)useChatStore.setState({error:"已完成 "+report.completed+" 条。"+report.error});
+    setSelected(new Set());void load();
   };
 
   const decisionMeta = (d: string) => DECISION_OPTS.find((o) => o.value === d) ?? DECISION_OPTS[2];
@@ -232,6 +219,7 @@ function RulesSection() {
               name={<div className="pol-rule-name">
                 <Tooltip content={name}><code>{name}</code></Tooltip>
                 <Tag>{isTool ? "工具" : "命令"}</Tag>
+                <Tag>{rule.session_id==null?"全局":"会话 "+rule.session_id}</Tag>
                 <Badge size="xs" tone={decision.tone}>{decision.label}</Badge>
               </div>}
               desc={rule.justification && <span className="pol-rule-why">{rule.justification}</span>}
@@ -268,51 +256,6 @@ function RulesSection() {
  * 输入框模式菜单与 engine 白名单即时消费，无需重启。 */
 /** S13（plan-41-197）：新建模式的组合模板——一键预填类型 / 工具白名单 / 行为提示词，
  *  降低“从零配一个 Agent 模式”的门槛（用户要求提供组合工具模版与说明）。 */
-const MODE_TEMPLATES: Array<{
-  key: string; label: string; desc: string;
-  kind: "full" | "readonly" | "plan"; tools: string[]; hint: string;
-}> = [
-  {
-    key: "readonly-analysis",
-    label: "只读分析",
-    desc: "只读探索与结论输出，不写盘、不执行修改类命令",
-    kind: "readonly",
-    tools: ["fs_read", "fs_list", "fs_grep", "codebase_search", "memory_search", "git_diff"],
-    hint: "当前处于只读分析模式：只做阅读、检索与结论输出；禁止写入文件或执行修改类命令。",
-  },
-  {
-    key: "frontend-polish",
-    label: "前端改造",
-    desc: "读写前端代码并跑构建 / 类型检查验证",
-    kind: "full",
-    tools: ["fs_read", "fs_list", "fs_grep", "fs_write", "editor_apply_diff", "multi_file_edit", "terminal_exec", "git_diff", "codebase_search", "todo_write"],
-    hint: "当前处于前端改造模式：改动遵循项目既有设计语言与目录结构；改完必须跑类型检查与构建验证。",
-  },
-  {
-    key: "release-ops",
-    label: "发布运维",
-    desc: "发布链路命令与脚本操作为主，少改代码",
-    kind: "full",
-    tools: ["fs_read", "fs_list", "fs_grep", "terminal_exec", "git_diff"],
-    hint: "当前处于发布运维模式：优先排查与执行发布链路命令；任何破坏性操作前先确认当前状态与回滚方案。",
-  },
-];
-
-/** plan-20261019-policy-search：工具白名单按类别分组——几十个工具平铺时，
- *  新加的工具（如 suggest_next_task）总在末尾被 MCP / 子代理工具压起来，用户找不到。 */
-const TOOL_GROUP_LABEL: Record<string, string> = {
-  core: "基础能力",
-  subagent: "子代理",
-  mcp: "MCP 工具",
-};
-const TOOL_GROUP_ORDER = ["core", "subagent", "mcp"] as const;
-const TOOL_GROUP_FILTERS = [
-  { key: "all", label: "全部" },
-  { key: "core", label: "基础" },
-  { key: "subagent", label: "子代理" },
-  { key: "mcp", label: "MCP" },
-] as const;
-
 function ModeProfilesSection() {
   const [profiles, setProfiles] = useState<PermissionProfileOut[]>([]);
   const [tools, setTools] = useState<ExecPolicyToolInfo[]>([]);
@@ -341,7 +284,7 @@ function ModeProfilesSection() {
   const openCreate = (tpl?: (typeof MODE_TEMPLATES)[number]) => {
     setIsNew(true);
     setEditing({
-      name: tpl ? tpl.key : "",
+      name: tpl ? tpl.key.replaceAll("-","_") : "",
       display_name: tpl ? tpl.label : "",
       kind: tpl ? tpl.kind : "full",
       builtin: false,

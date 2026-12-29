@@ -27,6 +27,7 @@ def test_scan_workspace_stat_skips_noise_and_tracks_changes(tmp_path):
     (ws / "node_modules" / "pkg").mkdir(parents=True)
     (ws / "__pycache__").mkdir(parents=True)
     (ws / "output").mkdir(parents=True)
+    (ws / "reports").mkdir(parents=True)
     # 构建产物目录与构建缓存：`npm run build` 会整批重建，不能被记成用户改动
     (ws / "client" / "dist" / "assets").mkdir(parents=True)
     (ws / "build").mkdir(parents=True)
@@ -35,7 +36,7 @@ def test_scan_workspace_stat_skips_noise_and_tracks_changes(tmp_path):
     (ws / ".chatcoder" / "checkpoints" / "ck").write_bytes(b"ckpt")
     (ws / "node_modules" / "pkg" / "index.js").write_text("x", encoding="utf-8")
     (ws / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"pyc")
-    (ws / "output" / "~$report.xlsx").write_bytes(b"lock")
+    (ws / "reports" / "~$report.xlsx").write_bytes(b"lock")
     (ws / "client" / "dist" / "assets" / "index-abc.js").write_text("built", encoding="utf-8")
     (ws / "client" / "tsconfig.tsbuildinfo").write_text("{}", encoding="utf-8")
     (ws / "build" / "artifact.bin").write_bytes(b"bin")
@@ -46,13 +47,16 @@ def test_scan_workspace_stat_skips_noise_and_tracks_changes(tmp_path):
     assert list(pre.keys()) == ["keep.txt"]
 
     # 模拟 Python 脚本生成新 xlsx 与修改既有文件，同时构建产物整批重建
-    (ws / "output" / "sales.xlsx").write_bytes(b"PK\x03\x04fake-xlsx-v1")
+    (ws / "reports" / "sales.xlsx").write_bytes(b"PK\x03\x04fake-xlsx-v1")
+    # output 属于构建目录；同名表格只在普通用户目录中应当计入可撤销变更。
+    (ws / "output" / "sales.xlsx").write_bytes(b"build")
     (ws / "keep.txt").write_text("v2-longer", encoding="utf-8")
     (ws / "client" / "dist" / "assets" / "index-def.js").write_text("rebuilt", encoding="utf-8")
     (ws / "client" / "tsconfig.tsbuildinfo").write_text('{"v":2}', encoding="utf-8")
     post, _, _ = rs.scan_workspace_stat(str(ws))
     diff = rs.diff_workspace_scans(pre, post)
-    assert diff == ["keep.txt", "output/sales.xlsx"]
+    assert "output/sales.xlsx" not in post
+    assert diff == ["keep.txt", "reports/sales.xlsx"]
 
 
 def test_extract_script_candidate_paths(tmp_path):
@@ -136,21 +140,21 @@ async def test_detected_binary_xlsx_supports_multi_edit_revert_and_rollback(db, 
     ws.mkdir()
     sess, _, turn = await _seed_turn(db, ws)
 
-    # 第一步：脚本新建 output/sales.xlsx（命令中未显式出现该路径）
+    # 第一步：脚本新建 reports/sales.xlsx（命令中未显式出现该路径）
     pre1, _, _ = rs.scan_workspace_stat(str(ws))
-    xlsx_path = ws / "output" / "sales.xlsx"
+    xlsx_path = ws / "reports" / "sales.xlsx"
     xlsx_path.parent.mkdir(parents=True, exist_ok=True)
     xlsx_path.write_bytes(b"PK\x03\x04excel-v1")
     post1, _, _ = rs.scan_workspace_stat(str(ws))
     diff1 = rs.diff_workspace_scans(pre1, post1)
-    assert diff1 == ["output/sales.xlsx"]
+    assert diff1 == ["reports/sales.xlsx"]
 
     detected1, _, _ = await rs.record_detected_file_changes(
         db, session_id=sess.id, turn_id=turn.id, workspace=str(ws),
         tool_name="terminal_exec", call_key="call_1",
         candidates=diff1, pre_scan=pre1,
     )
-    assert detected1 == ["output/sales.xlsx"]
+    assert detected1 == ["reports/sales.xlsx"]
 
     # 第二步：同轮内再次用 Python 修改同一个二进制 .xlsx
     pre2, _, _ = rs.scan_workspace_stat(str(ws))
@@ -163,14 +167,14 @@ async def test_detected_binary_xlsx_supports_multi_edit_revert_and_rollback(db, 
         tool_name="terminal_exec", call_key="call_2",
         candidates=diff2, pre_scan=pre2, pre_bytes=pre_bytes2,
     )
-    assert detected2 == ["output/sales.xlsx"]
+    assert detected2 == ["reports/sales.xlsx"]
 
     # 变更卡片与右侧摘要产物均可见
     changes = await rs.list_turn_changes(db, session_id=sess.id, turn_id=turn.id, workspace=str(ws))
     assert len(changes) == 1
-    assert changes[0]["path"] == "output/sales.xlsx"
+    assert changes[0]["path"] == "reports/sales.xlsx"
     assert changes[0]["action"] == "added"
-    assert await rs.session_product_paths(db, sess.id, str(ws)) == ["output/sales.xlsx"]
+    assert await rs.session_product_paths(db, sess.id, str(ws)) == ["reports/sales.xlsx"]
 
     # 若用户在轮次结束后手动修改该 Excel，撤销应严格拒绝
     xlsx_path.write_bytes(b"PK\x03\x04user-edited-in-excel")

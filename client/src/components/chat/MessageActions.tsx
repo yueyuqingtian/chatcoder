@@ -11,7 +11,8 @@
  * AI 由宿主确认整轮结束后常显；预留行高以免显隐推挤消息。
  */
 import { memo, useEffect, useState } from "react";
-import { useChatStore } from "../../store/chat";
+import { ActionPort,nativeActions } from "../../plugins/MessageActionsPort";
+import { useRegenerate } from "./useRegenerate";
 import { IconCheck } from "../icons";
 import { IxCopy, IxRollback, IxThumbUp, IxThumbDown, IxRegenerate } from "../iconkit/StackIcons";
 import { Button, Tooltip } from "../ui";
@@ -19,7 +20,7 @@ import { formatMessageTime } from "../../utils/time";
 import type { TimelineEntry } from "./timeline";
 import { turnPartToPlainText, turnToPlainText } from "./markdown";
 
-export const MessageActions = memo(function MessageActions({ entry, onRollback, scope = "full", actions = "full", timestampMs = 0, ownerId }: {
+export const MessageActions = memo(function MessageActions({ entry, onRollback, scope = "full", actions = "full", timestampMs = 0, ownerId, busy = false }: {
   entry: TimelineEntry;
   onRollback?: () => void;
   /** user=仅用户消息按钮（复制/回滚）；ai=仅 AI 回复按钮（复制+赞踩重试） */
@@ -30,10 +31,11 @@ export const MessageActions = memo(function MessageActions({ entry, onRollback, 
   timestampMs?: number;
   /** plan-282-1416: 归属锚点（消息 id），用于多归属块共存时的 React key 与去重 */
   ownerId?: number;
+  busy?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<"up" | "down" | null>(null);
-  const sendTurn = useChatStore((s) => s.sendTurn);
+  const handleRetry = useRegenerate(entry, scope === "ai" && actions === "full" && !busy);
 
   useEffect(() => {
     if (!copied) return;
@@ -56,17 +58,9 @@ export const MessageActions = memo(function MessageActions({ entry, onRollback, 
         : turnToPlainText(entry);
     try {
       await navigator.clipboard.writeText(content);
-      setCopied(true);
-    } catch { /* ignore */ }
-  };
-
-  const handleRetry = () => {
-    if (entry.kind !== "turn") return;
-    const userItem = entry.items.find((it) => it.kind === "user");
-    if (!userItem || userItem.kind !== "user") return;
-    const content = userItem.msg.content as Record<string, unknown>;
-    const text = typeof content?.text === "string" ? content.text : "";
-    if (text) sendTurn(text);
+      if(!nativeActions)setCopied(true);
+      return true;
+    } catch { return false; }
   };
 
   if (actions === "none") return null;
@@ -75,6 +69,10 @@ export const MessageActions = memo(function MessageActions({ entry, onRollback, 
 
   const cls = `msg-actions scope-${scope}`;
   const timeLabel = formatMessageTime(timestampMs);
+  if(nativeActions)return <ActionPort owner={ownerId} view={{
+    key:scope+":"+(ownerId??"")+"@"+timestampMs,label:timeLabel,stamp:timeLabel?new Date(timestampMs).toISOString():"",
+    scope,inherited,full:!copyOnly,copy,retry:handleRetry,undo:onRollback,
+  }}/>;
   const time = timeLabel ? (
     <time className="msg-timestamp" dateTime={new Date(timestampMs).toISOString()}>{timeLabel}</time>
   ) : null;
@@ -111,7 +109,7 @@ export const MessageActions = memo(function MessageActions({ entry, onRollback, 
                 icon={<IxThumbDown size={15} />} />
             </Tooltip>
             <Tooltip title="重新生成此回复" side="top">
-              <Button size="xs" iconOnly className="msg-action" aria-label="重新生成此回复" onClick={handleRetry} icon={<IxRegenerate size={15} />} />
+              <Button size="xs" iconOnly className="msg-action" aria-label="重新生成此回复" disabled={!handleRetry} onClick={handleRetry} icon={<IxRegenerate size={15} />} />
             </Tooltip>
           </>
         )}

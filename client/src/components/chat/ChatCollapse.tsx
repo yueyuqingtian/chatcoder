@@ -25,7 +25,7 @@ export function ChatCollapse({
 }: {
   open: boolean;
   className?: string;
-  children: React.ReactNode;
+  children: React.ReactNode | (()=>ReactNode);
 }) {
   const [mounted, setMounted] = useState(open);
 
@@ -64,7 +64,7 @@ export function ChatCollapse({
         style={{ pointerEvents: open ? undefined : "none" }}
         {...(!open ? ({ inert: "" } as InertProps) : {})}
       >
-        {open || mounted ? children : null}
+        {open || mounted ? (typeof children==="function"?children():children) : null}
       </div>
     </div>
   );

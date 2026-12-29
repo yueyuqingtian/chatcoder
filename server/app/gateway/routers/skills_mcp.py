@@ -4,6 +4,8 @@ import os
 import uuid
 from pathlib import Path
 
+from anyio import CapacityLimiter, create_task_group, to_thread
+from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -125,21 +127,106 @@ class McpUpdate(BaseModel):
     is_active: bool | None = None
 
 
-@router.get("/skills", response_model=list[dict])
-async def list_skills(source: str | None = None, db: AsyncSession = Depends(get_db)):
-    skills = await skill_service.list_skills(db, source)
-    out = []
-    for s in skills:
-        d = skill_to_dict(s)
-        # v1.1: link 模式（content 为空 + path 存在）→ list 时实时读文件内容
-        if not d["content"] and s.path:
-            p = Path(s.path)
+async def _catalog_summary(db: AsyncSession, model, source: str | None, extra, item_id: int | None = None) -> list[dict]:
+    """轻量列表只查导航需要的列；不读取环境、命令、工具全文或链接文件。"""
+    from sqlalchemy import func, select
+    query = select(model.id, model.name, model.display_name, model.description,
+                   model.source, model.is_active, extra,
+                   func.json_extract(model.meta, "$.market_icon_url").label("_icon")
+                   ).order_by(model.source, model.name)
+    if source:
+        query = query.where(model.source == source)
+    if item_id is not None:
+        query = query.where(model.id == item_id)
+    result = []
+    for row in (await db.execute(query)).mappings():
+        item = dict(row)
+        icon = item.pop("_icon")
+        item["meta"] = {"market_icon_url": icon} if isinstance(icon, str) else None
+        result.append(item)
+    return result
+
+
+_LINK_READS = RunVar[CapacityLimiter]("skill_link_reads")
+
+
+def _read_linked_skills(entries):
+    # 保留旧的每次重读、文件缺失与 UTF-8 容错；仅处理本次查询已投影的响应字典。
+    for item in entries:
+        if not item["content"] and item["path"]:
+            path = Path(item["path"])
             try:
-                if p.is_file():
-                    d["content"] = p.read_text(encoding="utf-8", errors="replace")
+                if path.is_file():
+                    item["content"] = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 pass
-        out.append(d)
+
+
+async def _load_linked_skills(entries):
+    links = [item for item in entries if not item["content"] and item["path"]]
+    if not links:
+        return
+    # 限流器归属当前事件循环。多请求合计最多四项并行，不为每个文件生成任务。
+    limiter = _LINK_READS.get(None)
+    if limiter is None:
+        limiter = CapacityLimiter(4)
+        _LINK_READS.set(limiter)
+
+    async def read_group(batch):
+        await to_thread.run_sync(_read_linked_skills, batch, limiter=limiter)
+
+    if len(links) < 8:
+        await read_group(links)
+        return
+    # 各组只写自己的字典，不拼接、不改变源列表顺序。
+    async with create_task_group() as tasks:
+        for offset in range(4):
+            tasks.start_soon(read_group, links[offset::4])
+
+
+async def _catalog_view(db, *, skills, summary, source, item_id):
+    """只读列表与明细，按已有公开字段查询；绝不在磁盘读取期间占用本请求的连接。"""
+    from sqlalchemy import select
+    from app.persistence.models.skill import McpServer, Skill
+
+    model = Skill if skills else McpServer
+    convert = skill_to_dict if skills else mcp_to_dict
+    owned = not db.in_transaction()
+    try:
+        if summary:
+            extra = Skill.auto_load if skills else McpServer.transport
+            return await _catalog_summary(db, model, source, extra, item_id)
+        if not owned:
+            # 保留已有事务及 identity map 中尚未刷盘的模型。
+            if item_id is not None:
+                get = skill_service.get_skill if skills else skill_service.get_mcp_server
+                one = await get(db, item_id)
+                return [convert(one)] if one is not None and (not source or one.source == source) else []
+            listing = skill_service.list_skills if skills else skill_service.list_mcp_servers
+            return [convert(row) for row in await listing(db, source)]
+        if skills:
+            fields = (Skill.path, Skill.content, Skill.trigger, Skill.tags, Skill.auto_load)
+        else:
+            fields = (McpServer.transport, McpServer.command, McpServer.args, McpServer.env, McpServer.url)
+        stmt = select(model.id, model.name, model.display_name, model.description, model.source,
+                      model.tools, model.is_active, model.meta, *fields)
+        if item_id is not None:
+            stmt = stmt.where(model.id == item_id)
+        else:
+            stmt = stmt.order_by(model.source, model.name)
+        if source:
+            stmt = stmt.where(model.source == source)
+        return [convert(row) for row in await db.execute(stmt)]
+    finally:
+        if owned:
+            await db.close()
+
+
+@router.get("/skills", response_model=list[dict])
+async def list_skills(source: str | None = None, db: AsyncSession = Depends(get_db), summary: bool = False, id: int | None = None):
+    out = await _catalog_view(db, skills=True, summary=summary, source=source, item_id=id)
+    if not summary:
+        await _load_linked_skills(out)
     return out
 
 
@@ -177,8 +264,8 @@ async def delete_skill(skill_id: int, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/mcp-servers", response_model=list[dict])
-async def list_mcp(source: str | None = None, db: AsyncSession = Depends(get_db)):
-    return [mcp_to_dict(m) for m in await skill_service.list_mcp_servers(db, source)]
+async def list_mcp(source: str | None = None, db: AsyncSession = Depends(get_db), summary: bool = False, id: int | None = None):
+    return await _catalog_view(db, skills=False, summary=summary, source=source, item_id=id)
 
 
 @router.post("/mcp-servers", response_model=dict)
@@ -252,9 +339,12 @@ async def refresh_mcp_tools(
     root_path = workspace or settings.workspace_root
 
     from app.orchestration.skill_scanner import fetch_mcp_tools
+    # plan-20261216：握手可能耗时数十秒，不能占用读连接；关闭后也会丢弃旧身份映射。
+    command, args, env, row_type = srv.command or "", srv.args or [], srv.env or {}, type(srv)
+    await db.close()
     try:
         tools = await fetch_mcp_tools(
-            srv.command or "", srv.args or [], srv.env or {}, root_path=root_path,
+            command, args, env, root_path=root_path,
         )
     except Exception as e:
         raise HTTPException(400, f"MCP 握手失败: {e}") from e
@@ -264,9 +354,11 @@ async def refresh_mcp_tools(
     from app.persistence.database import run_write_locked
 
     def patch(s):
-        row = s.get(type(srv), server_id)
+        row = s.get(row_type, server_id)
         if row is None:
-            return
+            raise HTTPException(404, "mcp server not found")
+        if ((row.command or ""), (row.args or []), (row.env or {})) != (command, args, env):
+            raise HTTPException(409, "握手期间配置已变化，请重新刷新")
         row.tools = tools
         # plan-59-286：刷新成功即清掉此前的失败状态，
         # 否则「启用时握手失败」的提示会一直挂在界面上。

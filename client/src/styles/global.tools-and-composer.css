@@ -1,0 +1,556 @@
+/* ── 工具调用平铺行（v13 对齐 ZCode） ── */
+.tool-flat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--flow-gap, 8px); /* v40: 与思考行/文本项同一间距节奏 */
+  margin: 0;
+}
+.tc-node {
+  margin: 0;
+}
+.tc-row {
+  display: flex;
+  align-items: center;
+  gap: var(--flow-item-gap, 6px);
+  padding: 0;
+  font-size: var(--fs-md, 13px);
+  /* v40.1: 行高直接取正文行高倍率——与消息文本严格等高，随外观设置同步缩放 */
+  line-height: var(--chat-line-height, 2.2);
+  color: var(--text-2);
+  cursor: default;
+  border-radius: var(--r-xs);
+  /* 行盒底线 = 正文行高：进行态（ticker/滚动动词/spinner）与完成态行高严格一致，
+     杜绝"正在思考/正在执行"行被内容撑高造成上下间距偏大 */
+  min-height: calc(var(--fs-md, 13px) * var(--chat-line-height, 2.2));
+}
+/* 进行态内容高度约束：不高于行盒（ticker 单行 18px / 动词滚动视口），
+   与完成态行共享同一高度，保证执行过程各行间距一致 */
+.tc-row .thinking-ticker-wrap,
+.tc-row .tc-verb-roll { max-height: calc(var(--fs-md, 13px) * var(--chat-line-height, 2.2)); }
+.tc-row.has-output { cursor: pointer; }
+/* v19: hover 不变色，仅显示展开箭头 */
+.tc-icon { display: inline-flex; align-items: center; justify-content: center; width: var(--flow-icon, 16px); height: var(--flow-icon, 16px); margin-right: calc(var(--flow-icon-gap, 8px) - var(--flow-item-gap, 6px)); color: var(--text-3); flex-shrink: 0; }
+.tc-verb { color: var(--text-2); font-weight: 500; flex-shrink: 0; }
+/* 文件名优先完整展示；目录在空间不足时先省略（flex-shrink 更大） */
+.tc-filename { font-weight: 600; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tc-dir { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 12px; }
+/* plan-621-2572: 为 .tc-status 增加固定槽位宽度（18px）并居中，为状态耗时设置 tabular-nums，防止状态切换时水平微抖 */
+.tc-status {
+  font-size: 11px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.tc-meta {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.tc-status.wait { color: var(--text-3); }
+.tc-status.ok { color: var(--success); }
+.tc-status.fail { color: var(--error); }
+.tc-change-stat { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.tc-change-stat .tc-add { color: var(--success); }
+.tc-change-stat .tc-del { color: var(--error); }
+.tc-query {
+  color: var(--text-3); font-size: 12px; flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 文件名可点击（打开右侧预览/变更）；flex-shrink 小于目录，保证文件名后省略 */
+.tc-filelink { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; cursor: pointer; border-radius: var(--r-xs); }
+.tc-filelink:hover .tc-filename { color: var(--accent); text-decoration: underline; }
+/* 探索合并行（zcode「探索 · N 文件」），挂载时动画过渡 */
+.tc-explore-summary { color: var(--text-3); font-size: 12px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-explore { animation: tc-merge-in var(--dur-med) var(--ease-emphasized-decel); }
+.tc-explore-detail { margin: 1px 0 3px calc(var(--flow-icon, 16px) + var(--flow-icon-gap, 8px)); display: flex; flex-direction: column; }
+.tc-explore-detail .tc-row { padding: 2px 0; font-size: 12px; }
+@keyframes tc-merge-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+/* 折叠图标紧跟文字右侧（plan-238-1188：回退 M5.2 的"常显低对比"——
+   用户要求与本地未改动前一致：默认隐藏，hover / 展开态才显示） */
+.tc-chevron { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: 4px; flex-shrink: 0; color: var(--text-3); opacity: 0; transition: opacity var(--dur-fast), transform var(--dur-3) var(--ease-spring); }
+/* v19: 任意可展开行 hover 提亮；展开态完整可见 */
+.tc-row.has-output:hover .tc-chevron,
+.tc-row.has-output:focus-visible .tc-chevron { opacity: 1; }
+.tc-chevron.open { transform: rotate(90deg); }
+.tc-chevron-spacer { width: 0; }
+.tc-output { margin: 2px 0 4px 0; padding: 6px 10px; border-radius: var(--r-sm); background: var(--bg-elevated); border: 1px solid var(--border); max-height: 280px; overflow-y: auto; }
+/* plan-282-1434（B7）：工具调用展开区的滚动条——默认可见、宽度更细。
+   根因：.tc-output 自身没有滚动条样式，而祖先 .message-flow 设了
+   `scrollbar-width: thin; scrollbar-color: transparent transparent`——
+   这两个属性是**可继承**的，于是滑块被继承为透明，看起来"和消息流右侧一样是隐藏的"。
+   这里显式覆盖继承值，并把宽度收到 4px（全局是 6px）。 */
+.tc-output,
+.tc-error-output {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+  scrollbar-gutter: stable;   /* 出现/消失不引起内容横向抖动 */
+}
+.tc-output::-webkit-scrollbar,
+.tc-error-output::-webkit-scrollbar { width: 6px; height: 6px; }
+.tc-output::-webkit-scrollbar-track,
+.tc-error-output::-webkit-scrollbar-track { background: transparent; }
+.tc-output::-webkit-scrollbar-thumb,
+.tc-error-output::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--text-3) 42%, transparent);
+  border-radius: var(--r-pill);
+}
+.tc-output::-webkit-scrollbar-thumb:hover,
+.tc-error-output::-webkit-scrollbar-thumb:hover { background: color-mix(in oklab, var(--text-2) 65%, transparent); }
+/* 工具调用展开区（对齐 zcode 3.14.2） */
+/* plan-621-2572: 工具输出区字号由 11px 提升为 12px、行高由 1.4 提升为 1.55，长日志阅读更舒适 */
+.tc-code { margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--text-1); white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
+.tc-plain { margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--text-2); white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
+/* v7: 运行中命令行/工具输出的实时区——略浅前景 + 首帧上边距，避免与图标行贴死 */
+.tc-live { color: var(--text-3); padding-top: 2px; }
+/* plan-334-1661 S2: 尾部截断提示行已由 plan-522-2209 R10 的 ClampBlock 接管
+   （统一标注「显示 前 N 行 + 后 M 行 / 共 T 行」，样式见 toolcard.css 的 .tc-clamp*），
+   原 .tc-clamp-hint 规则已无引用，随之移除。 */
+/* v2.2 (对齐 zcode 3.14.2): grep 命中行可点击跳转 */
+.tc-grep-hits { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px dashed var(--border); }
+.tc-grep-hit { display: flex; align-items: center; gap: 6px; padding: 4px var(--action-inset-x); border-radius: var(--r-md); background: transparent; border: none; cursor: pointer; text-align: left; font-size: 11px; font-family: var(--font-mono); transition: background var(--dur-fast); }
+.tc-grep-hit:hover { background: var(--bg-hover); }
+.tc-grep-path { color: var(--accent); flex-shrink: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-grep-ln { color: var(--text-3); flex-shrink: 0; }
+.tc-grep-text { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-error-output { margin: 4px 0 0; padding: 6px 10px; border-radius: var(--r-sm); background: var(--error-soft); color: var(--error); font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap; max-height: 180px; overflow-y: auto; }
+/* plan-693-2868（P1）：微应用调用（microapp_call）的展开内容——一行「appId · method」+ 参数/结果 + 「查看界面」。
+   只做排布，不加边框与左侧色条：外层 .tc-output 已有底色与描边，这里再套一层卡会变成双层框。 */
+.tc-microapp { display: flex; flex-direction: column; gap: 6px; }
+.tc-microapp-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.tc-microapp-app { color: var(--text-1); font-weight: 600; font-family: var(--font-mono); }
+.tc-microapp-method {
+  padding: 0 6px; height: 18px; display: inline-flex; align-items: center;
+  border-radius: var(--r-pill); background: color-mix(in oklab, var(--pc-cyan) 12%, transparent);
+  color: var(--pc-cyan); font-size: 11px; font-family: var(--font-mono);
+}
+.file-badge { flex-shrink: 0; border-radius: var(--r-sm); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; letter-spacing: 0.2px; }
+/* plan-548: 消息流「N 个文件已更改」折叠条（ArtifactList）已移除——变更统一在输入框上方
+ * TaskStatusPanel 展示；仅保留其复用的 .artifact-file-review 审核勾选框样式。 */
+/* ── 输入框 ── */
+.composer { position: relative; max-width: var(--content-max-w); margin: 0 auto; padding: 4px 24px 10px; }
+/* plan-156-619 S3：主聊天面板内改为定宽（见文件末尾「内容列定宽」段）。 */
+/* v2.2: 排队消息胶囊 + 模式切换按钮 */
+/* plan-282-1421（第5项）：排队消息区重做。
+   结构：head（标签 + 计数）+ 列表；每条 = 序号 + 模式标签 + 摘要 + 附件数 + 两个图标按钮。
+   动效：整卡错峰入场（--dur-3 emphasized-decel），发送中转旋转指示。 */
+.composer-queue { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
+.composer-queue-head {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: 0 var(--sp-1);
+  font-size: 11px; color: var(--text-3);
+}
+.cq-head-label { letter-spacing: 0.02em; }
+.cq-head-count {
+  min-width: 16px; height: 16px; padding: 0 4px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; background: var(--bg-hover); color: var(--text-2);
+  font-size: 10px; font-variant-numeric: tabular-nums;
+}
+.composer-queue-pills { display: flex; flex-direction: column; gap: var(--sp-1); }
+.composer-queue-pill {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: 4px var(--sp-2) 4px var(--sp-1);
+  border: 1px solid var(--border); border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  font-size: 11px; color: var(--text-2);
+  animation: cq-in var(--dur-3) var(--ease-emphasized-decel) both;
+  transition: border-color var(--dur-2) var(--ease-standard), background var(--dur-2) var(--ease-standard);
+}
+.composer-queue-pill:hover { border-color: var(--border-hover); background: var(--bg-elevated); }
+@keyframes cq-in {
+  from { opacity: 0; transform: translateY(calc(-3px * var(--motion-dist, 1))); }
+  to { opacity: 1; transform: none; }
+}
+.composer-queue-pill.flushing {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+/* 序号：等宽数字，固定宽度保证多条对齐 */
+.cq-pill-index {
+  flex-shrink: 0; width: 18px; height: 18px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; background: var(--bg-hover); color: var(--text-3);
+  font-size: 10px; font-variant-numeric: tabular-nums;
+}
+.composer-queue-pill.flushing .cq-pill-index { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.cq-pill-tag {
+  flex-shrink: 0; padding: 1px 6px; border-radius: 999px;
+  background: var(--bg-hover); color: var(--text-3); font-size: 10px;
+}
+.cq-pill-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); }
+.cq-pill-attach {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 2px;
+  padding: 1px 6px; border-radius: 999px;
+  background: var(--bg-hover); color: var(--text-3); font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.cq-pill-sending { flex-shrink: 0; display: inline-flex; align-items: center; color: var(--accent); padding: 0 2px; }
+/* plan-282-1421：.cq-pill-send / .cq-pill-remove 旧规则已删除，
+   统一由 .cq-pill-btn（send/remove 修饰类）承担，见上方排队区样式。 */
+/* plan-671: 目标模式胶囊——复用排队胶囊语言（999px 圆角/细边框/label chip），对齐 zcode 低打扰 */
+.goal-pill {
+  display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
+  font-size: 11px; color: var(--text-2);
+  margin: 0 0 6px;
+  transition: opacity var(--dur-med) var(--curve), border-color var(--dur-fast);
+}
+.goal-pill.running { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.goal-pill.done { opacity: 0; }
+.goal-pill-label {
+  flex-shrink: 0; padding: 1px 7px; border-radius: 999px;
+  background: var(--bg-hover); color: var(--text-3); font-size: 10px;
+}
+.goal-pill.running .goal-pill-label {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  animation: status-pulse var(--dur-loop) ease-in-out infinite;
+}
+.goal-pill.done .goal-pill-label { background: color-mix(in srgb, var(--success, #16a34a) 16%, transparent); color: var(--success, #16a34a); }
+.goal-pill-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); }
+.goal-pill-count { flex-shrink: 0; color: var(--text-3); font-size: 10px; font-variant-numeric: tabular-nums; }
+.goal-pill-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 50%; border: none; background: none;
+  color: var(--text-3); cursor: pointer; padding: 0; flex-shrink: 0;
+}
+.goal-pill-btn:hover { color: var(--text-1); background: var(--sidebar-hover); }
+.goal-pill-btn:last-child:hover { color: var(--error); background: var(--bg-hover); }
+/* plan-671: 模式菜单分隔线（权限模式与目标入口之间） */
+.composer-menu-divider { height: 1px; margin: 4px 4px; background: var(--border); }
+/* plan-671: 目标弹层 */
+.goal-modal-body { padding: 16px; }
+.goal-modal-body .sb-rename-input {
+  width: 100%; padding: 8px 10px; border-radius: var(--r-sm);
+  border: 1px solid var(--border); background: var(--bg-main); color: var(--text-1);
+}
+/* plan-230-1144 M5.2: focus 规则统一由 styles/focus.css 接管（原 11 处零散规则已移除） */
+.composer-mode-wrap { position: relative; }
+.composer-mode-menu { left: 0; bottom: calc(100% + 6px); top: auto; min-width: 140px; }
+
+/* plan-75-332: 权限模式选择器（紧跟执行模式右侧）——询问审批 / 自动审批 / 完全访问。
+   菜单项为单行「图标 + 名称 + 选中勾」，档位说明交鼠标悬停 tooltip 承载：
+   原两行描述在窄容器里会折行错位、与菜单左对齐基准不符（用户反馈）。
+   完全访问为红色警示。 */
+.composer-approval-wrap { position: relative; }
+.composer-approval-menu {
+  left: 0; bottom: calc(100% + 6px); top: auto;
+  min-width: 0; width: max-content; padding: 4px;
+}
+.composer-approval-opt {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; padding: 7px 10px;
+  background: transparent; border: none; border-radius: var(--r-ctl);
+  text-align: left; cursor: pointer; white-space: nowrap;
+  transition: background var(--dur-fast);
+}
+/* 聚焦提示走背景高亮（项目约定：菜单项不出现描边，见 styles/focus.css） */
+.composer-approval-opt:hover,
+.composer-approval-opt:focus-visible { background: var(--bg-hover); }
+.composer-approval-opt-icon { display: flex; flex-shrink: 0; color: var(--text-2); }
+.composer-approval-opt.danger .composer-approval-opt-icon { color: var(--error); }
+.composer-approval-opt-title { flex: 1; font-size: 12.5px; font-weight: 500; color: var(--text-1); }
+.composer-approval-opt.danger .composer-approval-opt-title { color: var(--error); }
+.composer-approval-opt-check { display: flex; flex-shrink: 0; color: var(--accent); }
+
+/* plan-75-332 R4 修复（用户反馈「文字不左对齐」）：必须比通用规则
+   `.composer-menu button > span { flex: 1 }`（特异性 0,1,2）更强。
+   那条通用规则会命中本菜单的**每一个**直接子 span（图标 / 标题 / 选中勾），
+   把三列拉成等分宽度——文字因此被挤到中间，三行文本也失去统一左基线。
+   复位为：图标与勾固定宽、只有标题占满剩余空间，文字从同一左边缘起排。 */
+.composer-menu button.composer-approval-opt { padding: 7px 10px; gap: 8px; }
+.composer-menu button.composer-approval-opt > span { flex: none; min-width: 0; }
+.composer-menu button.composer-approval-opt > .composer-approval-opt-title {
+  flex: 1; text-align: left;
+}
+.composer-attachments { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 4px 6px; border-bottom: none; }
+.composer-attach-chip { display: flex; align-items: center; gap: 4px; max-width: min(260px, 100%); padding: 4px 7px; border-radius: var(--r-sm); background: var(--bg-elevated); font-size: 11px; color: var(--text-2); border: 1px solid var(--border); }
+.composer-attach-chip .remove { cursor: pointer; color: var(--text-3); border: none; background: none; flex-shrink: 0; }
+.composer-attach-chip .remove:hover { color: var(--error); }
+/* v14: 附件 chip 支持预览——图片缩略图/文件名可点击打开 */
+.composer-attach-chip .attach-chip-thumb { width: 22px; height: 22px; object-fit: cover; border-radius: var(--r-sm); cursor: pointer; }
+.composer-attach-chip .attach-chip-name { cursor: pointer; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-attach-chip .attach-chip-name:hover { color: var(--text-1); text-decoration: underline; }
+.composer-attach-uploading { font-size: 11px; color: var(--text-3); align-self: center; }
+/* v14: 消息中的附件卡片（用户气泡内），点击预览 */
+.turn-user-bubble .attach-card,
+.attach-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  margin: 6px 6px 0 0;
+  border-radius: var(--r-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  max-width: 300px;
+  vertical-align: middle;
+  transition: all var(--dur-2) var(--ease-standard);
+  box-shadow: var(--shadow-sm);
+}
+.turn-user-bubble .attach-card { display: flex; margin: 8px 0 0; max-width: 100%; }
+/* plan-633-2604：气泡内附件由「整行大卡」收敛为紧凑 chip（高 46px → 30px）。
+ *  ① 宽度随文件名自适、不撑满：原来是 display:flex + max-width:100%，配合 .attach-card-name 的 flex:1
+ *     把整行占满，一个 30KB 的小文件也顶满整条版面；
+ *  ② 行高显式 1.4：气泡本体 line-height 是 --chat-line-height(2.2)，不覆盖则字号再小也被 28.6px 行盒撑开；
+ *  ③ 底色用 var(--bg-elevated)：原 background 引用的 --bg-card 全仓未定义（实际透明），
+ *     这里改用既有令牌（浅色=白 / 深色=neutral-800），不靠边框硬撑层次。 */
+.turn-user-bubble .attach-card {
+  display: inline-flex; margin: 4px 0 0; padding: 3px 8px 3px 3px;
+  max-width: min(260px, 100%); line-height: 1.4; background: var(--bg-elevated);
+}
+/* 气泡内图标槽与卡高同步缩小：卡高 = 22 + 3 + 3 + 2(边框) = 30px */
+.turn-user-bubble .attach-card-icon,
+.turn-user-bubble .attach-card-thumb { width: 22px; height: 22px; }
+.attach-card:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+.attach-card-thumb { width: 32px; height: 32px; object-fit: cover; border-radius: var(--r-sm); flex-shrink: 0; }
+.attach-card-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; flex-shrink: 0; color: var(--accent);
+  background: var(--accent-soft); border-radius: var(--r-sm);
+}
+.attach-card-name { font-size: 12.5px; font-weight: 500; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.attach-card-size { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+/* v14: 仅附件无文字的用户消息 */
+.turn-user-bubble .turn-user-text { margin-bottom: 2px; }
+/* plan-128-518：超长用户消息折叠——高度限制为 6 行 + 底部渐隐遮罩（mask，不叠色块），展开时去掉限制。箭头按钮占固定槽位，展开/收起只转角度 */
+.turn-user-bubble { position: relative; }
+/* plan-20261019-motion-sweep：折叠高度由 max-height 改为 height，配合 interpolate-size 让「6 行 ↔ 自适应」可过渡
+   （max-height: none 无法插值，此前展开 / 收起是瞬切；不支持 interpolate-size 的内核自然退化为瞬切）。
+   overflow:hidden 常驻在超长气泡上——过渡中途内容超出当前高度，不能露出来；短消息没有 .is-overflow，零开销。
+   过渡只在用户点过按钮之后（.is-animating）才挂上，避免长消息一出现就从全高缩到 6 行。 */
+.turn-user-bubble .ub-text.is-overflow { overflow: hidden; interpolate-size: allow-keywords; }
+.turn-user-bubble .ub-text.is-animating { transition: height var(--dur-3) var(--ease-emphasized-decel); }
+/* plan-633-2604 / plan-20261121-flow-typography：折叠高度必须与气泡行高同源（--ub-line-height: 1.58）。 */
+.turn-user-bubble .ub-text.is-collapsed { height: calc(var(--ub-line-height, 1.58) * 1em * 6); -webkit-mask-image: linear-gradient(to bottom, #000 86%, transparent); mask-image: linear-gradient(to bottom, #000 86%, transparent); }
+.ub-toggle { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 8px auto 0; }
+.ub-toggle:hover { background: var(--bg-hover); color: var(--text-1); }
+.ub-toggle:focus-visible { outline: 2px solid color-mix(in oklab, var(--info) 60%, transparent); outline-offset: 2px; }
+.ub-toggle svg { transition: rotate var(--dur-3) var(--ease-standard); }
+.ub-toggle.is-open svg { rotate: 180deg; }
+.composer-main { display: flex; flex-direction: column; border-radius: var(--r-lg); background: var(--bg-main); border: 1px solid var(--border); box-shadow: none; padding: 6px 8px; transition: border-color var(--dur-fast); position: relative; }
+:root[data-theme="light"] .chat-panel-composer { background: var(--bg-panel); }
+:root[data-theme="light"] .composer-main { background: var(--color-input); }
+:root[data-theme="light"] .composer-input { background: transparent; }
+.composer-input-row { display: flex; align-items: flex-end; gap: 4px; width: 100%; }
+.composer-tools-left { display: inline-flex; align-items: center; gap: 0; flex-shrink: 0; padding-bottom: 2px; }
+.composer-attach { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--r-ctl); color: var(--text-3); cursor: pointer; flex-shrink: 0; border: none; background: transparent; transition: all var(--dur-fast); }
+.composer-attach:hover { background: var(--bg-hover); color: var(--text-1); }
+.composer-input {
+  /* plan-238-1210 修复：wrap 去掉 display:flex 后，textarea 不再被交叉轴拉伸，
+     会退化成内联元素按 cols 属性渲染（实测仅 158px 宽）——必须显式声明块级 + 100% 宽。 */
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  max-height: 400px;
+  padding: 4px 4px 6px;
+  border: none;
+  outline: none;
+  resize: none;
+  /* plan-238-1210 (A2): 回归原生单层渲染——滚动由 textarea 自身承担
+     （不再有透明 textarea + 标签高亮层的双层结构，排版错位问题从根上消除）。 */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  background: transparent;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.5;
+  font-family: inherit;
+}
+.composer-input::placeholder { color: var(--text-3); }
+.composer-right { display: flex; align-items: center; gap: 2px; flex-shrink: 1; min-width: 0; padding-bottom: 2px; }
+.composer-model-wrap { position: relative; min-width: 0; flex-shrink: 1; display: flex; }
+.composer-menu { position: absolute; bottom: calc(100% + 4px); left: 0; min-width: 200px; max-height: 280px; overflow-y: auto; padding: 4px; border-radius: var(--r-sm); background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: var(--shadow-md); z-index: 1000; }
+.composer-model-menu { right: 0; left: auto; }
+.composer-reasoning-menu { right: 0; left: auto; min-width: 140px; }
+.composer-slash, .composer-at { left: 32px; right: 32px; min-width: 0; }
+.composer-menu-title { font-size: 11px; color: var(--text-3); padding: 4px 8px; }
+.composer-menu-empty { font-size: 12px; color: var(--text-3); padding: 6px 8px; }
+.composer-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px var(--action-inset-x); border-radius: var(--r-ctl); font-size: 12px; color: var(--text-2); cursor: pointer; border: none; background: transparent; text-align: left; transition: background var(--dur-fast); white-space: nowrap; overflow: hidden; }
+.composer-menu button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.composer-menu button:hover { background: var(--bg-hover); }
+.composer-menu button.active { background: var(--bg-active); color: var(--text-1); }
+/* 引用菜单里的"另有 N 个连接器未启用"出口（plan-59-286）：
+   它是一行提示而不是可插入项，因此弱化文字，但保留 hover 反馈与点击动作。 */
+.composer-menu button.composer-menu-hint { color: var(--text-3); }
+.composer-menu button.composer-menu-hint strong { color: var(--text-2); font-weight: 500; }
+/* v19: 旧版 280px 上限已移除——级联模型菜单宽度由 model-picker.css 的 .mp-menu 控制（min(460px, 100vw-16px)） */
+.es-model-menu { min-width: 180px; max-width: 280px; }
+.composer-ctx { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: var(--r-ctl); color: var(--text-3); cursor: pointer; flex-shrink: 0; border: none; background: transparent; transition: all var(--dur-fast); }
+.composer-ctx:hover { background: var(--bg-hover); color: var(--text-1); }
+.composer-ctx.listening { color: var(--error); }
+.composer-send { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex-shrink: 0; border-radius: 50%; background: var(--accent); color: var(--accent-contrast); border: none; cursor: pointer; transition: all var(--dur-fast); }
+.composer-send:hover:not(:disabled):not(.stop) { filter: brightness(1.12); transform: translateY(-1px); }
+.composer-send:disabled { opacity: 0.3; cursor: not-allowed; }
+.composer-send.stop { background: var(--error); }
+/* plan-547: 运行中排队发送按钮（与 Stop 并存，视觉弱化） */
+.composer-send.queue { width: 22px; height: 22px; background: var(--bg-hover); color: var(--text-2); }
+.composer-send.queue:hover:not(:disabled) { filter: none; transform: none; background: var(--accent); color: var(--accent-contrast); }
+.composer-usage { position: relative; display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.composer-usage-pct { font-size: 10px; color: var(--text-3); cursor: pointer; }
+/* plan-282-1421（第10项）：上下文圆环 + 浮层（对齐参考图 6）。
+   旧实现：必须点击才展开、11px 纯文本堆叠、圆环 26px、压缩中加文字徽标。
+   新实现：hover/focus 即显、基础态一行容量 + 进度条 + 平均缓存命中率、
+   详细态按需展开、压缩中圆环自身旋转、圆环缩到 20px。
+   尺寸迭代：圆环 20 → 10px（用户嫌大）→ 16px（10px 看不清回调）；
+   按钮容器始终比圆环大 4px：24 → 16 → 20px，保持 hover 背景圆与环的协调。 */
+.composer-usage-ring-wrap { position: relative; display: inline-flex; align-items: center; flex-shrink: 0; }
+.composer-usage-ring {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0;
+  border: none; border-radius: 50%; background: transparent;
+  cursor: pointer;
+  transition: background var(--dur-2) var(--ease-standard);
+}
+.composer-usage-ring:hover,
+.composer-usage-ring[aria-expanded="true"] { background: var(--bg-hover); }
+.composer-usage-ring:focus-visible { outline: none; background: var(--bg-hover); }
+
+.usage-pop {
+  position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 30;
+  min-width: 208px; max-width: 280px;
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--color-popover); box-shadow: var(--shadow-md);
+  font-size: 12px; color: var(--text-2);
+  animation: usage-pop-in var(--dur-3) var(--ease-emphasized-decel) both;
+}
+@keyframes usage-pop-in {
+  from { opacity: 0; transform: translateY(calc(4px * var(--motion-dist, 1))); }
+  to { opacity: 1; transform: none; }
+}
+.usage-pop-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+.usage-pop-title { font-size: 12px; font-weight: 500; color: var(--text-1); }
+.usage-pop-pct { font-size: 13px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.usage-pop-bar {
+  height: 4px; margin: var(--sp-2) 0 var(--sp-1);
+  border-radius: var(--r-sm); background: var(--border-strong); overflow: hidden;
+}
+.usage-pop-bar > span { display: block; height: 100%; border-radius: var(--r-sm); transition: width var(--dur-3) var(--ease-standard); }
+.usage-pop-amount { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.usage-pop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); padding: 2px 0; }
+.usage-pop-key { color: var(--text-3); font-size: 11px; }
+.usage-pop-val { color: var(--text-1); font-size: 11px; font-variant-numeric: tabular-nums; }
+/* plan-282-1434（B3）：.usage-pop-sep / -sub / -note 已删除——
+   浮层瘦身后不再有分隔线、明细分组标题与"执行期才有明细"的提示行。 */
+.composer-usage-title { font-weight: 600; color: var(--text-1); margin-bottom: 4px; }
+.composer-usage-row { display: flex; justify-content: space-between; padding: 1px 0; }
+.composer-usage-row.total { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 3px; font-weight: 600; }
+.composer-usage-agent { margin-top: 4px; color: var(--text-3); font-size: 10px; }
+/* plan-282-1421（第10项）：压缩反馈不再用文字徽标与整环脉冲——
+   圆环自身变旋转加载弧（IconRingProgress loading + .icon-ring-spin）。
+   plan-282-1495：遗留的 .composer-compacting-badge 文字徽标与 compacting-pulse 关键帧一并删除——
+   该徽标 nowrap 会把输入卡工具条顶出边界（窄面板下宽度溢出），压缩反馈只保留圆环自转。 */
+.composer-reasoning { position: relative; }
+/* plan-282-1421（图4）：拖拽附件 = 输入卡自身激活态。
+   旧实现是挂在 .composer 上的 absolute 虚线遮罩（inset:0），而 .composer 含
+   padding: 4px 32px 10px → 虚框比真实输入卡（.composer-main）大一圈；圆角也各写各的
+   （遮罩 --r-lg vs 卡片在有贴条时上圆角为 0），于是"拖进去边框不对"。
+   现由卡片自己承载激活视觉：边框转中性强调色 + 淡底，圆角天然正确。 */
+.composer-main.is-drag-over {
+  border-color: var(--text-2);
+  background: color-mix(in srgb, var(--bg-hover) 70%, transparent);
+}
+/* 卡内提示行：不改变卡片高度节奏（占据 tools 行上方一行） */
+.composer-drop-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) 0 var(--sp-1);
+  color: var(--text-2);
+  font-size: 12px;
+  animation: fadeIn var(--dur-2) var(--ease-standard);
+}
+/* 右侧面板（标签条 / 启动卡 / 任务摘要 / 文件管理）样式见 styles/panel.css（plan-20261009-ui U8） */
+/* plan-693-2868 P0-4：微应用界面容器。
+   这里必须用绝对定位撑满，不能用 flex:1 —— 父容器 .rp-content 是 position:relative 的
+   普通块（不是 flex），子元素的 flex:1 对它无效，高度会塔成内容高度，表现为
+   「面板里只看得到一条」。浏览器面板也是同一套做法（见 .browser-viewport webview）。 */
+.microapp-viewport { position: absolute; inset: 0; display: flex; overflow: hidden; background: var(--bg-main); }
+.microapp-frame { flex: 1; min-height: 0; width: 100%; border: none; background: var(--bg-main); }
+.microapp-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; }
+.microapp-empty-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
+.microapp-empty-desc { font-size: 12px; line-height: 1.6; color: var(--text-3); max-width: 260px; }
+/* TodoFloat：参考 Codex/Zed 的轻量任务卡——白底、细边框、克制阴影，
+   信息按「标题进度 → 当前计划 → 任务行」分层，不再使用厚重渐变或大面积装饰。 */
+.todo-float {
+  position: absolute; top: 18px; right: 20px; z-index: 100; width: min(288px, calc(100% - 40px));
+  border-radius: var(--r-pop); background: var(--bg-main); border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(20, 24, 32, 0.10), 0 2px 6px rgba(20, 24, 32, 0.06);
+  overflow: hidden; animation: todo-float-in var(--dur-med) var(--ease-emphasized-decel);
+}
+@keyframes todo-float-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.todo-float-head {
+  display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 12px;
+  font-size: 12px; font-weight: 600; color: var(--text-1); user-select: none;
+  background: var(--bg-main); border-bottom: 1px solid var(--border);
+}
+.todo-float-head .todo-float-title { min-width: 0; flex: 1; }
+.todo-float-head .todo-float-count { margin-left: auto; }
+.todo-float-head .todo-float-progress { min-width: 72px; max-width: 128px; }
+.todo-float-title { display: inline-flex; align-items: center; gap: 6px; color: var(--text-1); white-space: nowrap; }
+.todo-float-title svg { color: var(--text-2); }
+.todo-float-count { font-variant-numeric: tabular-nums; color: var(--text-3); font-weight: 500; white-space: nowrap; }
+.todo-float-progress { flex: 1; height: 5px; min-width: 48px; border-radius: 999px; background: var(--border-light); overflow: hidden; }
+.todo-float-progress-fill { height: 100%; background: var(--text-1); transition: width var(--dur-med) var(--ease-out); border-radius: 999px; }
+.todo-float-close { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; border-radius: var(--r-md); background: transparent; color: var(--text-3); cursor: pointer; flex-shrink: 0; transition: background var(--dur-fast), color var(--dur-fast); }
+.todo-float-close:hover { background: var(--bg-hover); color: var(--text-1); }
+.todo-float-head::after { display: none; }
+.todo-float-list { max-height: 260px; overflow-y: auto; scrollbar-gutter: stable; padding: 7px 8px 9px; animation: todo-list-in var(--dur-med) var(--ease-emphasized-decel); }
+@keyframes todo-list-in { from { opacity: 0; } to { opacity: 1; } }
+.todo-float-item {
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 8px; border-radius: var(--r-md);
+  font-size: 12px; color: var(--text-1); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast);
+}
+.todo-float-item:hover { background: var(--bg-hover); }
+.todo-float-item.running { background: var(--bg-hover); }
+.todo-float-item.done { opacity: 0.58; }
+.todo-float-item.done .todo-item-text { text-decoration: line-through; }
+.todo-float-item.failed .todo-item-text { color: var(--error); }
+.todo-float-item .todo-item-step {
+  color: var(--text-3); font-size: 10px; flex-shrink: 0; font-variant-numeric: tabular-nums;
+  min-width: 18px; text-align: center; font-weight: 600;
+}
+.todo-float-item .todo-item-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo-float-item .status-icon { width: 15px; height: 15px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+.todo-float-item .status-icon.pending { border: 1.5px solid var(--text-3); }
+.todo-float-item .status-icon.running { border: 2px solid var(--text-2); border-top-color: transparent; animation: spin var(--dur-spin-fast) linear infinite; }
+.todo-float-item .status-icon.done { background: var(--success-soft); color: var(--success); }
+.todo-float-item .status-icon.failed { background: var(--error-soft); color: var(--error); }
+.todo-float-item .status-icon.blocked { background: var(--warning-soft); color: var(--warning); }
+.todo-float-overview { padding: 11px 16px 10px; border-bottom: 1px solid var(--border); background: var(--bg-main); }
+.todo-float-section-label { margin-bottom: 8px; color: var(--text-3); font-size: 11px; }
+.todo-float-plan-row, .todo-float-status-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; line-height: 1.6; }
+.todo-float-plan-title { color: var(--text-1); font-size: 12px; }
+.todo-float-plan-count, .todo-float-status-row { color: var(--text-3); font-size: 11px; }
+.todo-float-status-row { margin-top: 3px; }
+.todo-float-status-value { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.todo-float-status-value.running { color: var(--warning); }
+.todo-float-status-value.done { color: var(--success); }
+.todo-float-list .todo-float-item.child { padding-left: 30px; }
+.todo-float-list .todo-float-item.child .todo-item-text { font-size: 11px; color: var(--text-3); }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* 任务卡内 running 状态 spinner：accent 弧光旋转，更顺滑 */
+.todo-spinner {
+  width: 10px; height: 10px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-top-color: var(--accent);
+  animation: spin var(--dur-spin) var(--ease-spin) infinite;
+}
+/* 任务完成：✓ 弹出动画 */
+@keyframes todo-check-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}

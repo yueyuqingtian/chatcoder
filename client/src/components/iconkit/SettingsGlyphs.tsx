@@ -1,7 +1,7 @@
 import { IconGlyph, type GlyphKey } from "../icons";
 
 // plan-20261213-1：导航、页头和工作区中的同一功能使用相同轮廓与光学线宽。
-const SETTINGS_ICONS = {
+export const SETTINGS_ICONS = {
   general: "control", appearance: "bgColors", pets: "paw", desktop: "desktop",
   models: "deploymentUnit", memory: "brain", extensions: "appstoreAdd", subagents: "team",
   workflows: "partition", collaboration: "cluster", rules: "fileText", hooks: "hook", policy: "safetyCertificate",

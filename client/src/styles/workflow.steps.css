@@ -1,0 +1,479 @@
+/* 「展开全部」的第二个列表放在 Collapse 里：与上一个列表的间距写在容器内部（折叠时随内层被裁成 0），
+   不依赖外层 flex gap（plan-20261019-motion-sweep） */
+.wf-issues.wf-issues-rest { padding-top: var(--sp-2); }
+
+.wf-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  font-size: var(--fs-sm);
+}
+
+.wf-issue-sev {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: color-mix(in oklab, var(--text-1) 8%, transparent);
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+.wf-issue-sev[data-sev="blocker"] {
+  background: color-mix(in oklab, var(--error) 14%, transparent);
+  color: var(--error);
+}
+
+.wf-issue-sev[data-sev="major"] {
+  background: color-mix(in oklab, var(--warning) 16%, transparent);
+  color: var(--warning);
+}
+
+.wf-issue-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wf-issue-text {
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.wf-issue-loc {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.wf-issue-fix {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.wf-detail-flows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.wf-flow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border-radius: var(--r-card);
+  border: 1px solid var(--surface-inset-border);
+  background: var(--surface-inset);
+}
+
+.wf-flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.wf-flow-name {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.wf-flow-dep {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.wf-node-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-node-row + .wf-node-row {
+  border-top: 1px solid var(--surface-inset-border);
+}
+
+.wf-node-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--sp-2);
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-2) ease;
+}
+
+.wf-node-btn:hover {
+  background: color-mix(in oklab, var(--text-1) 5%, transparent);
+}
+
+.wf-node-btn.is-static {
+  cursor: default;
+}
+
+.wf-node-btn.is-static:hover {
+  background: transparent;
+}
+
+.wf-node-ic {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.wf-node-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wf-node-title {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-node-sub {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 状态文案预留宽度，切换状态时不挤动左侧标题 */
+.wf-node-status {
+  flex-shrink: 0;
+  min-width: 72px;
+  font-size: 11px;
+  color: var(--text-2);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.wf-node-reason {
+  padding: 0 var(--sp-2) var(--sp-1) 28px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+/* ── 设置页 ── */
+
+/* 分档滑块位于设置行的右侧：根节点必须有明确宽度。轨道与档位名都是绝对定位，
+ * 宽度为 0 时所有档位会叠在同一点上（「不限」压住数字）。 */
+.wf-step-slider {
+  width: 280px;
+  max-width: 100%;
+}
+
+.wf-settings-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4) 0;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+
+.wf-settings-hint.is-error {
+  color: var(--error);
+}
+
+.wf-settings-warn {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--warning);
+}
+
+.turn-item-workflow {
+  max-width: 100%;
+}
+
+/* ── 闸门：原因 / 问题 / 冲突对照 / 说明 / 决定 ── */
+.wf-gate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.wf-gate.is-compact {
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.wf-gate-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.wf-gate-field-label {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+/* 标题 + 所在位置（子工作流 · 步骤）：一眼看出“哪一步、为什么停下” */
+.wf-gate-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wf-gate-where {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+/* 说明“点了按钮会发生什么”：弱化一级，放在按钮正上方 */
+.wf-gate-hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* 决定按钮在左，“补充说明”在右；窄容器下自然换行 */
+.wf-gate-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* 卡片内的闸门：去掉外框，只保留淡底色，避免卡中套卡 */
+.wf-card .wf-gate.is-compact {
+  border-color: transparent;
+}
+
+.wf-issue-fix {
+  font-size: var(--fs-xs);
+}
+
+/* ── 冲突对照（三栏：读取时 / 当前磁盘 / 本次待写入） ── */
+.wf-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.wf-conflict-path {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.wf-conflict-panes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.wf-conflict-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  border-radius: var(--r-ctl);
+  background: color-mix(in oklab, var(--text-1) 4%, transparent);
+  overflow: hidden;
+}
+
+.wf-conflict-cap {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: var(--sp-2) var(--sp-3) 0;
+}
+
+.wf-conflict-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.wf-conflict-hint {
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.wf-conflict-body {
+  margin: 0;
+  max-height: 150px;
+  overflow: auto;
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── 预算 ── */
+.wf-budget-bar {
+  position: relative;
+  display: block;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: color-mix(in oklab, var(--text-1) 8%, transparent);
+  overflow: hidden;
+}
+
+.wf-budget-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  transition: width var(--dur-3) var(--ease-emphasized-decel);
+}
+
+.wf-budget {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: var(--sp-2);
+}
+
+.wf-budget-fill {
+  background: var(--warning);
+}
+
+.wf-budget-text {
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-budget[data-over="true"] .wf-budget-text {
+  color: var(--error);
+}
+
+.wf-budget[data-over="true"] .wf-budget-fill {
+  background: var(--error);
+}
+
+/* ── 详情头部操作 / 模板表单 ── */
+.wf-detail-top {
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.wf-detail-top-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.wf-saved-hint {
+  font-size: 11px;
+  color: var(--success);
+}
+
+.wf-template-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* ── 设置页：概览与热点文件 ── */
+.wf-overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+@container preferences (max-width: 560px) {
+  .wf-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.wf-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: var(--sp-4);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.wf-stat-value {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-stat-label {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-label);
+  color: var(--text-2);
+}
+
+.wf-hot-files textarea {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* ── 工作流卡：子工作流分组、列表容器 ── */
+.wf-card-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wf-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-height: 0;
+}
+
+/* 闸门随所在面板的宽度换行：右侧面板宽度由用户拖拽决定，因此按容器宽度而非视口宽度切换 */
+.wf-gate {
+  container-type: inline-size;
+}
+
+@container (max-width: 460px) {
+  .wf-conflict-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wf-gate-head {
+  flex-wrap: wrap;
+}
+
+.wf-gate-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wf-actions {
+  flex-wrap: wrap;
+}

@@ -44,8 +44,19 @@ def fake_loop(monkeypatch):
     return names
 
 
-async def test_workflow_nodes_run_as_subagents_without_notifying_main_agent(fake_loop, tmp_path):
+@pytest.fixture
+async def workflow_session():
+    """每轮数据库会复用 ID；不能让内存中的工作流管理器串到下一轮。"""
     session_id = await _session()
+    try:
+        yield session_id
+    finally:
+        subagent_mod.cleanup(session_id)
+        assert subagent_mod.peek_subagent_manager(session_id) is None
+
+
+async def test_workflow_nodes_run_as_subagents_without_notifying_main_agent(fake_loop, tmp_path, workflow_session):
+    session_id = workflow_session
     rt = WorkflowRuntime(
         SubagentNodeExecutor(),
         leases=WriteLeaseTable(),

@@ -8,17 +8,16 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models.rollback import RollbackWrite
 from app.services import rollback_service as rs
 
 
 @pytest.fixture
 async def db(tmp_path, monkeypatch):
-    url = f"sqlite+aiosqlite:///{tmp_path}/artifact.db"
+    db_path = empty_database(tmp_path, "artifact.db")
+    url = f"sqlite+aiosqlite:///{db_path}"
     engine = create_async_engine(url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr("app.persistence.database.async_session_factory", factory)
     from app.persistence import write_engine

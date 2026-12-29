@@ -1,3 +1,4 @@
+import {claimDraft,draftOwner,useDraftsStore} from "../../store/drafts";
 /** 侧边对话（plan-20261017-side-session P2–P5）：右侧面板里的子会话。
  *
  * - 侧边对话是主会话的子会话：可以新建多个，各自拥有完整的消息流与工具调用；
@@ -5,7 +6,7 @@
  *   因此插件、技能、模式、模型、思考深度、附件的交互与主输入一致；
  * - 「引用主对话」：按需挑选主对话的若干轮，随下一条提问发送给子会话（只发送一次）；
  * - 「发回主对话」：把子会话的最后一条回答预填到主输入框，由用户确认后再发送。 */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, type MessageOut, type SessionOut } from "../../api/client";
 import { useChatStore } from "../../store/chat";
 import { buildContextBlock, useSideChatStore } from "../../store/sideChat";
@@ -64,7 +65,7 @@ function buildTurns(messages: MessageOut[]): MainTurn[] {
   return turns;
 }
 
-const oneLine = (s: string, n = 40) => {
+export const oneLine = (s: string, n = 40) => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length > n ? `${t.slice(0, n)}…` : t;
 };
@@ -81,38 +82,51 @@ function lastAssistantText(messages: MessageOut[]): string {
   return "";
 }
 
-export function SidePanel({ visible = true }: { visible?: boolean }) {
+function ownsSide(parentId: number, row: SessionOut) {
+  return Number.isSafeInteger(row?.id) && row.id > 0 && row.id !== parentId &&
+    row.side_parent_id === parentId && (row.side_kind == null || row.side_kind === "side");
+}
+
+export function useSidePanelState(visible:boolean) {
   const parentId = useChatStore((s) => s.currentSessionId);
-  const mainMessages = useChatStore((s) => s.messages);
-  /** plan-20261020-retry-cred-perf E15：面板不可见时冻结上次的引用候选。
-   *  引用候选要全量遍历主对话消息（buildTurns），而隐藏标签（display:none）依然挂在树上、
-   *  随主会话每条消息重渲染；隐藏期直接复用上次结果，恢复可见时再补算一次
-   *  （写法和 taskProgress 的 enabled / frozenRef 一致）。 */
-  const frozenTurnsRef = useRef<MainTurn[]>([]);
-  const mainTurns = useMemo(() => {
-    if (!visible) return frozenTurnsRef.current;
-    const next = buildTurns(mainMessages);
-    frozenTurnsRef.current = next;
-    return next;
-  }, [mainMessages, visible]);
+  const [refPicking, setRefPicking] = useState(false);
+  // 侧聊可见不等于用户正在引用正文。平时不持有主记录，也不为每次消息变动全量构建候选。
+  const mainMessages = useChatStore((s) => visible && refPicking ? s.messages : null);
+  const mainTurns = useMemo(() => mainMessages ? buildTurns(mainMessages) : [], [mainMessages]);
 
   const [children, setChildren] = useState<SessionOut[]>([]);
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const [activeId, selectId] = useState<number | null>(null);
+  const selectChild=(child?:SessionOut,fresh=false)=>{
+    if(child&&claimDraft(child.id,child.created_at,fresh))useSideChatStore.getState().forgetSide(child.id);
+    selectId(child?.id??null);
+  };
+  const setActiveId=(id:number|null)=>selectChild(children.find(row=>row.id===id));
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [refPicking, setRefPicking] = useState(false);
   /** 引用面板是浮层：脱离文档流，展开/收起不会改变消息流高度（否则空态插图会上下跳） */
-  const pickerRef = useRef<HTMLDivElement>(null);
-  const quoteBtnRef = useRef<HTMLSpanElement>(null);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
+  const quoteBtnRef = useRef<HTMLSpanElement | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   /** 待删除的侧边会话（删除前确认） */
   const [removeTarget, setRemoveTarget] = useState<SessionOut | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [readVersion, bumpRead] = useState(0);
+  const writing = useRef(false);
+  const generation = useRef(0);
+  useLayoutEffect(() => {
+    ++generation.current;
+    writing.current = false;
+    return () => { ++generation.current; };
+  }, [parentId]);
+  const reload = () => {
+    if (!writing.current && !loading) bumpRead(v => v + 1);
+  };
 
-  // 随主会话切换：重新读取它名下的侧边会话
+  // 切换主会话或手动核对时只重读列表，不重放上次写入。
   useEffect(() => {
-    setActiveId(null);
+    const prior = children.find(c => c.id === activeId);
+    selectId(null);
     setChildren([]);
     setError(null);
     if (parentId == null) return;
@@ -121,13 +135,15 @@ export function SidePanel({ visible = true }: { visible?: boolean }) {
     api.listSideSessions(parentId)
       .then((list) => {
         if (cancelled) return;
+        if (!Array.isArray(list) || !list.every(child => ownsSide(parentId, child)) ||
+            new Set(list.map(c => c.id)).size !== list.length) throw new Error("侧边会话归属待核对。");
         setChildren(list);
-        setActiveId(list.length > 0 ? list[list.length - 1].id : null);
+        selectChild(list.find(c => c.id === prior?.id && c.created_at === prior.created_at) ?? list.at(-1));
       })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [parentId]);
+  }, [parentId, readVersion]);
 
   // 打开当前子会话的连接；切换或离开时关闭，避免后台连接堆积
   useEffect(() => {
@@ -160,49 +176,68 @@ export function SidePanel({ visible = true }: { visible?: boolean }) {
     };
   }, [refPicking]);
 
-  const convo = useSideChatStore((s) => (activeId != null ? s.convos[activeId] : undefined));
-  const convos = useSideChatStore((s) => s.convos);
-  const contextDraft = convo?.contextDraft ?? "";
-  const replyText = useMemo(() => lastAssistantText(convo?.messages ?? []), [convo?.messages]);
+  // 顶部动作和引用提示不订阅 token 缓冲。正文流由 MessageFlow 独立处理。
+  const messages = useSideChatStore(s => visible && activeId != null ? s.convos[activeId]?.messages : undefined);
+  const contextDraft = useSideChatStore(s => visible && activeId != null ? s.convos[activeId]?.contextDraft ?? "" : "");
+  const running = useSideChatStore(s => visible ? children.map(c => s.convos[c.id]?.isRunning ? "1" : "0").join("") : "");
+  const replyText = useMemo(() => lastAssistantText(messages ?? []), [messages]);
   /** 上下文块每轮以「【第 N 轮】」开头：直接数出来，切换标签后仍能准确显示 */
   const refCount = useMemo(() => (contextDraft.match(/【第 \d+ 轮】/g) ?? []).length, [contextDraft]);
 
   const createSide = async () => {
-    if (parentId == null || creating) return;
+    if (parentId == null || writing.current || creating || removing || loading || error) return;
+    const owner = generation.current;
+    writing.current = true;
     setCreating(true);
     setError(null);
     try {
       const child = await api.createSideSession(parentId);
+      if (owner !== generation.current) return;
+      if (!ownsSide(parentId, child) || children.some(row => row.id === child.id)) throw new Error("未收到对应的侧聊回执。");
       setChildren((list) => [...list, child]);
-      setActiveId(child.id);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      selectChild(child,true);
+    } catch {
+      if (owner === generation.current) setError("创建结果未确认，请先核对列表。");
     } finally {
-      setCreating(false);
+      if (owner === generation.current) { writing.current = false; setCreating(false); }
     }
   };
 
   /** 删除侧边会话：先停止运行中的 turn，再永久删除；删除当前会话后自动切到相邻一个。 */
   const removeSide = async (target: SessionOut) => {
+    if (writing.current || removing || creating || loading || target !== removeTarget ||
+        parentId == null || !ownsSide(parentId, target) || !children.includes(target)) return;
+    const owner = generation.current;
+    writing.current = true;
+    const owns=draftOwner(String(target.id));
     setRemoving(true);
     setError(null);
     try {
-      if (convos[target.id]?.isRunning) {
+      if (useSideChatStore.getState().convos[target.id]?.isRunning) {
         await useSideChatStore.getState().stopSide(target.id).catch(() => {});
       }
-      await api.deleteSession(target.id, true);
+      if (!owns() || generation.current !== owner) return;
+      const deleted = await api.deleteSession(target.id, true);
+      if (deleted?.ok !== true) throw new Error("删除结果未确认。");
+      if (!owns()) return;
+      useDraftsStore.getState().clearDraft(String(target.id));
+      useSideChatStore.getState().forgetSide(target.id);
+      if (generation.current !== owner) return;
       const idx = children.findIndex((c) => c.id === target.id);
       const next = children.filter((c) => c.id !== target.id);
       setChildren(next);
       if (activeId === target.id) {
         // 优先保留原位置的下一个，没有则回退到上一个
-        setActiveId(next[Math.min(idx, next.length - 1)]?.id ?? null);
+        selectChild(next[Math.min(idx, next.length - 1)]);
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+    } catch {
+      if (owner === generation.current) setError("删除结果未确认，请先核对列表。");
     } finally {
-      setRemoving(false);
-      setRemoveTarget(null);
+      if (owner === generation.current) {
+        writing.current = false;
+        setRemoving(false);
+        setRemoveTarget(null);
+      }
     }
   };
 
@@ -231,10 +266,28 @@ export function SidePanel({ visible = true }: { visible?: boolean }) {
   const draftSize = draftChars >= 1000 ? `${(draftChars / 1000).toFixed(1)}k` : String(draftChars);
 
   const sendBack = () => {
-    if (!replyText || parentId == null) return;
-    useChatStore.setState({ composerBackfill: { key: String(parentId), text: replyText, attachments: [] } });
+    if (!visible || !replyText || parentId == null || parentId !== useChatStore.getState().currentSessionId) return;
+    if (!children.some(child => child.id === activeId && ownsSide(parentId, child))) return;
+    useChatStore.setState({ composerBackfill: {
+      key: String(parentId), text: replyText, attachments: [], quoteSource: "right-panel",
+    } });
   };
 
+  return {
+    parentId, children, activeId, setActiveId, loading, creating, error, refPicking, setRefPicking,
+    pickerRef, quoteBtnRef, picked, setPicked, removeTarget, setRemoveTarget, removing, running, refCount,
+    replyText, createSide, sendBack, mainTurns, togglePick, toggleAll, allPicked, applyContext,
+    contextDraft, draftSize, removeSide, reload,
+  };
+}
+
+export function SidePanel({ visible = true }: { visible?: boolean }) {
+  const {
+    parentId, children, activeId, setActiveId, loading, creating, error, refPicking, setRefPicking,
+    pickerRef, quoteBtnRef, picked, setPicked, removeTarget, setRemoveTarget, removing, running, refCount, reload,
+    replyText, createSide, sendBack, mainTurns, togglePick, toggleAll, allPicked, applyContext,
+    contextDraft, draftSize, removeSide,
+  } = useSidePanelState(visible);
   if (parentId == null) {
     return (
       <div className="sd-panel">
@@ -270,7 +323,7 @@ export function SidePanel({ visible = true }: { visible?: boolean }) {
               className={`sd-tab${c.id === activeId ? " is-active" : ""}`}
               onClick={() => setActiveId(c.id)}
             >
-              {convos[c.id]?.isRunning && <span className="sd-tab-dot is-live" aria-hidden />}
+              {running[i] === "1" && <span className="sd-tab-dot is-live" aria-hidden />}
               <span>侧边 {i + 1}</span>
             </button>
           ))}
@@ -301,7 +354,7 @@ export function SidePanel({ visible = true }: { visible?: boolean }) {
               </Tooltip>
               <Tooltip content="删除这个侧边会话" side="bottom">
                 <IconButton icon={<IconTrash size={13} />} aria-label="删除侧边会话" tone="danger" size="xs"
-                  disabled={removing}
+                  disabled={removing || creating || !!error}
                   onClick={() => setRemoveTarget(children.find((c) => c.id === activeId) ?? null)} />
               </Tooltip>
             </>
@@ -311,14 +364,14 @@ export function SidePanel({ visible = true }: { visible?: boolean }) {
               icon={<IconPlus size={14} />}
               aria-label="新建侧边会话"
               size="xs"
-              disabled={creating || loading}
+              disabled={creating || loading || removing || !!error}
               onClick={() => void createSide()}
             />
           </Tooltip>
         </div>
       </div>
 
-      {error && <div className="sd-notice" role="alert">{error}</div>}
+      {error && <div className="sd-notice" role="alert">{error} <Button size="xs" onClick={reload}>重新读取列表</Button></div>}
 
       {activeId == null ? (
         <div className="sd-empty">
@@ -328,7 +381,7 @@ export function SidePanel({ visible = true }: { visible?: boolean }) {
             title={loading ? "正在读取侧边会话…" : "还没有侧边会话"}
             desc="侧边会话与主对话共享同一套输入与消息展示。可以引用主对话的若干轮作为上下文，用来开启子任务。"
           />
-          {!loading && (
+          {!loading && !error && (
             <Button variant="secondary" size="sm" loading={creating} onClick={() => void createSide()}>
               新建侧边会话
             </Button>

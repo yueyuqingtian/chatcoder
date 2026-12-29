@@ -1,0 +1,772 @@
+/* ── 聊天面板 + 消息流 ── */
+/* plan-20261019-toolcard-v2：整列（消息流 + 输入区）统一舞台底色——此前输入区在深色下是透明的，
+   会透出 .app-main 上的主题世界场景渐变，与消息流的纯色底出现色差。 */
+.chat-panel { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--bg-panel); }
+/* plan-282-1421（第7项）：.chat-error-banner 已删除——系统级错误只由右上角 Toast 呈现，
+   任务执行错误只由消息流内（turn-item-error）呈现，不再有第三条横幅通道。 */
+.chat-panel-flow { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.message-flow-wrap { flex: 1; display: flex; overflow: hidden; position: relative; min-height: 0; min-width: 0; background: var(--bg-panel); }
+/* 工具胶囊单独占消息视口顶部，不影响输入框和虚拟行的横向几何。100cqw 是当前聊天栏，
+   不是整个页面；列边距足够就不占高。无 sign 的旧引擎保守预留。明确展开的浮卡沿用浮层。 */
+.chat-panel[data-tools-form="capsule"] > .chat-panel-flow {
+  --tool-row: calc(var(--tcard-cap-h) + 14px);
+  margin-block-start: var(--tool-row);
+}
+@supports (margin-top: calc(sign(1px) * 1px)) {
+  .chat-panel[data-tools-form="capsule"] > .chat-panel-flow {
+    --intrudes: sign(var(--tcard-inset) + var(--tcard-cap-max-w) + 4px - var(--content-col-ideal));
+    margin-block-start: calc(max(0, var(--intrudes)) * var(--tool-row));
+  }
+}
+/* v41: MessageFlow 重构后的外层容器（列向 flex：搜索/跳底按钮绝对定位悬浮，.message-flow 独占滚动） */
+.message-flow-outer { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; min-height: 0; min-width: 0; background: var(--bg-panel); }
+/* plan-156-619 S2：搜索入口从右上角移到左上角——
+   右上角让位给综合工具卡（SessionToolCard），两者同层绝对定位会互相遮挡。
+   左上角与标题栏/导航不重叠，且不占用列宽。 */
+.flow-search-toggle { position: absolute; top: 10px; left: 18px; z-index: 16; display: flex; align-items: center; }
+.flow-search-btn {
+  width: 28px; height: 28px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  box-shadow: var(--shadow-md); color: var(--text-2); cursor: pointer;
+  transition: color var(--dur-fast), transform var(--dur-fast), box-shadow var(--dur-fast);
+}
+.flow-search-btn:hover { color: var(--text-1); transform: translateY(-2px); box-shadow: var(--shadow-pop); }
+.flow-search-bar { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: var(--r-ctl); background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: var(--shadow-sm); transform-origin: 0 0; --pop-dy: -4px; animation: mo-pop-in var(--dur-spring) var(--spring-soft) backwards; /* plan-20261019-motion-sweep：由入口按钮换成搜索条时弹出（此前瞬间替换） */ }
+.flow-search-bar input { flex: 1; border: none; outline: none; background: transparent; font-size: 12px; color: var(--text-1); }
+.flow-search-bar input::placeholder { color: var(--text-3); }
+.flow-search-count { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.flow-search-bar button {
+  width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
+  border: none; background: transparent; border-radius: var(--r-md); color: var(--text-3);
+  cursor: pointer; transition: all var(--dur-fast); padding: 0;
+}
+.flow-search-bar button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+.flow-search-bar button:disabled { opacity: 0.4; cursor: default; }
+/* plan-282-1421（第11项）：搜索命中高亮。
+   令牌 --color-find-highlight / --color-find-highlight-active 早已存在（含深色主题值）
+   但此前从未被使用——这里首次消费，保证明暗两套主题都有醒目底色。 */
+.msg-hit {
+  background: var(--color-find-highlight);
+  color: var(--text-1);
+  border-radius: var(--r-xs);
+  padding: 0 1px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.msg-hit.is-active {
+  background: var(--color-find-highlight-active);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-find-highlight-active) 60%, transparent);
+}
+/* plan-282-1421（第10项）：环形进度加载态——圆环自转（压缩上下文等无确定进度场景用）。
+   时长走 --dur-spin（图形级约定），不影响 --dur-* 交互阶梯。 */
+.icon-ring-spin {
+  transform-origin: center;
+  transform-box: fill-box;
+  /* plan-128-518：与左侧会话「执行中」同一条关键帧与时长 */
+  animation: session-spin var(--dur-spin) linear infinite;
+}
+/* 加载态的底环固定 25% 透明，和 IconSpinner 一致 */
+svg.icon-ring-progress[data-loading] > circle:first-child { stroke-opacity: 0.25; }
+@keyframes icon-ring-rotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+/* 动画"关闭"档：停帧（与 motion.css 的降级策略一致） */
+:root[data-motion="off"] .icon-ring-spin { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .icon-ring-spin { animation: none; }
+}
+.flow-empty { display: flex; align-items: center; justify-content: center; padding: 60px 20px; color: var(--text-3); font-size: 13px; }
+.message-flow { flex: 1 1 auto; min-width: 0; overflow-x: hidden; overflow-y: auto; padding: 10px 0 4px; width: 100%; background: var(--bg-panel); color: var(--text-1); }
+.mf-empty { display: flex; align-items: center; justify-content: center; padding: 60px 20px; color: var(--text-3); font-size: 13px; }
+.mf-list { display: flex; flex-direction: column; align-items: stretch; max-width: var(--content-max-w); margin: 0 auto; padding: 0 24px 4px; }
+/* plan-156-619 S3：主聊天面板（.chat-panel）内的内容列改用「定宽 + 显式左边距」，
+   见文件末尾「内容列定宽」段；其它宿主（首页 / 侧边对话 / 子代理面板）保持原居中语义。 */
+.mf-entry { width: 100%; }
+.mf-search { display: flex; align-items: center; gap: 8px; padding: 5px 10px; margin: 6px 16px; border-radius: var(--r-ctl); background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: var(--shadow-sm); }
+.mf-search input { flex: 1; border: none; outline: none; background: transparent; font-size: 12px; color: var(--text-1); }
+.mf-search input::placeholder { color: var(--text-3); }
+.mf-search-count { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.mf-search-nav { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: var(--r-md); color: var(--text-3); transition: all var(--dur-fast); }
+.mf-search-nav:hover { background: var(--bg-hover); color: var(--text-1); }
+/* ── 消息流：turn/消息/工具/思考（紧凑排版）── */
+/* 消息定位刻度条 v2（plan-20261121-jumpdots-v2）：
+ *  - 外层 pointer-events: none 不阻挡空白区交互；左缘留 10px 呼吸距，横条左起点 18px 对齐搜索钮；
+ *  - 内层 .jump-dots-panel 宽 42px 扩大横向命中区；静止态仅展示细横线，hover 原地淡入同轴切区箭头；
+ *  - 浮窗使用纯色 --bg-elevated + --r-pop，展示时间、纯净摘要、图片缩略图、文件附件与引用标签。 */
+.jump-dots {
+  position: absolute;
+  left: 10px;
+  top: 44px;
+  bottom: 12px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  pointer-events: none;
+  background: transparent;
+}
+.jump-dots-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 42px;
+  padding: 8px 16px 8px 8px;
+  border-radius: var(--r-lg);
+  pointer-events: auto;
+  background: transparent;
+}
+.jump-pager-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 左起点 8px，减 6px 外延宽 20px => 中心落在 12px（与 8px 刻度中轴完全重合） */
+  margin-left: -6px;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard), background-color var(--dur-fast) var(--ease-standard);
+}
+.jump-pager-btn.is-prev { margin-bottom: 2px; }
+.jump-pager-btn.is-next { margin-top: 2px; }
+.jump-dots-panel:hover .jump-pager-btn,
+.jump-dots-panel.is-paging .jump-pager-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+.jump-dots-panel:hover .jump-pager-btn:disabled,
+.jump-dots-panel.is-paging .jump-pager-btn:disabled {
+  opacity: 0.22;
+  pointer-events: none;
+  cursor: default;
+}
+.jump-pager-btn:hover:not(:disabled) {
+  color: var(--text-1);
+  background: var(--bg-hover);
+}
+.jump-dots-track {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  padding: 2px 0;
+  background: transparent;
+}
+.jump-dot-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 32px;
+  height: 11px;
+}
+.jump-tick-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 32px;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.jump-tick-bar {
+  display: block;
+  height: 1.5px;
+  border-radius: var(--r-sm);
+  background: var(--text-3);
+  transition: width var(--dur-3) var(--ease-out), opacity var(--dur-3) var(--ease-out), background-color var(--dur-3) var(--ease-out);
+}
+.jump-pager-hint {
+  position: absolute;
+  left: 44px;
+  padding: 5px 10px;
+  border-radius: var(--r-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  color: var(--text-1);
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+  z-index: 100;
+  pointer-events: none;
+  animation: fadeIn var(--dur-2) var(--ease-out);
+}
+.jump-pager-hint.is-top { top: 2px; }
+.jump-pager-hint.is-bottom { bottom: 2px; }
+.jump-pager-hint.is-mid { top: 50%; transform: translateY(-50%); }
+/* 消息摘要卡片浮层（纯色不透明，14px 圆角，含附件与引用区） */
+.jump-dot-card {
+  position: absolute;
+  left: 44px;
+  width: 284px;
+  max-width: min(284px, calc(100vw - 140px));
+  padding: 10px 12px;
+  border-radius: var(--r-pop);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  z-index: 100;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: fadeIn var(--dur-2) var(--ease-out);
+}
+.chat-panel .jump-dot-card {
+  max-width: min(284px, calc(100cqw - 72px));
+}
+.jump-dot-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1.4;
+}
+.jump-dot-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.jump-dot-card-index {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.jump-dot-card-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.jump-dot-card-badge.is-active {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.jump-dot-card-badge.is-unloaded {
+  border: 1px solid var(--border);
+  color: var(--text-3);
+}
+.jump-dot-card-badge.is-loading {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.jump-dot-card-time {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.jump-dot-card-text {
+  font-size: 12.5px;
+  color: var(--text-1);
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.jump-dot-card-text.is-empty {
+  color: var(--text-3);
+  font-style: italic;
+}
+.jump-dot-card-extras {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.jump-dot-card-images {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.jump-dot-card-thumb-wrap {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  flex-shrink: 0;
+}
+.jump-dot-card-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.jump-dot-card-thumb-more {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, #000 55%, transparent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.jump-dot-card-img-names {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.jump-dot-card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.jump-dot-card-chip,
+.jump-dot-card-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: var(--r-sm);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.jump-dot-card-chip {
+  background: var(--bg-hover);
+}
+.jump-dot-card-ref {
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.jump-dot-card-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 160px;
+}
+.jump-dot-card-chip-size,
+.jump-dot-card-more {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.turn-group { margin-bottom: 4px; padding: 0; width: 100%; }
+.turn-item { margin-bottom: var(--msg-gap, 10px); position: relative; }
+.turn-item-user { display: flex; flex-direction: column; align-items: flex-end; margin-bottom: var(--msg-gap, 10px); }
+.turn-item-user > .turn-subagents { align-self: stretch; width: 100%; }
+.turn-subagents { display: flex; flex-direction: column; width: 100%; margin-top: 6px; }
+.turn-user-bubble { max-width: 75%; padding: 8px 14px; border-radius: var(--r-lg); background: var(--bg-hover); border: none; color: var(--text-1); font-size: var(--fs-md, 13px); line-height: var(--chat-line-height, 2.2); white-space: pre-wrap; word-break: break-word; }
+.turn-item-text { margin-bottom: var(--msg-gap, 10px); }
+.turn-agent-text { color: var(--text-1); font-size: var(--fs-md, 13px); line-height: var(--chat-line-height, 2.2); white-space: pre-wrap; word-break: break-word; }
+.turn-item-summary { padding: 5px 10px; border-radius: var(--r-sm); background: var(--bg-elevated); color: var(--text-2); font-size: 12px; margin: 2px 0; }
+/* 报错卡片（plan-387-1825 C2 → plan-20261009 E1 重做为紧凑单行）。
+ *  用户反馈：一条报错占位太高（标题 / 摘要 / 开关 / 按钮四段纵向堆叠，单行报错约 97px）、
+ *  展开后出现异色色块、「查看详情」悬停色怪。现在：
+ *   · 一行头部：图标 +「标题 摘要」同行流式排版 + 右侧操作按钮，单行报错整卡约 40px；
+ *   · 中性表面（与消息流其它卡片同底同边框），只有图标与标题用错误色 —— 卡内按钮直接用标准 .btn
+ *     配色，悬停是全局统一的中性底色，不再出现「粉底上一块灰」；
+ *   · 详情与卡片同底，不再套独立色块：等宽小字 + 与标题文字左对齐表达层次，超长时卡内滚动。
+ *  层次只用留白 / 字号字重 / 颜色表达，不引入左侧彩色竖线（项目设计规则）。 */
+/* plan-20261017-ux-overhaul 阶段 A：错误卡改为「标题 / 摘要 / 建议」三行层次——
+   标题说清问题类别（错误色），摘要为原因（正文色），建议为下一步（弱色小字）；
+   卡片用极淡的错误色软底与描边区分于普通正文卡，不用左侧色条。 */
+.turn-item-error {
+  display: flex; flex-direction: column; margin: 4px 0;
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--error) 4%, var(--bg-main));
+  border: 1px solid color-mix(in srgb, var(--error) 18%, var(--border));
+  color: var(--text-1);
+}
+/* plan-387-1825 C4：内边距必须用**双类**再声明一次 ——「消息流统一节奏」区块的 .turn-item（单类）
+   有一条 `padding: 0`，与上一条同特异性但声明更靠后，单类写法会被整体清零。 */
+.turn-item.turn-item-error { padding: 10px 8px 10px 14px; }
+.turn-item-error .err-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.turn-item-error .err-icon { flex-shrink: 0; margin-top: 3px; color: var(--error); }
+.turn-item-error .err-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-md, 13px); line-height: 20px; word-break: break-word; }
+.turn-item-error .err-title { font-weight: 600; color: var(--error); }
+.turn-item-error .err-summary { color: var(--text-1); }
+.turn-item-error .err-hint { color: var(--text-3); font-size: 12px; line-height: 18px; }
+.turn-item-error .err-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; margin-top: -2px; }
+/* 详情：完整报错原文放进内嵌等宽块，与标题左对齐（图标 14 + 间距 10），超长时块内滚动，不撑高消息流 */
+.turn-item-error .err-detail {
+  margin: 8px 6px 0 24px; padding: 8px 10px;
+  max-height: 240px; overflow-y: auto;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--text-1) 4%, transparent);
+  color: var(--text-2);
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace); font-size: 11.5px; line-height: 1.6;
+  white-space: pre-wrap; word-break: break-word; user-select: text;
+}
+/* plan-865: 计划消息提示行（同 turn 多条 PLAN 消息时，非最后一条渲染为细提示） */
+.plan-msg-item { font-size: 12px; color: var(--text-3); padding: 0; }
+/* plan-41-228：错误卡不做 `:only-child` 红色特例——标题红色已足够表明语义，正文统一用次级文本色。 */
+/* plan-308-1542 需求1：任务执行类错误卡（消息流末尾唯一棂位，不再重复弹右上角 Toast） */
+.flow-error-card { margin: 6px 0 4px; }
+/* v10 → plan-282-1416：消息操作行（归属与显隐协议重写）
+   - 归属：用户消息 → 该条消息项内部；AI 回复 → 紧随 AI 内容块末尾（不再挂 turn 整体）；
+   - 行高固定 24px，仅 opacity 切换 → 显隐零布局位移；
+   - AI 操作由宿主在整轮结束后渲染；用户消息运行时仍能悬停复制；
+   - plan-20261107-message-meta-implementation：用户时间与按钮统一悬停显示，AI 操作与时间常显。
+*/
+.turn-item-user { position: relative; }
+.turn-item-text { position: relative; }
+/* 用户消息按钮：流内布局，右对齐（气泡靠右） */
+.turn-item-user .msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--btn-h-xs);
+  margin-top: 1px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-2) var(--ease-standard);
+  z-index: 6;
+}
+.turn-item-user:hover .msg-actions,
+.turn-item-user:focus-within .msg-actions { opacity: 1; pointer-events: auto; }
+/* AI 操作行：紧随 AI 内容块末尾（折叠容器内/外均同规则） */
+.turn-flow .msg-actions.scope-ai {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--btn-h-xs);
+  flex-wrap: wrap;
+  margin: 2px 0 0;
+  opacity: 1;
+  pointer-events: auto;
+}
+/* 回复之后紧跟系统续跑轮（工作流 / 子代理唤醒）：操作行仅悬停显示，避免与通知行叠成两排按钮 */
+/* 兼容：AI 消息项内嵌操作行（旧结构） */
+.turn-item-text .msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--btn-h-xs);
+  flex-wrap: wrap;
+  margin: 2px 0;
+}
+.msg-action-buttons { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.msg-timestamp { color: var(--text-3); font-size: 12px; line-height: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.msg-action.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  border-radius: var(--r-md);
+  transition: background var(--dur-2) var(--ease-standard), color var(--dur-2) var(--ease-standard);
+}
+.msg-action:hover { background: var(--bg-hover); color: var(--text-1); }
+.msg-action.danger:hover { color: var(--error); }
+.msg-action.active { color: var(--accent); }
+.msg-ai-label { font-size: 10px; color: var(--text-3); margin-left: auto; padding: 0 4px; }
+/* ── v9: 回滚确认弹窗（文件清单 + 回滚前后对比）── */
+.rc-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+.rc-modal {
+  width: min(760px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel, var(--bg-elevated));
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.rc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.rc-header h3 { margin: 0; font-size: 15px; }
+.rc-close {
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: var(--r-md);
+}
+.rc-close:hover { background: var(--bg-hover); color: var(--text-1); }
+.rc-body { padding: 12px 16px; overflow-y: auto; flex: 1; }
+.rc-desc { margin: 0 0 8px; font-size: 13px; color: var(--text-2); }
+/* plan-20261018-turn-changes：图标 + 文字必须走 flex，否则 svg 是行内元素，
+   会贴着基线摆放并随行高被压扁（实测显示成一小块红点）。 */
+.rc-conflict-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+  border-radius: var(--r-sm);
+  padding: 6px 10px;
+}
+/* 图标固定槽位，不参与伸缩；2px 让它的中心落在首行文字的中线上 */
+.rc-conflict-note > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.rc-file-list { display: flex; flex-direction: column; gap: 6px; }
+.rc-empty { font-size: 13px; color: var(--text-3); padding: 8px 0; }
+.rc-file {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--bg-elevated);
+}
+.rc-file.conflict { border-color: color-mix(in srgb, var(--error) 55%, var(--border)); }
+.rc-file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+  user-select: none;
+}
+.rc-file-head:hover { background: var(--bg-hover); }
+.rc-file-action {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.rc-file-action.restore { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.rc-file-action.delete { background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--error); }
+.rc-file-path { flex: 1; font-family: var(--font-mono, monospace); font-size: 12px; color: var(--text-1); word-break: break-all; }
+.rc-file-flag { font-size: 11px; color: var(--text-3); flex-shrink: 0; }
+.rc-file-flag.conflict { color: var(--error); }
+.rc-file-toggle { flex-shrink: 0; font-size: 10px; color: var(--text-3); }
+.rc-diff { border-top: 1px solid var(--border); background: var(--bg-base, var(--bg)); }
+.rc-diff-msg { margin: 0; padding: 10px; font-size: 12px; color: var(--error); white-space: pre-wrap; }
+.rc-diff-body { max-height: 340px; overflow: auto; font-family: var(--font-mono, monospace); font-size: 12px; line-height: 1.5; }
+.rc-line { display: flex; padding: 0 10px; white-space: pre-wrap; word-break: break-all; }
+.rc-line-sign { flex-shrink: 0; width: 16px; user-select: none; opacity: 0.8; }
+.rc-line.same { color: var(--text-2); }
+.rc-line.del { background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--error); }
+.rc-line.add { background: color-mix(in srgb, var(--success, #2ecc71) 16%, transparent); color: var(--success, #2ecc71); }
+.rc-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}
+.rc-footer .btn.danger {
+  background: var(--error);
+  color: #fff;
+}
+.rc-footer .btn.danger:disabled { opacity: 0.6; cursor: default; }
+/* plan-282-1421（第4项）：进行中状态行——呼吸点与文案间距由样式承担
+   （原先靠内联 style marginRight，统一后消除内联样式）。 */
+.turn-status-line { display: flex; align-items: center; gap: 8px; padding: 0; color: var(--text-3); font-size: 12.5px; line-height: var(--chat-line-height, 2.2); }
+.turn-status-line .thinking-breath-dot { flex-shrink: 0; }
+.turn-status-line .thinking-block-status { font-weight: 500; }
+@keyframes status-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+/* 思考块：与工具调用 (tc-row/tc-output) 保持 100% 一致的紧凑平铺与展开样式 */
+.thinking-node {
+  margin: 0;
+}
+.thinking-row {
+  cursor: pointer;
+}
+/* v40: 流式思考单行滚动视口——占满行剩余宽度；
+   产字向右渲染、超宽从右往左滚（速度随产字速率自适应）、换行自下而上滚 */
+.thinking-ticker-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.thinking-breath-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: breath var(--dur-pulse) ease-in-out infinite;
+}
+.thinking-ticker {
+  position: relative;
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 18px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px);
+  mask-image: linear-gradient(90deg, transparent 0, #000 14px);
+}
+/* plan-334-1661 修复：以下两条规则曾被误删，缺失会造成三处症状——
+   ① `.thinking-ticker-line` 退回 `display: inline` ⇒ 行高继承 `.tc-row` 的 1.7（约 22px），
+      被 18px 容器 `overflow:hidden` 裁掉底部（"思考预览偏下 + 文字下半部分被遮挡"）；
+   ② inline 元素上的 transform 不生效（规范行为）⇒ 横滚/换行上滚动画完全失效；
+   ③ 丢失 `white-space:pre` / `width:max-content` ⇒ 长文本在容器内折行，每来一个 token
+      都要对整段做折行重排（流式掉帧、拖面板更卡）。
+   恢复后行盒高度与容器高度严格一致（18px），滚动元素为 block（transform 生效）。 */
+.thinking-ticker-strip {
+  display: block;
+  will-change: transform;
+}
+.thinking-ticker-line {
+  display: block;
+  width: max-content;
+  white-space: pre;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+  will-change: transform;
+}
+
+.thinking-done-label {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.thinking-output {
+  margin: 4px 0 6px calc(var(--flow-icon, 16px) + var(--flow-icon-gap, 8px));
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-inset);
+  border: 1px solid var(--surface-inset-border);
+  max-height: 280px;
+  overflow-y: auto;
+}
+.thinking-output .thinking-pre {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.72;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+@keyframes breath { 0%,100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.15); } }
+
+/* 「已工作 X 分 X 秒」计时条与折叠交互（对齐图 8） */
+.turn-worktime {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: var(--chat-line-height, 2.2);
+  color: var(--text-3);
+  padding: 0;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.turn-worktime.clickable {
+  cursor: pointer;
+}
+.turn-worktime.clickable:hover,
+.turn-worktime.clickable:focus-visible {
+  color: var(--text-1);
+}
+.turn-worktime-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  opacity: 0;
+  /* plan-353-1738 M4b（S5）：旋转统一 --dur-3 + --ease-spring（原 --dur-fast 且无曲线） */
+  transition: transform var(--dur-3) var(--ease-spring), color var(--dur-fast), opacity var(--dur-3) var(--ease-standard);
+}
+/* plan-20261014-fix4：运行中不可折叠——箭头保留槽位但不显示，轮次完成后淡入 */
+.turn-worktime-arrow.is-hidden {
+  opacity: 0;
+}
+.turn-worktime.clickable:hover .turn-worktime-arrow,
+.turn-worktime.clickable:focus-visible .turn-worktime-arrow {
+  color: var(--text-1);
+  opacity: 1;
+}
+/* 工作过程容器（思考/工具/子代理），支持折叠与平滑过渡；间距交给 .turn-flow gap
+   plan-353-1738 M4a（S2）：由「max-height: none ↔ 0」改为 grid-template-rows 0fr↔1fr。
+   原实现基础规则未声明 max-height（=none），折叠态 max-height:0 —— none 与长度值
+   不可插值 ⇒ 高度是瞬跳（只有 opacity 在动），turn 完成自动折叠时就是「啪一下消失」。
+   改用 grid 真实高度过渡后收起/展开全程可见；margin 也纳入过渡，消除折叠瞬间的
+   间距跳变（.turn-flow > .turn-process-container.collapsed 的负 margin）。 */
+.turn-process-container {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin: 0;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--dur-3) var(--ease-emphasized-decel),
+    opacity var(--dur-2) var(--ease-emphasized-decel),
+    margin var(--dur-3) var(--ease-emphasized-decel);
+  overflow: hidden;
+}
+/* 内层承载原来的 flex + gap（grid 0fr↔1fr 机制要求外层只有一层子元素） */
+.turn-process-container > .turn-process-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--flow-gap, 8px);
+  overflow: hidden;
+  min-height: 0;
+}
+.turn-process-container.collapsed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  margin: 0;
+  padding: 0;
+}
+/* 承接 plan-20261213-shared-flow：行块悬停底色靠负外边距向四周外扩（左右 8px、上下 4px），
+   折叠容器为 0fr↔1fr 高度过渡必须保留裁切，但 overflow:hidden 会把外扩部分和圆角一起裁成贴边直角。
+   展开态改用 overflow:clip + 外扩裁切边；收起态仍走上面的 overflow:hidden（0 高度全部裁掉）。 */
+.turn-process-container:not(.collapsed),
+.turn-process-container:not(.collapsed) > .turn-process-inner {
+  overflow: clip;
+  overflow-clip-margin: var(--action-inset-x);
+}
+
+/* 计划面板进程行（对齐 zcode「进程 8/8」） */

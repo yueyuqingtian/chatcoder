@@ -108,12 +108,7 @@
 .tone-swatch.active { color: var(--text-1); }
 .tone-swatch.active .tone-swatch-dot { box-shadow: 0 0 0 2px var(--bg-main), 0 0 0 4px currentColor; }
 
-/* ── 右侧面板：弹簧滑入 + 快捷入口卡片 ── */
-/* plan-20261018-operator-boost：填充模式用 backwards 而不是 both——both 会在动画结束后一直保留 transform，
-   使 .right-panel 成为 position:fixed 后代的包含块：浏览器停泊容器（fixed 铺满视口）被收进面板范围并裁剪，
-   面板展开但前台是别的标签时，停泊的网页可能只剩一部分在渲染。backwards 只在动画开始前生效，结束后不留痕。 */
-.app-pane-right:not(.collapsed) .right-panel { animation: rp-in var(--dur-pane) var(--ease-drawer) backwards; }
-@keyframes rp-in { from { opacity: 0; transform: translateX(calc(10px * var(--motion-dist))); } to { opacity: 1; transform: none; } }
+/* plan-r0108-13：移除叠加在 .right-panel 上的二次 rp-in 动画，避免与 .app-pane-right 宽度过渡双动画抢帧卡顿。 */
 .right-panel { border-radius: var(--r-lg); border: 1px solid var(--border-light); }
 /* plan-128-518：入口页改为单层行式列表，悬停只变底色，旧的卡片位移样式已移除（见 panel.css .rp-launch-row） */
 

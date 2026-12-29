@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -197,6 +197,18 @@ async def resource(source: str, session_id: int | None = None, project_id: int |
                    message_id: int | None = None, file_id: str | None = None,
                    path: str = "", relative: str = "", filename: str = "",
                    db: AsyncSession = Depends(get_db)) -> Path:
+    # 这里只有路径授权；归还本请求开启的连接后，才解析文件和编码响应。
+    opened_here = not db.in_transaction()
+    try:
+        return await _resolve_resource(source, session_id, project_id, room_id, round_id,
+                                       message_id, file_id, path, relative, filename, db)
+    finally:
+        if opened_here and db.in_transaction():
+            await db.close()
+
+
+async def _resolve_resource(source, session_id, project_id, room_id, round_id,
+                            message_id, file_id, path, relative, filename, db: AsyncSession) -> Path:
     # plan-20261103-preview-polish：草稿尚无消息，沿用上传下载的边界，仅开放上传副本。
     if source == "upload":
         if not file_id or not re.fullmatch(r"[0-9a-fA-F]{8,32}", file_id):
@@ -264,18 +276,22 @@ async def resource(source: str, session_id: int | None = None, project_id: int |
 async def _room_workspace(db: AsyncSession, room_id: int | None, project_id: int | None) -> Path:
     # plan-20261213-files-unified：常规会话和协作房间的 ID 可能相同；不借用其他会话的工作树。
     from app.persistence.models.collaboration import Room
+    from app.persistence.models.project import Project
 
     if room_id is None or project_id is None:
         raise HTTPException(400, "缺少协作房间或项目")
-    room = await db.get(Room, room_id)
-    if room is None:
+    # 只取授权关系和目录，不加载成员、上下文、规则文档等与预览无关的列。
+    query = (select(Room.project_id, Project.path)
+             .outerjoin(Project, Project.id == Room.project_id)
+             .where(Room.id == room_id))
+    row = (await db.execute(query)).one_or_none()
+    if row is None:
         raise HTTPException(404, "协作会话不存在")
-    if room.project_id != project_id:
+    if row[0] != project_id:
         raise HTTPException(403, "项目不属于此协作会话")
-    project = await project_service.get_project(db, room.project_id)
-    if project is None or not project.path or not Path(project.path).is_dir():
+    if not row[1] or not await run_in_threadpool(Path(row[1]).is_dir):
         raise HTTPException(404, "项目目录不存在")
-    return Path(project.path)
+    return Path(row[1])
 
 
 def _within_workspace(root: Path, path: str, relative: str) -> Path:
@@ -294,7 +310,13 @@ async def comparison(project_id: int, room_id: int, path: str = Query(..., min_l
     from app.services.collaboration_review import comparison as read_comparison
     from app.services.git_service import GitError
 
-    root = await _room_workspace(db, room_id, project_id)
+    opened_here = not db.in_transaction()
+    try:
+        root = await _room_workspace(db, room_id, project_id)
+    finally:
+        # 仅归还本次授权读取新开的连接，不干预调用者传入的在途事务。
+        if opened_here:
+            await db.close()
     try:
         return await read_comparison(root, path, staged)
     except GitError as error:
@@ -447,7 +469,15 @@ async def workbook(target: Path = Depends(resource)):
     return await run_in_threadpool(spreadsheet_preview.metadata, target)
 
 
+def _region_response(path: Path, sheet: str, row: int, col: int, rows: int,
+                     cols: int, sparse: bool) -> JSONResponse:
+    # 区域只含 JSON 基础值。避免事件循环逐项重建至多一万个样式对象。
+    window = spreadsheet_preview.region(path, sheet, row, col, rows, cols, sparse=sparse)
+    return JSONResponse(window, headers=PREVIEW_CACHE_HEADERS)
+
+
 @router.get("/region")
-async def region(sheet: str, row: int = Query(0,ge=0), col: int = Query(0,ge=0),
-                 rows: int = Query(200,ge=1,le=200), cols: int = Query(50,ge=1,le=50), target: Path = Depends(resource)):
-    return await run_in_threadpool(spreadsheet_preview.region,target,sheet,row,col,rows,cols)
+async def region(sheet: str, row: int = Query(0, ge=0), col: int = Query(0, ge=0),
+                 rows: int = Query(200, ge=1, le=200), cols: int = Query(50, ge=1, le=50),
+                 target: Path = Depends(resource), sparse: bool = False):
+    return await run_in_threadpool(_region_response, target, sheet, row, col, rows, cols, sparse)

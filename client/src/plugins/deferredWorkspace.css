@@ -1,0 +1,16 @@
+.wb-mini-wait {
+  position: fixed;
+  inset-inline-end: var(--sp-4);
+  bottom: var(--sp-4);
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--text-1);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  font-size: var(--font-size-sm, .92em);
+}
+.wb-mini-wait[aria-busy=true] { pointer-events: none; }

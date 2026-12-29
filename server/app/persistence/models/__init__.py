@@ -7,7 +7,6 @@ from app.persistence.models.browser import BrowserBookmark, BrowserHistory
 from app.persistence.models.collaboration import CollaborationAccount, CollaborationRole, Room, Round
 from app.persistence.models.config import ConfigProfile
 from app.persistence.models.db_connection import DbConnection, DbPolicy
-from app.persistence.models.debug_setting import DebugSetting
 # plan-334-1661：电脑操控操作路线（新表，靠 create_all 建立）
 from app.persistence.models.desktop_recipe import DesktopRecipe
 from app.persistence.models.exec_policy import ExecPolicyRule
@@ -62,7 +61,6 @@ __all__ = [
     "ConfigProfile",
     "DbConnection",
     "DbPolicy",
-    "DebugSetting",
     "DesktopRecipe",
     "ExecPolicyRule",
     "HookConfig",

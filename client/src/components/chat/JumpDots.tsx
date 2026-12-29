@@ -1,3 +1,9 @@
+import { useSyncExternalStore } from "react";
+import { createOutlineIndex } from "../../../../frontend/src/core/outlineIndex";
+import type { ReadingCursor } from "../../../../frontend/src/core/readingCursor";
+
+const noopSubscribe = () => () => {};
+const fallbackIndex = () => 0;
 /** JumpDots v2：消息区左侧定位横线刻度条（plan-20261121-jumpdots-v2）。
  *  - 静止态极简：仅呈现柔和短横线，无多余上下控件或文字噪声；
  *  - 热区与间距：左缘留白 10px（横条起点 18px 对齐搜索钮），热区 42px 连续无盲区；
@@ -16,6 +22,8 @@ import {
   formatOutlineTime, isImageAttachment, resolveBlockWindow,
   type JumpDotItem,
 } from "./jumpDotsModel";
+import { legacyExtras } from "../../plugins/TranscriptExtras";
+import { OutlinePort, RailPort } from "../../plugins/TranscriptExtrasRail";
 import type { TimelineEntry } from "./timeline";
 
 function refKindIcon(kind: OutlineRef["kind"]) {
@@ -33,7 +41,8 @@ export function JumpDots({
   entries,
   items: adaptedItems,
   outline = null,
-  activeIndex,
+  activeIndex: activeFromParent,
+  cursor,
   loadingMessageId = null,
   scrollReleaseSignal = 0,
   onJump,
@@ -44,12 +53,15 @@ export function JumpDots({
   outline?: readonly SessionOutlineItem[] | null;
   /** scrollspy：消息流当前焦点 entry 在 entries 中的下标 */
   activeIndex?: number;
+  cursor?: ReadingCursor;
   /** 正在按需拉取未加载分页的消息 ID */
   loadingMessageId?: number | null;
   /** 用户滚动/拖拽消息流时递增，解除手动翻区的锁定并恢复焦点跟随 */
   scrollReleaseSignal?: number;
   onJump: (item: JumpDotItem) => void;
 }) {
+  const index = useSyncExternalStore(cursor?.subscribe ?? noopSubscribe, cursor?.read ?? fallbackIndex);
+  const activeIndex = cursor ? index : activeFromParent;
   const [hovered, setHovered] = useState<number | null>(null);
   const [hoverArrow, setHoverArrow] = useState<"prev" | "next" | null>(null);
   const [manualBlock, setManualBlock] = useState<number | null>(null);
@@ -67,7 +79,10 @@ export function JumpDots({
   const pagingTimerRef = useRef(0);
 
   const items = useMemo(() => adaptedItems ?? buildJumpDotItems(entries ?? [], outline), [adaptedItems, entries, outline]);
-  const activeDot = useMemo(() => findActiveDot(items, activeIndex), [items, activeIndex]);
+  // 小列表保留原直接查找，大纲按快照缓存；指针移动不再 O(全量刻度)。
+  const lookup = useMemo(() => items.length > 128 ? createOutlineIndex(items) : null, [items]);
+  const activeDot = useMemo(() => lookup ? lookup(activeIndex) : findActiveDot(items, activeIndex),
+    [items, activeIndex, lookup]);
 
   // 监听定位条外容器高度，矮窗口自动收缩单区刻度数（8~15 条）
   useEffect(() => {
@@ -88,6 +103,12 @@ export function JumpDots({
   }, []);
 
   // 用户滚动主消息流时，解除手动翻区锁定，恢复随阅读位置自动切换区块
+  useEffect(() => {
+    if (!cursor) return;
+    // 只有手动翻区期间才需响应滚轮；常态连 setState 都不触发。
+    cursor.release.current = manualBlock == null ? null : () => setManualBlock(null);
+    return () => { cursor.release.current = null; };
+  }, [cursor, manualBlock]);
   const prevReleaseRef = useRef(scrollReleaseSignal);
   useEffect(() => {
     if (prevReleaseRef.current === scrollReleaseSignal) return;
@@ -259,7 +280,16 @@ export function JumpDots({
           onPointerEnter={measureCenters}
           onPointerMove={(e) => hoverNearest(e.clientY)}
         >
-          {visibleItems.map((item, localIdx) => {
+          {!legacyExtras()?<RailPort hover={hovered==null?null:hovered+1} leave={()=>setHovered(null)}
+            rows={visibleItems.map((item,localIdx)=>{
+              const i=blockWin.start+localIdx;
+              return {
+                key:item.key,ordinal:i+1,active:i===activeDot,loaded:item.loaded,
+                loading:loadingMessageId!=null&&loadingMessageId===item.messageId,
+                focus:()=>{setHoverArrow(null);setHovered(i);},
+                open:()=>{setManualBlock(null);setHovered(null);onJump(item);},
+              };
+            })}/>:visibleItems.map((item, localIdx) => {
             const globalIdx = blockWin.start + localIdx;
             const isActive = globalIdx === activeDot;
             const isLoading = loadingMessageId != null && loadingMessageId === item.messageId;
@@ -381,6 +411,13 @@ const JumpDotPreviewCard = forwardRef<HTMLDivElement, {
       className="jump-dot-card"
       style={top != null ? { top: `${top}px` } : { top: "50%", transform: "translateY(-50%)" }}
     >
+      {!legacyExtras()?<OutlinePort ordinal={ordinal} badge={badgeLabel} badgeClass={badgeClass}
+        time={timeText} text={item.text} imageCount={images.length} fileCount={files.length}
+        refCount={item.refs.length} names={images.map(i=>i.filename).filter(Boolean).join("、")}
+        images={images.slice(0,3).map(img=>({url:resolveFileUrl(img.url),label:img.filename}))}
+        files={files.slice(0,2).map(f=>({label:f.filename,size:formatBytesCompact(f.size)}))}
+        references={item.refs.slice(0,3).map(r=>({label:r.label||r.value,kind:r.kind}))}
+      />:<>
       <div className="jump-dot-card-head">
         <div className="jump-dot-card-meta">
           <span className="jump-dot-card-index">#{ordinal}</span>
@@ -446,6 +483,7 @@ const JumpDotPreviewCard = forwardRef<HTMLDivElement, {
           )}
         </div>
       )}
+      </>}
     </div>
   );
 });

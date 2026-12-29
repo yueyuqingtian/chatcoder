@@ -9,6 +9,7 @@
 - M5-a 落库时序：spawn 的 TOOL_CALL 在工具执行前落库并排空（卡片位置正确的充要条件）。
 - M7 保活：未送达通知阻止 manager 被销毁。
 """
+import ast
 import inspect
 from pathlib import Path
 
@@ -69,8 +70,10 @@ def test_explore_only_schema_has_no_dispatch_switch():
 def test_synchronous_dispatch_path_is_gone():
     """plan-541-2264：只读子代理曾走 spawn_and_wait 同步阻塞（主 turn 被挂住直到子代理
     结束）。现在派发一律后台，源码层面不允许再出现同步分支与调度参数——回潮即失败。"""
-    loop_text = (_ORCH / "agent_loop.py").read_text(encoding="utf-8")
-    mgr_text = (_ORCH / "subagent.py").read_text(encoding="utf-8")
+    loop_text = "\n".join(inspect.getsource(fn) for fn in (
+        agent_loop_mod.run_agent_loop, agent_loop_mod.dispatch_step, agent_loop_mod._run_subagent_tool,
+    ))
+    mgr_text = "\n".join(inspect.getsource(cls) for cls in SubagentManager.__mro__ if cls is not object)
     assert "spawn_and_wait" not in loop_text
     assert "spawn_and_wait" not in mgr_text
     assert "if explore and not background:" not in loop_text
@@ -94,9 +97,16 @@ def test_spawn_schema_has_no_background_param():
 def test_continuation_paths_persist_step_text():
     """plan-64-289：两条「无工具调用 + 续跑」路径必须先把本步正文固化落库再 continue——
     否则该段正文只留在前端流式缓冲、被下一轮 token.done 覆盖（等待汇报消失/错位）。"""
-    text = (_ORCH / "agent_loop.py").read_text(encoding="utf-8")
-    assert "plan-64-289: 本步正文先固化落库再续跑" in text
-    assert "plan-64-289: 与子代理续跑同理" in text
+    tree = ast.parse(inspect.getsource(agent_loop_mod.run_agent_loop))
+    for condition in ("_wait_notes", "_route_note"):
+        branch = next(n for n in ast.walk(tree) if isinstance(n, ast.If)
+                      and ast.unparse(n.test) == condition)
+        text = next(n for n in ast.walk(branch) if isinstance(n, ast.Await)
+                    and ast.unparse(n.value).startswith("message_service.create_message(")
+                    and "MsgType.TEXT.value" in ast.unparse(n.value)
+                    and "response.content" in ast.unparse(n.value))
+        assert isinstance(branch.body[-1], ast.Continue)
+        assert text.lineno < branch.body[-1].lineno
 
 
 # ── M1: 运行模式按类型锁定 ────────────────────────────────────
@@ -136,13 +146,26 @@ def test_spawn_tool_call_persisted_before_dispatch():
     否则前端先收到 agent.started、却还没有调用消息，卡片只能走"未落位兜底"渲染
     —— 即用户反馈的"子代理卡片显示在 AI 文本上方"。
     """
-    text = (_ORCH / "agent_loop.py").read_text(encoding="utf-8")
-    marker = '── 子代理工具（主代理专用）──'
-    assert marker in text
-    seg = text[text.index(marker):]
-    seg = seg[: seg.index("await _run_subagent_tool(")]
-    assert "MsgType.TOOL_CALL.value" in seg
-    assert "flush()" in seg
+    driver = ast.parse(inspect.getsource(agent_loop_mod.run_agent_loop))
+    assert any(isinstance(n, ast.Await) and ast.unparse(n.value).startswith("dispatch_step(")
+               for n in ast.walk(driver))
+    tree = ast.parse(inspect.getsource(agent_loop_mod.dispatch_step))
+    spawn = next(node for node in ast.walk(tree) if isinstance(node, ast.If)
+                 and '"spawn_subagent"' in ast.unparse(node.test).replace("'", '"')
+                 and "subagent_context" in ast.unparse(node.test)
+                 and "_run_subagent_tool(" in ast.unparse(node))
+    events = list(ast.walk(spawn))
+    created = next(n for n in events if isinstance(n, ast.Await)
+                   and ast.unparse(n.value).startswith("message_service.create_message(")
+                   and "MsgType.TOOL_CALL.value" in ast.unparse(n.value))
+    flushed = next(n for n in events if isinstance(n, ast.Await)
+                   and ast.unparse(n.value).endswith(".flush()"))
+    dispatch = next(n for n in events if isinstance(n, ast.Call)
+                    and ast.unparse(n.func) == "_run_subagent_tool")
+    assert created.lineno < flushed.lineno < dispatch.lineno
+    # 运行时既支持直接等待，也支持先创建协程再进入团队串行派发区。
+    assert any(isinstance(n, ast.Await) and n.lineno >= dispatch.lineno
+               and (n.value is dispatch or ast.unparse(n.value) == "dispatch") for n in events)
 
 
 # ── M2: 模型 / 思考深度配置链 ─────────────────────────────────
@@ -173,9 +196,20 @@ def test_migrations_declare_reasoning_effort():
 
 def test_spawn_resolution_prefers_profile_then_session():
     """解析链：设置（profile）优先 → 会话 → 主代理；effort 同链路（None 回落全局默认）。"""
-    text = (_ORCH / "agent_loop.py").read_text(encoding="utf-8")
-    assert "_profile_model_id" in text
-    assert "subagent_context.get(\"reasoning_effort\")" in text
+    from app.orchestration.agent_team import Member, Team
+
+    member = Member(1, "one", "配置", "", "agent", model_id=21, effort="high")
+    models = {21: (True, ("high", "low")), 31: (True, ("low",))}
+    team = Team((member,), models, frozenset({"agent"}))
+    assert team.model_for(member, 31, "low") == (21, "high", False)
+    # 档案指定的模型不可用：父模型及其支持的思考档位优先；越界档位回落默认。
+    models[21] = (False, ())
+    assert team.model_for(member, 31, "low") == (31, "low", True)
+    assert team.model_for(member, 31, "invalid") == (31, None, True)
+    dispatch = inspect.getsource(agent_loop_mod._run_subagent_tool)
+    assert "team.model_for(" in dispatch
+    assert 'subagent_context.get("model_id") or agent_model_id' in dispatch
+    assert 'subagent_context.get("reasoning_effort")' in dispatch
 
 
 # ── M4: 双向通信（manager 行为）───────────────────────────────
@@ -332,4 +366,3 @@ async def test_turn_alive_allows_completed_and_running(monkeypatch):
 
     monkeypatch.setattr("app.orchestration.subagent.async_session_factory", lambda: _FakeSession("failed"))
     assert await _turn_alive(101) is False
-

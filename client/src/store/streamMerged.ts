@@ -100,15 +100,18 @@ function subscribe(fn: () => void): () => void {
   return () => { listeners.delete(fn); };
 }
 
+/** 无框架视图复用同一份合并结果，不能在每个消费者内重新拼装多个主桶。 */
+export const mergedLiveFeed = { subscribe, read: () => ({ text: mergedStream, thinking: mergedThinking }) };
+
 /** 主会话流式正文（所有 agent 桶按序拼接）。 */
-export function useMergedStreamText(): string {
-  return useSyncExternalStore(subscribe, () => mergedStream, () => mergedStream);
+export function useMergedStreamText(enabled = true): string {
+  return useSyncExternalStore(enabled ? subscribe : noSubscription, () => enabled ? mergedStream : "", () => enabled ? mergedStream : "");
 }
 
 /** 主会话流式思考（所有 agent 桶按序拼接）。 */
-const noThinkingSubscription = () => () => {};
+const noSubscription = () => () => {};
 export function useMergedThinkingText(enabled = true): string {
-  return useSyncExternalStore(enabled ? subscribe : noThinkingSubscription, () => enabled ? mergedThinking : "", () => enabled ? mergedThinking : "");
+  return useSyncExternalStore(enabled ? subscribe : noSubscription, () => enabled ? mergedThinking : "", () => enabled ? mergedThinking : "");
 }
 
 /** 仅供 dev 自测/回归：合并文本是否与逐桶 join 恒等。 */

@@ -1,6 +1,7 @@
+import vue from "@vitejs/plugin-vue";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
+import { defineConfig, searchForWorkspaceRoot } from "vite";
 import dns from "node:dns";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -37,7 +38,7 @@ const backendTarget = process.env.CHATCODER_BACKEND || "http://localhost:8000";
 const backendWsTarget = backendTarget.replace(/^http/, "ws");
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), pdfAssets()],
+  plugins: [vue(), react(), tailwindcss(), pdfAssets()],
   // plan-20261212-1：Naive UI 使用预编译渲染函数，桌面端无需 Vue 调试和服务端水合诊断。
   define: {
     __VUE_OPTIONS_API__: true,
@@ -61,6 +62,7 @@ export default defineConfig({
     },
   },
   server: {
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../frontend/src", import.meta.url))] },
     port: 5173,
     proxy: {
       "/api": {
@@ -80,7 +82,12 @@ export default defineConfig({
     },
   },
   resolve: {
+    // plan-core4-1228：共用的 Vue 预览和 Markdown Worker 从 client 已安装的依赖解析，避免从兄弟目录向上查找失败。
+    dedupe: ["vue", "naive-ui", "react", "react-dom", "unified", "remark-parse", "remark-gfm", "remark-math", "katex", "@xterm/xterm", "@xterm/addon-fit"],
     alias: [
+      { find: /^@mermaid$/, replacement: fileURLToPath(new URL("./node_modules/mermaid/dist/mermaid.esm.min.mjs", import.meta.url)) },
+      { find: /^vue$/, replacement: fileURLToPath(new URL("./node_modules/vue/dist/vue.runtime.esm-bundler.js", import.meta.url)) },
+      { find: /^naive-ui$/, replacement: fileURLToPath(new URL("./node_modules/naive-ui/es/index.mjs", import.meta.url)) },
       { find: "@", replacement: "/src" },
       { find: /^@chatcoder\/shared$/, replacement: "/../packages/shared/src/index.ts" },
       { find: /^@chatcoder\/shared\/(.+)$/, replacement: "/../packages/shared/src/$1" },

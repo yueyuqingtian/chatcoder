@@ -1,0 +1,674 @@
+/* 输入框直接替换形态的向导式提问卡片（对齐参考图 paste-20260829121505.png） */
+.composer-question-wizard {
+  --question-row-inset: 4px;
+  --question-line-height: 20px;
+  --question-control-height: var(--btn-h-xs);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 12px);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+  animation: plan-pop var(--dur-fast);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.question-wizard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.question-wizard-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.question-wizard-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  padding: 2px 7px;
+  border-radius: var(--r-sm);
+  flex-shrink: 0;
+}
+.question-wizard-title-text {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.question-wizard-pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  user-select: none;
+}
+.question-wizard-pager-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-2);
+  cursor: pointer;
+  padding: 1px 4px;
+  border-radius: var(--r-ctl);
+  display: inline-flex;
+  align-items: center;
+}
+.question-wizard-pager-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.question-wizard-pager-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+/* 题型标注（单选 / 多选）：多选题的交互与单选完全不同，卡片右上角必须自带说明 */
+.question-wizard-mode {
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-3);
+  background: var(--bg-hover);
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  flex-shrink: 0;
+}
+.question-wizard-mode.is-multiple {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.question-wizard-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.question-wizard-opt-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* plan-20261118-question-answer-layout：以内容高度为准，缩放时实际边框厚度仍与回答框一致。 */
+  box-sizing: content-box;
+  min-height: var(--question-control-height);
+  padding: var(--question-row-inset) 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: var(--question-line-height);
+  text-align: left;
+  cursor: pointer;
+  transition: all var(--dur-fast);
+}
+.question-wizard-opt-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-hover, var(--border));
+}
+.question-wizard-opt-btn.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--text-1);
+  font-weight: 500;
+}
+/* 键盘高亮（Tab / ↑↓）：与悬停同一底色，只换底色不加描边；已选中的选项保留选中样式 */
+.question-wizard-opt-btn.is-kb:not(.selected),
+.question-wizard-custom-row.is-kb {
+  background: var(--bg-hover);
+}
+.question-wizard-opt-num {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  width: 14px;
+  text-align: right;
+  flex-shrink: 0;
+}
+.question-wizard-opt-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 多选勾选标记：槽位常驻（未选中也占宽），勾选前后不产生布局抖动 */
+.question-wizard-opt-check {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  color: var(--accent-contrast, #fff);
+  transition: background var(--dur-fast), border-color var(--dur-fast);
+}
+.question-wizard-opt-btn.selected .question-wizard-opt-check {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+/* plan-278-1391: 选项全文浮窗——仅当选项被单行截断时才展示（悬停/键盘聚焦触发），
+   由 createPortal 渲染到 body，避免被输入框容器裁剪；位置在组件内按视口计算。 */
+.question-wizard-opt-tooltip {
+  position: fixed;
+  z-index: 3000;
+  padding: 7px 10px;
+  /* plan-621-2572: 清理非令牌 6px fallback，统一走 --r-sm */
+  border-radius: var(--r-sm);
+  background: var(--bg-elevated, var(--bg));
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  color: var(--text-1);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow-y: auto;
+  pointer-events: none;
+}
+.question-wizard-custom-row {
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  transition: border-color var(--dur-fast), background var(--dur-fast);
+}
+.question-wizard-custom-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--question-row-inset) 6px var(--question-row-inset) 12px;
+}
+.question-wizard-custom-editor {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding-block: calc((var(--question-control-height) - var(--question-line-height)) / 2);
+  line-height: var(--question-line-height);
+  cursor: text;
+}
+.question-wizard-custom-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: inherit;
+  color: var(--text-1);
+  /* 多行自定义回答：高度由内容驱动——输入增长、切题清空回落、返回上一题恢复多行答案都自动完成，
+     不再依赖 JS 测高（内联 height 会失去同步）。超过 max-height 后内部滚动，不撑破卡片。
+     JS 侧仅在浏览器不支持 field-sizing 时兜底测高（见 ComposerCore 的 supportsFieldSizing）。 */
+  field-sizing: content;
+  display: block;
+  margin: 0;
+  padding: 0;
+  resize: none;
+  min-height: var(--question-line-height);
+  max-height: 160px;
+  overflow-y: auto;
+}
+.question-wizard-custom-input::placeholder {
+  color: var(--text-3);
+}
+.question-wizard-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+}
+.question-wizard-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.question-wizard-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+}
+.question-wizard-nav-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* plan-282-1434（B1）：.composer-plan-bar 系列已删除——
+   计划确认入口统一收进计划卡底栏（见 .plan-card-foot / .plan-card-actions）。 */
+
+/* 计划卡（plan-20261020-pts，按用户参考图）：扁平白卡（深色为浮层色）+ 1px 细边、无阴影。
+   左上「计划」小标签与状态、右上复制；正文直接从方案标题开始，底部逐渐淡出，
+   底部居中悬浮胶囊按钮「查看完整计划」；待确认时卡片底部多一行「取消 / 确认执行」。
+   字号全部从 --fs-md（设置 → 对话字号）派生，与消息流同步缩放。 */
+.plan-card {
+  position: relative;
+  margin: 8px 0 14px;
+  padding: 10px 16px 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  min-width: 0;
+  font-size: var(--fs-md, 13px);
+}
+.plan-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--btn-h-xs);
+  margin-bottom: 6px;
+}
+.plan-card-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 0.92em;
+  white-space: nowrap;
+}
+.plan-card-label svg {
+  flex: 0 0 auto;
+}
+/* 状态跟在「计划」后面：分隔点 + 色点 + 中性文字（颜色只落在点上） */
+.plan-card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plan-card-status::before {
+  content: "·";
+  margin: 0 2px 0 0;
+  color: var(--text-3);
+}
+.plan-card-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex: 0 0 auto;
+}
+.plan-card-status[data-tone="info"] .plan-card-dot {
+  background: var(--info);
+  animation: breath var(--dur-pulse) ease-in-out infinite;
+}
+.plan-card-status[data-tone="warning"] .plan-card-dot { background: var(--warning); }
+.plan-card-status[data-tone="success"] .plan-card-dot { background: var(--success); }
+.plan-card-copy {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+/* 正文 + 悬浮按钮共用一个定位容器：按钮只压在正文的渐隐区上，不会盖住下方的决策行 */
+.plan-card-body {
+  position: relative;
+}
+.plan-card-preview {
+  max-height: calc(var(--fs-md, 13px) * 17);
+  overflow: hidden;
+  line-height: 1.75;
+  color: var(--text-2);
+  min-width: 0;
+}
+/* 内容被截断时底部逐渐淡出（由 PlanCard 溢出检测动态启用），悬浮按钮就落在淡出区 */
+.plan-card-preview.is-faded {
+  mask-image: linear-gradient(to bottom, #000 38%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 38%, transparent 100%);
+}
+.plan-card-preview .md-body {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.plan-card-preview .md-table,
+.plan-card-preview .md-code-block {
+  max-width: 100%;
+}
+.plan-card-preview p {
+  margin: 4px 0;
+}
+.plan-card-preview h1,
+.plan-card-preview h2,
+.plan-card-preview h3,
+.plan-card-preview h4 {
+  font-size: 1.05em;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text-1);
+  margin: 12px 0 4px;
+}
+/* 方案标题（文档第一行）：比小节标题大一档，作为整张卡的标题 */
+.plan-card-preview .md-body > :first-child {
+  margin-top: 0;
+}
+.plan-card-preview .md-body > :is(h1, h2, h3):first-child {
+  font-size: 1.15em;
+  margin-bottom: 8px;
+}
+.plan-card-preview ul,
+.plan-card-preview ol {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+/* 预览只是开头一段：文档里的分隔线在这里只会把版面切碎 */
+.plan-card-preview hr {
+  display: none;
+}
+.plan-card-float {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+.plan-card.is-clipped .plan-card-float {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  margin-top: 0;
+  pointer-events: none;
+}
+.plan-card.is-clipped .plan-card-float > * {
+  pointer-events: auto;
+}
+.plan-card-float .btn svg {
+  margin-right: -2px;
+}
+
+/* 待确认：决策行（ui/Collapse 展开收起），细分隔线与正文区隔 */
+.plan-card-decide {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.plan-card-decide-hint {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 0.92em;
+}
+.plan-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.plan-confirm-overlay { position: fixed; inset: var(--titlebar-h) 0 0 0; z-index: 200; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.35); animation: plan-fade var(--dur-fast); }
+.plan-confirm-card { width: min(520px, 88vw); background: var(--color-popover); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); padding: 20px; animation: plan-pop var(--dur-med); }
+@keyframes plan-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes plan-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+.plan-confirm-title { font-size: 15px; font-weight: 600; color: var(--text-1); margin-bottom: 8px; }
+.plan-confirm-desc { font-size: 12px; color: var(--text-2); line-height: 1.6; margin-bottom: 12px; }
+.plan-confirm-desc code { background: var(--bg-hover); padding: 1px 5px; border-radius: var(--r-xs); font-family: var(--font-mono); font-size: 11px; color: var(--accent); }
+.plan-confirm-task { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 10px 12px; margin-bottom: 16px; background: var(--bg); }
+.plan-confirm-label { font-size: 11px; color: var(--text-3); display: block; margin-bottom: 4px; }
+.plan-confirm-task-text { font-size: 13px; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
+.plan-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.plan-confirm-actions .btn-primary { padding: 7px 16px; border: none; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-contrast, #fff); font-size: 13px; cursor: pointer; }
+.plan-confirm-actions .btn-primary:hover { filter: brightness(1.1); }
+.plan-confirm-actions .btn-ghost { padding: 7px 16px; border: 1px solid var(--border); border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: 13px; cursor: pointer; }
+.plan-confirm-actions .btn-ghost:hover { background: var(--bg-hover); color: var(--text-1); }
+/* plan-75-332: 审批卡——需要审批时替换输入框主体（旧的全屏遮罩弹窗 .approval-overlay /
+   .approval-card 已删除）。与 .composer-question-wizard 同一套设计语言：
+   同一圆角/描边/底色/入场动画，保证「提问」与「审批」两种替换形态观感一致。 */
+.composer-approval-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+  animation: plan-pop var(--dur-fast);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.approval-head { display: flex; align-items: center; gap: 8px; }
+.approval-head-icon { display: flex; color: var(--warning); flex-shrink: 0; }
+.approval-head-text { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.approval-head-tool {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.approval-head-action { font-size: 13px; color: var(--text-2); }
+/* plan-549-2281 复盘修复：.approval-head-source（标题行末尾的来源小字）已随标题行标注
+   一起删除——来源信息由正文 .approval-source-line 承载，相邻两行不再重复 #N。 */
+/* 排队提示靠右，不抢标题行的工具名（plan-282-1530：多个审批依次处理时告知还有几项） */
+.approval-head-queue { margin-left: auto; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.approval-outside-hint {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11.5px; color: var(--warning);
+}
+/* plan-549-2281：审批主卡正文的来源行（「来自子代理 #N「任务标题」」）。
+   为什么放在正文而不是标题行：标题行只有一行的宽度，放不下任务标题；
+   来源是「谁在问」的说明，与标题行同级的正文行更不容易被挤掉。
+   层次用图标色 + 字号表达，不加左侧色条（项目规则禁止装饰性竖线）。 */
+.approval-source-line {
+  display: flex; align-items: center; gap: 6px;
+  min-width: 0;
+  font-size: 11.5px; line-height: 1.5;
+  color: var(--text-3);
+}
+.approval-source-line > svg { flex-shrink: 0; color: var(--info); }
+.approval-source-text {
+  display: flex; align-items: baseline; gap: 4px;
+  min-width: 0;
+}
+/* 标题单行省略：真正的全文在悬停提示里（Tooltip），这里不换行撑高卡片 */
+.approval-source-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+/* 命令原文：判断该不该放行的核心信息，等宽 + 浅底 + 可横向滚动 */
+.approval-cmd-block {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  max-height: 200px;
+  overflow: auto;
+}
+.approval-cmd-block code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-1);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.approval-arg-rows { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+.approval-arg-row {
+  display: flex; gap: 10px; align-items: flex-start;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 7px 10px;
+}
+.approval-arg-label { flex: 0 0 auto; min-width: 52px; font-size: 11px; color: var(--text-3); padding-top: 2px; }
+.approval-arg-value { flex: 1 1 auto; font-size: 12px; line-height: 1.6; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
+.approval-risk-note {
+  display: flex; align-items: flex-start; gap: 6px;
+  font-size: 11.5px; line-height: 1.6; color: var(--warning);
+}
+.approval-risk-note svg { flex-shrink: 0; margin-top: 2px; }
+
+/* 解释区（点击「解释」后出现）：骨架态 → 要点列表 */
+.approval-explain {
+  border-top: 1px dashed var(--border);
+  padding-top: 10px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.approval-explain-skeleton { display: flex; flex-direction: column; gap: 7px; }
+.approval-explain-line {
+  height: 11px;
+  border-radius: var(--r-xs);
+  background: var(--bg-hover);
+  animation: usage-pulse var(--dur-pulse) var(--ease-in-out) infinite;
+}
+.approval-explain-line.short { width: 46%; }
+.approval-explain-line.mid { width: 72%; }
+.approval-explain-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.approval-explain-list li { font-size: 12.5px; line-height: 1.65; color: var(--text-1); }
+.approval-explain-error {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-2);
+}
+.approval-explain-pulse {
+  align-self: flex-start;
+  width: 100%; height: 11px;
+  border-radius: var(--r-xs);
+  background: var(--bg-hover);
+  animation: usage-pulse var(--dur-pulse) var(--ease-in-out) infinite;
+}
+
+/* 「更多选项」展开面板：低频动作（始终允许）与补充信息收在此处。
+   plan-75-332 R2（用户反馈）：原来的并排长文字按钮改为列表式选项——
+   图标 + 标题 + 作用范围说明，整行可点、hover/聚焦有底色反馈，一眼能分清「本会话 / 所有会话」。 */
+.approval-more-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  padding: 6px;
+  display: flex; flex-direction: column; gap: 2px;
+  /* plan-353-1738 M4b（S8）：移除 plan-pop 入场动画——展开/收起改由外层 ChatCollapse
+     （.tc-collapse 真实高度过渡）承担；两套动画叠加会显得生硬，且原先收起无动画。 */
+}
+.approval-more-opt {
+  display: flex; align-items: flex-start; gap: 9px;
+  width: 100%; padding: 8px 10px;
+  background: transparent; border: none; border-radius: var(--r-ctl);
+  text-align: left; cursor: pointer;
+  transition: background var(--dur-fast);
+}
+/* 聚焦提示走背景高亮（项目约定：菜单项不出现描边，见 styles/focus.css） */
+.approval-more-opt:hover,
+.approval-more-opt:focus-visible { background: var(--bg-hover); }
+.approval-more-opt-icon { display: flex; flex-shrink: 0; margin-top: 1px; color: var(--text-2); }
+.approval-more-opt-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.approval-more-opt-title { font-size: 12.5px; font-weight: 600; color: var(--text-1); }
+.approval-more-opt-desc { font-size: 11.5px; line-height: 1.55; color: var(--text-3); }
+.approval-more-meta {
+  display: flex; flex-wrap: wrap; gap: 2px 12px;
+  padding: 8px 10px 2px; margin-top: 2px;
+  border-top: 1px dashed var(--border);
+  font-size: 11.5px; line-height: 1.6; color: var(--text-3);
+}
+.approval-more-tip { padding: 2px 10px 6px; font-size: 11px; line-height: 1.6; color: var(--text-3); }
+
+/* 底部操作行：左「解释」→ 右「拒绝 / 允许一次 / 更多选项」（对齐设计图，图一箭头位置）。
+   按钮统一走 ui/Button——此前手写类名（btn-ghost / btn primary）缺 .btn 基类，
+   样式未生效导致按钮观感粗糙。 */
+.approval-footer {
+  display: flex; align-items: center; gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.approval-footer-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+/* v8: 操作行已挂到每条消息项下方（.turn-item-user 靠右 / .turn-item-text 靠左），
+      由 .msg-actions 自身的绝对定位 + hover 浮现控制，不再使用 turn 级容器 */
+/* v7: 深色主题下代码高亮 token 与数学公式颜色适配，避免深色背景下的黑色文字不可见 */
+:root[data-theme="dark"] .md-body .katex,
+:root[data-theme="dark"] .md-body .katex-display { color: var(--text-1); }
+:root[data-theme="dark"] .md-body .katex * { color: inherit; }
+/* v7: 代码高亮 token 用 CSS 变量驱动——浅/深主题自动取 --color-code-* ——不再限定 dark */
+.md-code-pre,
+.md-code-pre code { color: var(--text-1); }
+.md-code-pre code .hljs-comment,
+.md-code-pre code .hljs-quote { color: var(--color-code-comment); }
+.md-code-pre code .hljs-keyword,
+.md-code-pre code .hljs-selector-tag,
+.md-code-pre code .hljs-subst { color: var(--color-code-keyword); }
+.md-code-pre code .hljs-string,
+.md-code-pre code .hljs-regexp,
+.md-code-pre code .hljs-addition,
+.md-code-pre code .hljs-attribute { color: var(--color-code-string); }
+.md-code-pre code .hljs-number,
+.md-code-pre code .hljs-literal { color: var(--color-code-number); }
+.md-code-pre code .hljs-title,
+.md-code-pre code .hljs-title.function_,
+.md-code-pre code .hljs-built_in { color: var(--color-code-title); }
+.md-code-pre code .hljs-variable,
+.md-code-pre code .hljs-template-variable,
+.md-code-pre code .hljs-params { color: var(--color-code-variable); }
+.md-code-pre code .hljs-type,
+.md-code-pre code .hljs-class,
+.md-code-pre code .hljs-title.class_ { color: var(--color-code-variable); }
+.md-code-pre code .hljs-tag,
+.md-code-pre code .hljs-name,
+.md-code-pre code .hljs-selector-id,
+.md-code-pre code .hljs-selector-class { color: var(--color-code-tag); }
+.md-code-pre code .hljs-meta,
+.md-code-pre code .hljs-meta .hljs-keyword { color: var(--color-code-keyword); }
+.md-code-pre code .hljs-deletion { color: var(--color-code-keyword); }
+.md-code-pre code .hljs-section,
+.md-code-pre code .hljs-symbol,
+.md-code-pre code .hljs-bullet { color: var(--color-code-variable); }
+.md-code-pre code .hljs-emphasis { font-style: italic; }
+.md-code-pre code .hljs-strong { font-weight: 600; }
+.settings-pill { padding: 4px 12px; border-radius: var(--r-ctl); border: 1px solid var(--border); background: transparent; color: var(--text-2); font-size: 12px; cursor: pointer; transition: all var(--dur-fast); }
+.settings-pill:hover { border-color: var(--text-2); }
+.settings-pill.active { background: var(--bg-active); border-color: var(--text-1); color: var(--text-1); }
+/* plan-121-482 行列表统一协议：容器是唯一卡片层，行为全宽横线行
+   （对齐「常规」页 settings-card + settings-row 的观感，消除卡片套卡片）。 */
+.settings-resource-list { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--border-light); border-radius: var(--r-lg); background: var(--bg-main); overflow: hidden; }
+.settings-resource-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: var(--row-pad-y) var(--sp-5); min-width: 0; border-bottom: 1px solid var(--border-light); transition: background var(--dur-2) var(--ease-standard); }
+.settings-resource-list > .settings-resource-item:last-child { border-bottom: none; }
+/* plan-282-1441（#4）：归档页工具条（搜索 + 已选计数 + 批量恢复/删除）。
+   条目内多了复选框，故 info 需要占据剩余宽度而不是被 actions 挤成两栏。 */
+.archive-panel { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
+.archive-toolbar {
+  display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap;
+  padding-bottom: var(--sp-3); border-bottom: 1px solid var(--border-light);
+}
+.archive-search {
+  display: flex; align-items: center; gap: var(--sp-2);
+  flex: 1 1 220px; min-width: 180px;
+  height: var(--ctl-h-sm); padding: 0 var(--sp-3);
+  border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--color-input); color: var(--text-3);
+}
+.archive-search:focus-within { border-color: var(--border-hover); }
+.archive-search input {
+  flex: 1; min-width: 0; border: none; outline: none; background: transparent;
+  color: var(--text-1); font-size: 13px;
+}
+.archive-search input::placeholder { color: var(--text-3); }
+.archive-picked { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+/* plan-20261014-fix4：永久删除结果（中性说明，保留到下一次操作，不做定时消失以免列表跳动）；
+   状态色只落在图标上，文字保持次级色 */
+.archive-result {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding-top: var(--sp-3);
+  font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums;
+}
+.archive-result svg { color: var(--success); flex-shrink: 0; }
+/* 归档条目：复选框 + 信息（占满）+ 操作 */
+.archive-panel .settings-resource-item { justify-content: flex-start; }
+.archive-panel .settings-resource-item .settings-resource-info { flex: 1; min-width: 0; }
+.archive-panel .settings-resource-item .settings-resource-actions { flex-shrink: 0; }

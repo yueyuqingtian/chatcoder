@@ -198,21 +198,26 @@ def test_broadcast_session_completed_carries_pending():
 
 
 def test_engine_broadcasts_subagent_pending_and_wakeup():
-    src = Path(engine_mod.__file__).read_text(encoding="utf-8")
-    assert '"event": "subagent.pending"' in src
-    assert '"event": "subagent.wakeup"' in src
+    assert '"event": "subagent.pending"' in inspect.getsource(engine_mod._on_subagent_finished)
+    assert '"event": "subagent.wakeup"' in inspect.getsource(engine_mod._wakeup_turn_for_subagents)
 
 
 def test_frontend_contract_registered():
     """前端契约：等待行组件 / 分隔线条目 / 新事件登记（构建期穷举检查依赖）。"""
-    flow = (_ROOT / "client" / "src" / "components" / "chat" / "MessageFlow.tsx").read_text(encoding="utf-8")
-    assert "SubagentWaitingLine" in flow
-    timeline = (_ROOT / "client" / "src" / "components" / "chat" / "timeline.ts").read_text(encoding="utf-8")
-    assert '"subagent-wakeup"' in timeline
+    src = _ROOT / "client" / "src"
+    chat = src / "components" / "chat"
+    entry = (chat / "MessageFlow.tsx").read_text(encoding="utf-8")
+    flow = (chat / "MessageFlow.primary.tsx").read_text(encoding="utf-8")
+    assert "./MessageFlow.primary" in entry and "<MainMessageFlow" in entry
+    assert "pendingSubagents > 0" in flow and "<SubagentWaitingLine" in flow
+    timeline = (chat / "timeline.shared.ts").read_text(encoding="utf-8")
+    assert 'uc.subagent_wakeup === true' in timeline and '"subagent-wakeup"' in timeline
+    assert 'case "subagent-wakeup"' in (chat / "TurnGroup.tsx").read_text(encoding="utf-8")
     events = (_ROOT / "packages" / "shared" / "src" / "events.ts").read_text(encoding="utf-8")
     assert '"subagent.pending"' in events and '"subagent.wakeup"' in events
-    store = (_ROOT / "client" / "src" / "store" / "chat.ts").read_text(encoding="utf-8")
-    assert "pendingSubagents" in store
+    assert "pendingSubagents" in (src / "store" / "chat.ts").read_text(encoding="utf-8")
+    lifecycle = (src / "store" / "chat.lifecycle.ts").read_text(encoding="utf-8")
+    assert 'event === "subagent.wakeup"' in lifecycle and "subagent_pending" in lifecycle
 
 
 # ── v44: 空闲兜底收尾（子代理结束后摘除侧栏运行标记） ──────

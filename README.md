@@ -78,158 +78,62 @@
 - 桌面宠物：独立置顶浮窗展示任务状态，可一键打开会话或设置。
 - 自动更新：自建主源 + GitHub 备源，断点续传与安装包校验。
 
-## 技术栈
+## 技术栈与当前源码入口
 
-| 层 | 技术 |
+本仓库当前正式版采用 **Vue 3 + Rust + Electron**。老版 React/Python 源码仅用于行为、样式与数据兼容对照，不参与新版发行。
+
+| 目录 | 当前用途 |
 |---|---|
-| 桌面壳 | Electron 44（主进程、preload、node-pty、electron-updater） |
-| 前端 | React 18 + TypeScript + Vite 5 + zustand + Tailwind 4 + Radix UI + Monaco + xterm |
-| 后端 | Python 3.10+、FastAPI + Uvicorn、SQLAlchemy 2 异步 ORM |
-| 存储 | SQLite（aiosqlite，WAL 模式）单文件，**不依赖 PostgreSQL / Redis / Qdrant** |
-| 通信 | REST + WebSocket（流式事件） |
-| 打包 | PyInstaller（后端）+ electron-builder（NSIS x64 安装包） |
+| `frontend/` | Vue 3 + TypeScript + Vite；主窗口、微应用、桌面宠物三个入口 |
+| `server-rs/` | Rust（Axum、Tokio、SQLite WAL、REST + WebSocket），输出 `chatcoder-server-rs.exe` |
+| `electron/` | Electron 44 宿主；新版正式入口 `native-main.cjs`，负责 Rust 子进程、窗口、PTY、更新、浏览器 |
+| `client/`、`server/` | 旧版 React / Python 对照源码；部分共享类型、资源和辅助构建脚本仍从这些目录复用 |
+| `tools/`、`docs/` | 构建、静态验包与技术文档 |
 
-## 架构
-
-```
-Electron 主进程（electron/）
-  ├─ 窗口、标题栏、主题与毛玻璃
-  ├─ node-pty 终端、桌面宠物浮窗、自动更新、外部应用启动
-  └─ 拉起并守护本地后端
-        │ spawn
-        ▼
-chatcoder-server.exe（server/，FastAPI + Uvicorn）
-  ├─ gateway/        REST + WebSocket（流式事件、审批、上传）
-  ├─ orchestration/  代理循环、工具执行、权限审批、上下文压缩、子代理、工作流
-  ├─ services/       项目 / 会话 / Git / 索引 / 记忆 / 调度 / 用量 / 自动化
-  ├─ models/         供应商与模型网关（OpenAI 兼容）
-  ├─ mcp_servers/    内置数据库连接与开发调试连接器
-  └─ persistence/    SQLAlchemy + SQLite（WAL、单写者）
-        ▲
-        │ REST / WebSocket（/api、/ws）
-        ▼
-React 渲染层（client/，构建后由 Electron 以 file:// 加载）
-```
-
-后端默认监听 `127.0.0.1:12973`，端口被占用时自动向后顺延（最多 50 个）。开发模式下前端由 Vite 提供，`/api` 与 `/ws` 代理到本机 8000 端口。
-
-## 目录结构
-
-| 目录 | 说明 |
-|---|---|
-| `electron/` | 桌面主进程、preload、PTY、宠物窗口、更新管理 |
-| `client/` | React 前端：消息流、左右面板、设置中心、宠物页 |
-| `server/` | Python 后端：路由、编排、业务服务、持久化与迁移 |
-| `packages/shared` | 前后端共享事件与类型定义 |
-| `tools/` | 打包辅助脚本（桌面操控内核构建、安装包自检） |
-| `docs/` | 产品设计、技术方案、发布流程 |
-| `ai/` | 迭代计划与设计记录 |
+正式安装包采用 electron-builder（NSIS x64）。架构与并发开发约定见 [新版架构总纲](docs/native-master/00-ARCHITECTURE.md) 和 [任务总账](docs/native-master/02-TASK-BOARD.md)。
 
 ## 环境要求
 
-| 依赖 | 版本 | 用途 |
-|---|---|---|
-| Node.js | >= 18（建议 20 LTS 及以上） | 前端构建与 Electron 打包 |
-| Python | >= 3.10（发布打包使用 3.13） | 本地后端 |
-| Windows | 10 / 11 x64 | 发行包只提供 NSIS x64 安装程序 |
+- Windows 10 / 11 x64；
+- Node 22.12+（打包工具也兼容 Node 22.10），Rust stable / Cargo；
+- Windows 自带 .NET Framework 编译器（桌面操控内核）。
 
-不需要 Docker，也不需要 PostgreSQL、Redis 或 Qdrant。
+新版打包不需要 PyInstaller、Python 后端虚拟环境，也不需要 Docker 或外部数据库。
 
-## 快速开始（源码开发）
-
-### 1. 获取代码
+## 快速开始（新版源码与打包）
 
 ```powershell
 git clone https://github.com/yueyuqingtian/chatcoder.git
 cd chatcoder
+npm ci
+npm --prefix client ci
+npm --prefix frontend ci
 ```
 
-### 2. 启动后端
-
-```powershell
-cd server
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-
-# .env 为本地隐私文件，不会提交；模板默认使用 SQLite
-Copy-Item ..\.env.example .env
-
-# 启动服务；首次启动自动建表、幂等迁移与种子数据
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-- API 文档：<http://127.0.0.1:8000/docs>
-- 数据库默认是 `server/chatcoder.db`（`DATABASE_URL=sqlite+aiosqlite:///./chatcoder.db`），删除该文件即可得到全新环境。
-- `python -m scripts.init_db` 仅在需要手工建表时使用，正常启动不需要。
-- 想用与桌面版一致的打包入口，可执行 `python run_server.py`（默认 12973 端口，数据库落在 `server/chatcoder.db`）。
-
-### 3. 启动前端
-
-```powershell
-cd client
-npm install
-npm run dev
-```
-
-打开 <http://localhost:5173>。Vite 会把 `/api`、`/ws` 代理到 `http://localhost:8000`；后端换端口时用环境变量 `CHATCODER_BACKEND` 指定，例如：
-
-```powershell
-$env:CHATCODER_BACKEND = "http://127.0.0.1:12973"
-npm run dev
-```
-
-### 4. 运行桌面壳（可选）
-
-桌面壳加载的是构建产物，会拉起 `server/dist/chatcoder-server/chatcoder-server.exe`：
-
-```powershell
-# 在仓库根目录
-npm install
-npm run build:frontend
-npm run build:backend     # 需要 server/.venv 已安装 pyinstaller
-npm start
-```
-
-内置浏览器与电脑操控的额外准备：
-
-```powershell
-# 内置浏览器（Playwright Chromium）
-cd server
-pip install -e ".[browser]"
-python -m playwright install chromium
-```
-
-```powershell
-# 电脑操控内核（.NET Framework 自带的 csc.exe 即可；在仓库根目录执行）
-powershell -ExecutionPolicy Bypass -File tools\desktop-core\build.ps1 -OutDir server\vendor\desktop-core
-```
+源码检查可运行 `npm --prefix frontend run typecheck` 和 `cargo check --manifest-path server-rs/Cargo.toml --locked`。如需单独构建，根目录的 `npm run build:frontend` 构建 Vue，`npm run build:backend` 构建 Rust。二者均不是正式桌面安装包。
 
 ## 桌面端打包（Windows）
 
-一键脚本会依次完成：内置能力预检（Chromium / 桌面操控内核 / ripgrep）→ 构建前端 → PyInstaller 打包后端与索引 worker → 产物自检 → electron-builder 生成 NSIS 安装包 → 安装包自检。
+本地与 CI 统一走一条发行链：桌面操控内核、ripgrep 与厂商运行时预检 → Vue 构建及 React 审计 → Rust release（锁定依赖）→ 提取更新说明 → 纯 Vue+Rust NSIS 包 → 严格正式包自检。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build-release.ps1
-```
-
-产物目录取 `package.json` 的 `build.directories.output`，包含 `chatcoder-Setup-<version>.exe`、`latest.yml`、`.blockmap` 三件套。
-
-也可以分步执行：
-
-```powershell
-npm install
-npm run build:frontend
-npm run build:backend
+# 等价 npm 入口
 npm run dist
+# npm run build:all 同样调用上述完整发行链
 ```
 
-后端打包依赖锁定在 `server/requirements-build.txt`（含 PyInstaller），装好后再执行打包：
+正式产物目录取 `package.json` 的 `build.directories.output`，包含 `chatcoder-Setup-<version>.exe`、`latest.yml`、`.blockmap` 三件套。
+
+如果只需要解包目录（不生成安装器或更新三件套）：
 
 ```powershell
-cd server
-.\.venv\Scripts\pip.exe install -r requirements-build.txt
+npm run dist:dir
 ```
+
+目录包在同一版本产物目录的 `-dir/win-unpacked` 中，需完整保留整个目录。该包仍是正式版身份，会使用正式版数据目录；不要把它当作隔离测试包。新版桌面宿主只接受完整封装，因此不能用根目录 `npm start` 直接启动。
+
+**禁止**直接从仓库根目录运行 electron-builder 或旧的 `tools/run-desktop-builder.cjs` 打包；这些入口已停用，防止旧 React/Python 构建产出同名安装器。需要对照旧版源码时可显式使用 `npm run start:legacy`（非新版，不作为发布或灰度验收入口）。
 
 ## 自动更新
 
@@ -260,7 +164,7 @@ git push origin v<version>
 
 ## 数据、配置与隐私
 
-桌面版数据全部写入当前用户的本地可写目录：
+正式新版沿用旧版发布身份并提供拷贝升级；下表仅记录旧版源数据位置，不能当作新版运行数据的实际路径。旧版桌面数据位于当前用户的本地可写目录：
 
 | 内容 | 位置（Windows） | 说明 |
 |---|---|---|
@@ -283,15 +187,15 @@ git push origin v<version>
 
 **后端没起来 / 界面一直停在加载页**
 
-先看 `backend.log` 与 `crash.log`。桌面版启动时会主动清理残留的 `chatcoder-server.exe` 与占用端口的孤儿进程，再拉起当前版本后端。
+请先查看新版主进程和后端日志；新版启动对应安装包内核验过的 Rust 后端，不依赖或启动旧 Python 服务。
 
 **端口被占用**
 
-桌面版从 12973 起自动向后寻找空闲端口；开发模式下改用其他端口时，用 `CHATCODER_BACKEND` 告诉前端。
+新版桌面宿主自行申请本地端口并校验其 Rust 后端身份，不应通过指定旧版端口来启动。
 
 **内置浏览器不可用**
 
-设置 →「电脑操控」里检测内核；开发态确认已执行 `python -m playwright install chromium`。发布包的 Chromium 随安装包分发，不需要额外下载。
+新版内置浏览器使用 Electron 的 Chromium，不需要安装旧版 Playwright Chromium。可在设置中检查浏览器与电脑操控能力。
 
 **提示电脑操控内核缺失**
 
@@ -304,25 +208,16 @@ git push origin v<version>
 ## 开发约定与提交前检查
 
 ```powershell
-# 前端：类型检查 + 设计令牌检查 + 构建
-cd client
-npm run typecheck
-npm run build
-
-# 回到仓库根目录
-cd ..
-
-# Electron 主进程语法检查
-node --check electron/main.cjs
-
-# 后端测试
-cd server
-pytest
+npm --prefix frontend run typecheck
+npm --prefix frontend run lint
+npm --prefix frontend run build
+node --check electron/native-main.cjs
+cargo check --manifest-path server-rs/Cargo.toml --locked
 ```
 
-- 注释与界面文案使用简体中文；样式改动遵循 `client/src/styles/` 下的设计令牌。
-- 提交前至少保证 `typecheck` 与 `build` 通过；涉及 Electron 主进程时补 `node --check`。
-- 不修改与本任务无关的模块，顺带发现的问题记录到计划文档另行处理。
+- 注释与界面文案使用简体中文；遵守新版架构、设计令牌与多会话协作规则。
+- 发布验包使用 `node tools/verify-package.cjs --release <win-unpacked目录>`，防止旧版/隔离包冒充正式版。
+- 不修改与本任务无关的模块。
 
 ## 文档
 

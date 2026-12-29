@@ -2,6 +2,8 @@
  * 它不是用户发言，因此以可展开的工具调用行呈现（与“已调用 …”同一套样式）：
  * 行内只显示第一句，展开后是完整通知；不占用用户气泡的位置。
  */
+import { DividerPort, NoticePort } from "../../plugins/TranscriptSystem";
+import { legacyExtras } from "../../plugins/TranscriptExtras";
 import { useState } from "react";
 import { IxWorkflow } from "../iconkit/StackIcons";
 import { ChatCollapse } from "../chat/ChatCollapse";
@@ -15,10 +17,35 @@ export function noticeTitle(text: string): string {
   return cut > 0 ? body.slice(0, cut) : body;
 }
 
+const EN_WAKEUP: Record<string, string> = {
+  bg_command_done: "Background command finished. Resuming",
+  subsession_question: "New question in a side chat",
+  subsession_result: "Side chats finished. Summarizing",
+  main_reply: "Main chat replied. Resuming",
+};
+
+export function SystemDivider({ kind = "", label, reason, english }: {
+  kind?: string; label: string; reason?: string; english?: string;
+}) {
+  if (!legacyExtras()) {
+    const en = reason == null ? english :
+      Object.hasOwn(EN_WAKEUP, reason) ? EN_WAKEUP[reason] : "Subagent finished. Resuming";
+    return <DividerPort kind={kind} label={label} english={en} />;
+  }
+  return (
+    <div className={("turn-item turn-item-divider " + kind).trimEnd()}>
+      <span className="turn-divider-line" />
+      <span className="turn-divider-text">{label}</span>
+      <span className="turn-divider-line" />
+    </div>
+  );
+}
+
 export function WorkflowNotice({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   const body = text.replace(PREFIX, "").trim();
   const title = noticeTitle(text) || "工作流通知";
+  if (!legacyExtras()) return <NoticePort title={title} body={body} />;
   return (
     <div className="tc-node wf-notice">
       <button

@@ -181,15 +181,29 @@ export function deriveProgress(src: ProgressSource): ProgressResult {
     // 续接所在的这一轮已结束仍未更新：落到 ② 按落库步骤展示
   }
 
-  // ② 落库步骤：从新到旧扫描，遇到第一个含步骤、且未被回滚的轮次立即定论
-  const visible = src.tasks.filter((t) => !t.is_hidden);
-  const turnIds = Array.from(
-    new Set(visible.map((t) => t.turn_id).filter((id): id is number => id != null)),
-  ).sort((a, b) => b - a);
-  for (const turnId of turnIds) {
-    if (statusOf(turnId) === "rolled_back") continue;
-    const steps = visible.filter((t) => t.turn_id === turnId && isStepTask(t));
-    if (steps.length === 0) continue; // 该轮没有清单（如刚建立的新 turn）→ 继续找
+  // ② 只按实际有步骤的轮次选取。不为每条没有清单的历史轮次扫描全部任务。
+  // 首个同号 turn 为准，沿用 statusOf 的查找语义。单次遍历保留原步骤顺序和旧 parent_task_id。
+  if (!src.tasks.length) return EMPTY;
+  const statuses = new Map<number, string>();
+  let turnId: number | null = null;
+  const steps: TaskOut[] = [];
+  let indexed = false;
+  for (const task of src.tasks) {
+    if (task.is_hidden || !isStepTask(task)) continue;
+    const id = task.turn_id;
+    if (id == null || Number.isNaN(id) || (turnId != null && id < turnId)) continue;
+    if (!indexed) {
+      for (const t of src.turns) if (!statuses.has(t.id)) statuses.set(t.id, t.status);
+      indexed = true;
+    }
+    if (statuses.get(id) === "rolled_back") continue;
+    if (id !== turnId) {
+      turnId = id;
+      steps.length = 0;
+    }
+    steps.push(task);
+  }
+  if (turnId != null) {
     const rows: ProgressRow[] = steps.map((s) => ({
       key: String(s.id),
       title: s.title,

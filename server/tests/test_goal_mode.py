@@ -13,7 +13,6 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
 from app.core.config import settings
 from app.gateway.routers.sessions import cancel_goal, get_goal, set_goal
@@ -23,7 +22,7 @@ from app.orchestration.context_manager import build_main_context
 from app.orchestration.tools.base import ToolContext
 from app.orchestration.tools.goal import GoalCompleteTool
 from app.orchestration.tools.registry import get_tool_registry
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models import Turn  # noqa: F401 注册全部模型到 Base.metadata
 from app.persistence.models.message import Session as SessionModel
 
@@ -31,10 +30,9 @@ from app.persistence.models.message import Session as SessionModel
 @pytest.fixture
 async def db_env(tmp_path):
     """临时文件库 + 会话工厂（工厂供 _continue_goal_turn 的独立连接路径复用）。"""
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/goal.db"
+    db_path = empty_database(tmp_path, "goal.db")
+    db_url = f"sqlite+aiosqlite:///{db_path}"
     eng = create_async_engine(db_url)
-    async with eng.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     from app.persistence import write_engine as _we
     _we.configure(db_url, foreign_keys=False)  # 写引擎（单写线程）与测试库同源
     factory = async_sessionmaker(eng, expire_on_commit=False)
@@ -362,7 +360,11 @@ async def test_build_main_context_goal_injection(db_env, workspace):
         db, agent=agent, session=session, project=project, turn=turn,
         user_message="继续推进", goal={"text": "修复登录页深色主题样式", "turns_used": 2},
     )
-    goal_part = next(p for p in bundle.developer_parts if p.startswith("## Current Goal"))
+    # 运行中的目标及轮次属于当轮上下文，不得污染跨轮复用的固定前缀。
+    goal_part, = [p for p in bundle.turn_parts if p.startswith("## Current Goal")]
+    assert not any("修复登录页深色主题样式" in p or "已续跑" in p for p in bundle.developer_parts)
+    assert "## Current Goal\n以对话末尾的最新用户消息为本轮目标。" in bundle.developer_parts
+    assert "goal_complete" in goal_part
     assert "修复登录页深色主题样式" in goal_part
     assert "已续跑 2 轮" in goal_part
     # 本轮用户原文不再作为 Current Task 段复制进 developer 段（末尾 user 消息已承载原文）

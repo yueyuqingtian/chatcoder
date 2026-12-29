@@ -5,7 +5,7 @@ import { activityTarget } from "./subagentActivity";
 
 const READ_TOOLS = new Set(["fs_read", "read_file_range", "fs_list", "view_image", "read_attachment", "read_session_context", "outline", "skill_view", "compaction_view", "compaction_index"]);
 
-export function processGroupState(items: readonly ProcessItem[], indices: readonly number[], active: boolean, results: Readonly<Record<string, unknown>> = {}) {
+export function processGroupState(items: readonly ProcessItem[], indices: readonly number[], active: boolean, results: Readonly<Record<string, unknown>> = {}, collect=true) {
   const leaves: ToolLeaf[] = [];
   let thinking = 0;
   let shots = 0;
@@ -29,8 +29,8 @@ export function processGroupState(items: readonly ProcessItem[], indices: readon
   const parts = Object.entries(counts).filter(([, n]) => n > 0).map(([name, n]) => `${n} 次${name}`);
   if (thinking) parts.unshift(`${thinking} 段思考`);
   if (shots) parts.push(`${shots} 张截图`);
-  const pending = active ? leaves.filter((leaf) => leaf.ok === null && !Object.hasOwn(results, leaf.callKey)) : [];
+  const pending = active && collect ? leaves.filter((leaf) => leaf.ok === null && !Object.hasOwn(results, leaf.callKey)) : [];
   const previews = pending.map((leaf) => `正在${toolLabel(leaf.tool).verb} ${activityTarget(leaf.args)}`.trim());
-  const calls = leaves.map((leaf) => ({ key: leaf.callKey, text: `${toolLabel(leaf.tool).verb} ${activityTarget(leaf.args)}`.trim() }));
+  const calls = collect ? leaves.map((leaf) => ({ key: leaf.callKey, text: `${toolLabel(leaf.tool).verb} ${activityTarget(leaf.args)}`.trim() })) : [];
   return { verb, tool, summary: parts.join(" · "), previews, calls };
 }

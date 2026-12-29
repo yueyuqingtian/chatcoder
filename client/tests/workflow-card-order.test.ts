@@ -16,7 +16,7 @@
  */
 import assert from "node:assert/strict";
 import {
-  buildTimeline,
+  buildTimeline, firstIdOf,
   isOutsideProcess,
   placeWorkflowNodeCards,
   splitFlowSegments,
@@ -289,6 +289,53 @@ test("漂移回归（旧数据回退）：无派发时刻时，最终汇报落�
     "item:5",
     "item:6",
   ]);
+});
+
+test("节点按时刻、轮次、程序回退；乱序/重复时按画面中最后的合法位置", () => {
+  let seed = 20261216;
+  const next = (n: number) => { seed = (Math.imul(seed,1664525)+1013904223) >>> 0; return seed % n; };
+  for (let sample = 0; sample < 160; sample++) {
+    const rows: TurnItem[] = [item("user")];
+    for (let i = 0; i < 90; i++) {
+      const id = sample % 2 ? next(60) : i;
+      if (next(3) === 0) rows.push({kind:"workflow", firstId:id, programId:next(6), turnId:next(4)} as TurnItem);
+      else rows.push({kind:"text", msg:msg(id, T, MsgType.Text, {})} as TurnItem);
+    }
+    const agents = Array.from({length:sample%20}, (_,i) => card(80-i, next(7), next(8),
+      next(5) === 0 ? undefined : next(96) - 10));
+    const attached = new Map<number, Card[]>(), unplaced:Card[]=[];
+    for (const agent of [...agents].sort((a,b)=>a.agentId-b.agentId)) {
+      let anchor = -1, fallback = -1, specific = -1;
+      rows.forEach((row,index) => {
+        if (!index) return;
+        const id = firstIdOf(row);
+        if (agent.spawnMessageId != null && id != null && id <= agent.spawnMessageId) anchor = index;
+        if (row.kind === "workflow" && row.programId === agent.programId) {
+          fallback = index;
+          if (row.turnId === agent.turnId) specific = index;
+        }
+      });
+      const target = anchor >= 0 ? anchor : specific >= 0 ? specific : fallback;
+      if (target < 0) unplaced.push(agent);
+      else attached.set(target,[...(attached.get(target)??[]),agent]);
+    }
+    assert.deepEqual(placeWorkflowNodeCards(rows, agents),{attached,unplaced},"样本 "+sample);
+  }
+});
+
+test("200 条派发与 2000 条历史只扫描一次定位编号", () => {
+  let reads=0;
+  const rows = Array.from({length:2000}, (_, i) => {
+    const row = msg(i+1,T,MsgType.Text,{});
+    Object.defineProperty(row,"id",{get(){reads++;return i+1;}});
+    return {kind:"text", msg:row} as TurnItem;
+  });
+  const agents = Array.from({length:200}, (_,i) => card(i+1,T,null,10*(i+1)));
+  const {attached,unplaced}=placeWorkflowNodeCards(rows, agents);
+  assert.equal(attached.size,200);
+  assert.equal(unplaced.length,0);
+  assert.equal(attached.get(1999)?.[0].agentId,200);
+  assert.equal(reads,2000);
 });
 
 let failed = 0;

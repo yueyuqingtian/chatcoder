@@ -200,6 +200,7 @@ export function ReplyFlow(props: Props) {
               role="button"
               tabIndex={0}
               aria-expanded={!collapsed}
+              aria-label={[`${collapsed ? "展开" : "收起"}工作过程`, processSummary, durationLabel].filter(Boolean).join("，")}
               onClick={() => setStoredCollapsed(!collapsed)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {

@@ -2,7 +2,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.gateway.schemas import ExecPolicyRuleCreate, ExecPolicyRuleOut
@@ -107,6 +107,47 @@ async def create_rule(body: ExecPolicyRuleCreate, db: AsyncSession = Depends(get
         return (await db.execute(select(ExecPolicyRule).where(ExecPolicyRule.id == rid))).scalars().first()
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+class ExpectedRule(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: int
+    session_id: int | None
+    command_pattern: str
+    decision: str
+    justification: str | None
+    tool_name: str | None
+
+
+class EditRule(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected: ExpectedRule
+    command_pattern: str
+    decision: str
+    justification: str | None
+    tool_name: str | None
+
+
+@router.patch("/{rule_id}", response_model=ExecPolicyRuleOut)
+async def edit_rule(rule_id: int, body: EditRule):
+    """原地保存；expected 包含原行全部字段，绝不通过删除重建跨越会话范围。"""
+    if body.decision not in ("allow", "deny", "ask"):
+        raise HTTPException(400, "decision 必须为 allow/deny/ask")
+    pattern, tool = body.command_pattern, body.tool_name
+    invalid_tool = (
+        not tool or tool != tool.strip() or len(tool) > 60 or pattern != f"(tool){tool}"
+    ) if tool is not None else pattern.lstrip().startswith("(tool)")
+    if (not pattern.strip() or len(pattern) > 200 or any(c in pattern for c in "\r\n\0")
+            or len(body.justification or "") > 300 or invalid_tool):
+        raise HTTPException(400, "命令、工具或说明不符合规则格式")
+    updated = await exec_policy_service.edit_rule(
+        rule_id, body.expected.model_dump(), body.model_dump(exclude={"expected"})
+    )
+    if updated is None:
+        raise HTTPException(404, "规则不存在")
+    if not updated:
+        raise HTTPException(409, "规则已变更，请刷新后重新确认")
+    return updated
 
 
 @router.delete("/{rule_id}", response_model=dict)

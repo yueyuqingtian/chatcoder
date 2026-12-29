@@ -7,6 +7,7 @@
  * 本文件只保留「怎么解析成行」：`READ_HEADER` / `READ_TRUNC` 用于剥离 fs_read 的文件头与截断提示
  * （它们混进正文会让「整段带行号」判定失败、行号错位），`NUMBERED` 决定行号起点。 */
 import { memo, useCallback, useMemo } from "react";
+import { CodeReader } from "../../plugins/CodeReader";
 import { Tooltip } from "../ui/Tooltip";
 import { IconWrapText, IconNoWrap } from "../icons";
 import { useUiStore } from "../../store/ui";
@@ -76,7 +77,14 @@ export function highlightLines(path: string, lines: string[]): string[] | null {
   }
 }
 
-export const CodeView = memo(function CodeView({ path, text }: { path: string; text: string }) {
+/** 默认走受控 Vue 视图，完整保留旧壳原始 ClampBlock 与外部高亮接口。 */
+export const CodeView=memo(function CodeView(p:{path:string;text:string}){
+  if(typeof location==="undefined" || new URLSearchParams(location.search).get("legacy")==="1")
+    return <ClassicCode {...p}/>;
+  return <CodeReader {...p} highlight={highlightLines}/>;
+});
+
+const ClassicCode = memo(function ClassicCode({ path, text }: { path: string; text: string }) {
   const codeWordWrap = useUiStore((s) => s.codeWordWrap);
   const setPrefs = useUiStore((s) => s.setPrefs);
   // 解析成「正文行 + 行号起点」：剥离文件头 / 截断提示后再判「整段带行号」，

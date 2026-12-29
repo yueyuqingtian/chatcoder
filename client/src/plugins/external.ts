@@ -1,35 +1,24 @@
-/** v19: 外挂插件加载协议。
- * 用户插件目录：~/.chatcoder/plugins/<dir>/plugin.json（{id,name,slot,entry,description}）+ entry js。
- * 主进程扫描并经 IPC plugins:list 返回 manifest + 源码文本；
- * 前端以受限 api（{React, registerPlugin}）执行插件代码，插件调用 registerPlugin 注册自定义组件替换系统 slot。
- * web 环境（无 chatcoderAPI）跳过。失败仅告警不阻断。
- */
-import * as React from "react";
-import { registerPlugin, type SlotId } from "./registry";
-
-interface ExternalPluginManifest {
-  id: string;
-  name: string;
-  slot: SlotId;
-  description?: string;
-  code: string;
+/** 旧版扩展只提供清单。缺少新版本元数据接口时不回退到会读取脚本的旧 IPC。 */
+export interface LocalEntry {
+  id: string; name: string; description: string; slot: string;
 }
+const text = (value: unknown, n = 140) => typeof value === "string"
+  ? value.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").trim().slice(0, n)
+  : "";
 
-export async function loadExternalPlugins(): Promise<void> {
-  const api = (window as unknown as { chatcoderAPI?: { listUserPlugins?: () => Promise<ExternalPluginManifest[]> } }).chatcoderAPI;
-  if (!api?.listUserPlugins) return; // web 环境跳过
-  try {
-    const list = await api.listUserPlugins();
-    for (const p of list ?? []) {
-      try {
-        // 受限沙箱：仅暴露 React 与 registerPlugin
-        const factory = new Function("api", p.code) as (api: unknown) => void;
-        factory({ React, registerPlugin });
-      } catch (e) {
-        console.warn(`[plugins] 外挂插件 ${p.id} 加载失败`, e);
-      }
-    }
-  } catch (e) {
-    console.warn("[plugins] 读取外挂插件列表失败", e);
+export async function readLocalInventory(): Promise<LocalEntry[] | null> {
+  const bridge = (window as unknown as {
+    chatcoderAPI?: { listUserPluginMetadata?(): Promise<unknown> };
+  }).chatcoderAPI;
+  if (!bridge?.listUserPluginMetadata) return null;
+  const rows = await bridge.listUserPluginMetadata();
+  if (!Array.isArray(rows)) throw new TypeError("无法解析插件清单");
+  const entries: LocalEntry[] = [];
+  for (const item of rows.slice(0, 256)) {
+    if (!item || typeof item !== "object") continue;
+    const id = text(item.id), slot = text(item.slot, 64);
+    if (!id || !slot) continue;
+    entries.push({ id, slot, name: text(item.name) || id, description: text(item.description, 320) });
   }
+  return entries;
 }

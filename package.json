@@ -1,20 +1,29 @@
 {
   "name": "chatcoder",
-  "version": "0.10.7",
+  "version": "0.10.8",
   "description": "chatcoder - AI 多 Agent 协同编码工作台(桌面版)",
   "author": "chatcoder",
   "license": "UNLICENSED",
-  "main": "electron/main.cjs",
+  "main": "electron/native-main.cjs",
   "scripts": {
-    "start": "electron electron/main.cjs",
-    "build:frontend": "cd client && npm run build",
-    "build:backend": "cd server && .venv\\Scripts\\pyinstaller.exe chatcoder-server.spec --noconfirm --clean",
-    "build:all": "npm run build:frontend && npm run build:backend && npm run dist",
-    "dist": "electron-builder --win",
-    "dist:dir": "electron-builder --win --dir",
-    "postinstall": "electron-rebuild -f -w node-pty || echo electron-rebuild skipped"
+    "prepare:cordis": "node tools/cordis-runtime.cjs --prepare",
+    "check:cordis": "node tools/cordis-runtime.cjs --check",
+    "test:cordis": "node tools/cordis-runtime.cjs --check && node frontend/tests/installed/cordis-host.fixture.cjs && node frontend/tests/installed/cordis-lifecycle.cjs && node frontend/tests/installed/cordis-host.asar.cjs",
+    "start": "node -e \"console.error('Native desktop requires a complete package. Run npm run dist:dir first.'); process.exitCode = 1\"",
+    "prestart:legacy": "node tools/cordis-runtime.cjs --check",
+    "start:legacy": "electron electron/main.cjs",
+    "build:frontend": "npm --prefix frontend run build",
+    "build:backend:native": "node tools/build-native.cjs",
+    "test:desktop:resources": "node tools/bench-package-resources.cjs",
+    "test:backend:native": "node --test electron/backend-runtime.test.cjs && cargo test --manifest-path server-rs/Cargo.toml --release --locked",
+    "build:backend": "npm run build:backend:native",
+    "build:all": "npm run dist",
+    "dist": "powershell -NoProfile -ExecutionPolicy Bypass -File build-release.ps1",
+    "dist:dir": "powershell -NoProfile -ExecutionPolicy Bypass -File build-release.ps1 -DirectoryOnly",
+    "postinstall": "node tools/cordis-runtime.cjs --prepare && (electron-rebuild -f -w node-pty || echo electron-rebuild skipped)"
   },
   "devDependencies": {
+    "@electron/asar": "3.4.1",
     "electron": "^44.4.5",
     "electron-builder": "^26.15.3",
     "electron-rebuild": "^3.2.9"
@@ -27,21 +36,31 @@
     "productName": "chatcoder",
     "copyright": "Copyright © 2026 chatcoder",
     "directories": {
-      "output": "0.10.7",
+      "output": "0.10.8",
+      "app": "__use_npm_run_dist__",
       "buildResources": "electron/build"
     },
     "npmRebuild": false,
+    "beforePack": "./tools/run-desktop-builder.cjs",
+    "afterPack": "./tools/check-desktop-resources.cjs",
     "files": [
       "electron/*.cjs",
       "!electron/*.test.cjs",
       "!electron/*.harness.cjs",
       "electron/loading.html",
+      "electron/overlay.html",
       "electron/vendor/gsap.min.js",
+      "electron/vendor/NOTICE.md",
+      "electron/vendor/integrity.json",
+      "electron/vendor/package.json",
       "electron/vendor/node_modules/**/*",
+      "!electron/vendor/node_modules/.package-lock.json",
       "package.json",
       "node_modules/node-pty/**",
       "node_modules/koffi/**",
-      "node_modules/@hicccc77/electron-liquid-glass/**/*"
+      "node_modules/@hicccc77/electron-liquid-glass/**/*",
+      "!**/.[eE][nN][vV]*",
+      "!**/.[eE][nN][vV]*/**/*"
     ],
     "asarUnpack": [
       "node_modules/node-pty/**",
@@ -51,19 +70,23 @@
     "extraResources": [
       {
         "from": "client/dist",
-        "to": "frontend"
+        "to": "frontend",
+        "filter": ["**/*", "!**/.[eE][nN][vV]*", "!**/.[eE][nN][vV]*/**/*"]
       },
       {
         "from": "server/dist/chatcoder-server",
-        "to": "server/chatcoder-server"
+        "to": "server/chatcoder-server",
+        "filter": ["**/*", "!**/.[eE][nN][vV]*", "!**/.[eE][nN][vV]*/**/*"]
+      },
+      {
+        "from": "server/dist/chatcoder-native",
+        "to": "server/chatcoder-native",
+        "filter": ["chatcoder-server-rs.exe", "coverage.json"]
       },
       {
         "from": "server/dist/chatcoder-index-worker",
-        "to": "server/chatcoder-server"
-      },
-      {
-        "from": "server/.env",
-        "to": "server/chatcoder-server/.env"
+        "to": "server/chatcoder-server",
+        "filter": ["**/*", "!**/.[eE][nN][vV]*", "!**/.[eE][nN][vV]*/**/*"]
       },
       {
         "from": "CHANGELOG.md",

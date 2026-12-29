@@ -57,6 +57,8 @@ class Edit(Body):
     pinned: bool | None = None
     default_mode: Mode | None = None
     roles_config: RolesConfigIn | None = None
+    # 缺省保留旧客户端从 member.roles 补缺的行为。仅显式布尔值允许全量替换。
+    replace_role_owners: bool = Field(default=False, strict=True)
     add: list[Member] = Field(default_factory=list, max_length=2)
     update: list[Member] = Field(default_factory=list, max_length=3)
     order: list[Agent] | None = None
@@ -169,7 +171,12 @@ async def session_candidates(
 # ── 多账号额度、登录与切换接口 ──────────────────────────────────────────
 
 @router.get("/accounts")
-async def list_accounts(provider: Provider | None = None, refresh: bool = False):
+async def list_accounts(provider: Provider | None = None, refresh: bool = False, snapshot: bool = False):
+    if snapshot:
+        if refresh:
+            raise HTTPException(422, "快照和刷新不可同时请求")
+        from app.services.collaboration.account_snapshot import list_saved
+        return await list_saved(provider)
     return await accounts.list_accounts(provider=provider, refresh=refresh)
 
 
@@ -299,6 +306,11 @@ async def create(body: Create):
 
 @router.patch("/rooms/{room_id}")
 async def edit(room_id: int, body: Edit):
+    if body.replace_role_owners:
+        if body.roles_config is None or "role_owners" not in body.roles_config.model_fields_set:
+            raise HTTPException(422, "替换角色时需明确提交 role_owners")
+        if runtime.room_queues.get(room_id):
+            raise HTTPException(409, "请先清理排队消息")
     extra = await catalog.validate(body.add) if body.add else []
     updated = await catalog.validate(body.update) if body.update else []
     extra_roles = {m.agent: list(m.roles) for m in body.add if m.roles}
@@ -311,7 +323,7 @@ async def edit(room_id: int, body: Edit):
             raise HTTPException(404, "找不到会话")
         structural = bool(
             extra or updated or body.order is not None or body.remove
-            or body.reset_contexts or body.archived
+            or body.reset_contexts or body.archived or body.replace_role_owners
         )
         if structural and (
             room_id in runtime.active
@@ -363,6 +375,18 @@ async def edit(room_id: int, body: Edit):
                     contexts.pop(a, None)
         role_map = orchestrator.roles_map_sync(db)
         cfg_source = raw_roles_cfg if raw_roles_cfg is not None else getattr(room, "roles_config", None)
+        if body.replace_role_owners:
+            # 编辑器提交的是最终完整映射。旧角色不能从 members 反向填回。
+            owners = cfg_source["role_owners"]
+            planner = cfg_source.get("planner_agent")
+            present = {m["agent"] for m in members}
+            if any(k not in role_map or v not in present for k, v in owners.items()):
+                raise HTTPException(422, "角色或成员已变更，请重新选择")
+            if planner is not None and (
+                planner not in present or owners.get("planner", planner) != planner
+            ):
+                raise HTTPException(422, "规划负责人无效或不一致")
+            members = [dict(m, roles=[]) for m in members]
         norm_cfg, norm_members = orchestrator.normalize_roles_config(cfg_source, members, role_map)
         room.members = norm_members
         room.roles_config = norm_cfg

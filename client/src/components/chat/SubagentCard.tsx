@@ -4,6 +4,7 @@ import type { MessageOut } from "@chatcoder/shared";
 import { usePanelStore } from "../../store/panel";
 import { useChatStore } from "../../store/chat";
 import { IconAlertCircle, IconCheck, IconChevronRight } from "../icons";
+import { AgentPort, legacyExtras } from "../../plugins/TranscriptExtras";
 import { Tooltip } from "../ui";
 import { parseUtc } from "../../utils/time";
 import { useRunningTicker } from "./useRunningTicker";
@@ -117,6 +118,19 @@ export const SubagentCard = memo(function SubagentCard({ meta }: { meta: Subagen
     : errText
       ? `${meta.name}（${stopped ? "已停止" : "失败"}：${errText}）点击查看完整会话`
       : `${meta.name} · ${roleLabel}（点击查看完整会话）`;
+
+  if (!legacyExtras()) return (
+    <div className="tc-node tc-subagent">
+      <div className={"subagent-card wb-agent-slot" + (clickable ? " clickable" : "")}
+        data-tool-state={running ? "running" : failed ? "fail" : "done"}>
+        <SubagentAvatar role={role} running={running} />
+        <AgentPort title={displayTitle} role={roleLabel} tip={tip} stateClass={stateClass}
+          detail={secondLine} error={!!errText} shine={isActionShine} running={running} done={done} failed={failed}
+          status={durationText ? stateText+" · "+durationText : stateText}
+          open={clickable ? () => openSubagent(meta.agentId,meta.name) : undefined}/>
+      </div>
+    </div>
+  );
 
   return (
     <div className="tc-node tc-subagent">

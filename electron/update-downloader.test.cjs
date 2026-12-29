@@ -54,7 +54,9 @@ function startServer(buf, opts = {}) {
       if (opts.delayMs) setTimeout(pump, opts.delayMs);
       else if (ok) setImmediate(pump); else res.once("drain", pump);
     };
-    pump();
+    // 下载进度每 250ms 合并，确保快速本机也确实覆盖传输中途的取消。
+    if (opts.deferAfter && partial && start >= opts.deferAfter) setTimeout(pump, 320);
+    else pump();
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => {
     resolve({ server, stats, url: `http://127.0.0.1:${server.address().port}/f.exe`, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) });
@@ -95,8 +97,42 @@ test("基本：并行分块下载，内容与 sha512 一致，进度单调到 10
   } finally { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+for (const point of ["final", "verifying", "hashing"]) {
+  test("取消不可覆盖已有目标：" + point, async () => {
+    const s = await startServer(FILE);
+    const { dir, opts } = base();
+    try {
+      await prep(opts);
+      fs.mkdirSync(opts.partDir, { recursive: true });
+      fs.writeFileSync(opts.dest, "previous");
+      const part = path.join(opts.partDir, "f.exe.part");
+      fs.writeFileSync(part, FILE);
+      const done = Array.from({ length: Math.ceil(FILE.length / opts.chunkSize) }, (_, i) => i);
+      fs.writeFileSync(part + ".json", JSON.stringify({ size: FILE.length, sha512: SHA, chunkSize: opts.chunkSize, done }));
+      const ac = new AbortController();
+      let callbacks = 0;
+      await assert.rejects(downloadResumable({
+        ...opts, urls: [s.url], signal: ac.signal,
+        onProgress(p) { if (point === "final" && p.percent === 100 && ++callbacks === 2) ac.abort("cancel"); },
+        onPhase(p) {
+          if (p !== "verifying") return;
+          if (point === "verifying") ac.abort("cancel");
+          // hashFileSha512 已打开异步读取，此处依靠事件循环而非机器相关的延时。
+          if (point === "hashing") setImmediate(() => ac.abort("restart"));
+        },
+      }), (e) => e instanceof DownloadError && e.kind === "aborted" && e.reason === (point === "hashing" ? "restart" : "cancel"));
+      assert.equal(fs.readFileSync(opts.dest, "utf8"), "previous");
+      assert.ok(sameFile(part));
+      assert.deepEqual(JSON.parse(fs.readFileSync(part + ".json")).done, done);
+      const r = await downloadResumable({ ...opts, urls: [s.url] });
+      assert.equal(r.resumedBytes, FILE.length);
+      assert.ok(sameFile(opts.dest));
+    } finally { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+}
+
 test("断点续传：中途取消后再来，只补缺的块", async () => {
-  const s = await startServer(FILE, { delayMs: 1 });
+  const s = await startServer(FILE, { delayMs: 1, deferAfter: 6 * MiB });
   const { dir, opts } = base({ concurrency: 2 });
   try {
     const ac = new AbortController();

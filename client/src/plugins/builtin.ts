@@ -4,15 +4,11 @@ import { registerPlugin, applyStoredOverrides } from "./registry";
 import { Sidebar } from "../components/Sidebar";
 import { SettingsSidebar } from "../components/settings/SidebarShell";
 import { TitleBar } from "../components/TitleBar";
-import { MessageFlow } from "../components/chat/MessageFlow";
 import { ComposerBox } from "../components/chat/ComposerBox";
 import { EmptyState } from "../components/Workspace";
 import { RightPanel } from "../components/panel/RightPanel";
-import { ThinkingBlock } from "../components/chat/ThinkingBlock";
-import { ToolTree } from "../components/chat/ToolTree";
-import { SubagentCard } from "../components/chat/SubagentCard";
-import { PlanCard } from "../components/chat/PlanCard";
-import { CompactCard } from "../components/chat/CompactCard";
+
+import { MessageFlow, ThinkingBlock, ToolTree, SubagentCard, PlanCard, CompactCard } from "./DeferredMessages";
 
 let _registered = false;
 
@@ -32,5 +28,11 @@ export function registerBuiltinPlugins(): void {
   // plan-282-1421：内容卡片纳入插件体系（可整体替换计划卡/压缩卡实现）
   registerPlugin({ id: "builtin.plan-card", name: "计划卡", slot: "plan-card", description: "计划预览与确认卡片（方案确认 / 执行中 / 已完成）", builtin: true, replaceable: true, component: PlanCard });
   registerPlugin({ id: "builtin.compact-card", name: "压缩卡", slot: "compact-card", description: "上下文压缩块卡片（摘要 + 还原入口）", builtin: true, replaceable: true, component: CompactCard });
+  // 经典首页复用原版组件；只通过静态导入注册经过审阅的替代实现，先注册再读偏好。
+  registerPlugin({
+    id: "reviewed.classic-start", slot: "empty-state", name: "经典首页",
+    builtin: false, replaceable: true, component: EmptyState,
+    description: "保留项目选择、用量和输入框，隐藏首次使用引导与命令快捷操作。",
+  });
   applyStoredOverrides();
 }

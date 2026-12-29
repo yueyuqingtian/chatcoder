@@ -38,10 +38,20 @@ from app.auth.antigravity.token import resolve_endpoints as _agy_resolve_endpoin
 from app.core.config import settings
 from app.core.http_client import get_proxy_url
 from app.persistence.database import async_session_factory, run_write_locked
-from app.persistence.models.collaboration import CollaborationAccount, CollaborationAccountSecret, Room, Round
+from app.persistence.models.collaboration import CollaborationAccount, CollaborationAccountSecret
+from app.persistence.models.collaboration import Room as Room, Round as Round
 
 from . import account_secrets, catalog, cli
 from .job import now, preview
+from .quota_view import (
+    _compute_status as _compute_status,
+    _format_reset_epoch as _format_reset_epoch,
+    _normalize_agy_quota as _normalize_agy_quota,
+    _normalize_codex_quota as _normalize_codex_quota,
+    _parse_iso_epoch as _parse_iso_epoch,
+    _window_label as _window_label,
+)
+from .summary_view import build_resume_summary as build_resume_summary
 
 logger = logging.getLogger(__name__)
 
@@ -598,176 +608,6 @@ async def _kill_proc(proc: asyncio.subprocess.Process) -> None:
             proc.kill()
     with suppress(Exception):
         await asyncio.wait_for(proc.wait(), 2.0)
-
-
-def _format_reset_epoch(epoch_sec: int | float | None) -> str:
-    if not epoch_sec:
-        return ""
-    try:
-        dt = datetime.fromtimestamp(float(epoch_sec), tz=timezone.utc)
-        return dt.isoformat().replace("+00:00", "Z")
-    except (OSError, ValueError, OverflowError):
-        return ""
-
-
-def _parse_iso_epoch(raw: str | None) -> int | None:
-    if not raw:
-        return None
-    try:
-        s = raw.strip()
-        if s.endswith("Z"):
-            s = s[:-1] + "+00:00"
-        return int(datetime.fromisoformat(s).timestamp())
-    except ValueError:
-        return None
-
-
-def _compute_status(buckets: list[dict], ordinary_allowed: bool | None = None) -> tuple[str, int | None]:
-    pcts = [int(b["remaining_pct"]) for b in buckets if isinstance(b.get("remaining_pct"), (int, float))]
-    min_pct = min(pcts) if pcts else None
-    if ordinary_allowed is False or (min_pct is not None and min_pct <= 0):
-        return "exhausted", min_pct
-    if min_pct is not None and min_pct <= 15:
-        return "low", min_pct
-    return "ok", min_pct
-
-
-def _window_label(mins: int | None, fallback: str) -> tuple[str, str]:
-    if mins == 300:
-        return "5h", "5 小时窗口"
-    if mins == 10080:
-        return "weekly", "7 天周限额"
-    if mins and mins >= 1440:
-        days = round(mins / 1440)
-        return f"{days}d", f"{days} 天窗口"
-    if mins and mins >= 60:
-        hours = round(mins / 60)
-        return f"{hours}h", f"{hours} 小时窗口"
-    return fallback, fallback
-
-
-def _normalize_codex_quota(account_resp: dict, rate_resp: dict) -> dict:
-    account = account_resp.get("account") if isinstance(account_resp, dict) else None
-    email = str((account or {}).get("email") or "").strip()
-    plan_type = str(
-        (account or {}).get("planType")
-        or (rate_resp.get("rateLimits") or {}).get("planType")
-        or ""
-    ).strip()
-    rl = rate_resp.get("rateLimits") if isinstance(rate_resp, dict) else {}
-    if not isinstance(rl, dict):
-        rl = {}
-    ordinary_allowed = rate_resp.get("ordinaryUsageAllowed") if isinstance(rate_resp, dict) else None
-    buckets: list[dict] = []
-    for slot, default_id in (("primary", "5h"), ("secondary", "weekly")):
-        item = rl.get(slot)
-        if not isinstance(item, dict):
-            continue
-        used = item.get("usedPercent")
-        if used is None:
-            continue
-        used_int = max(0, min(100, round(float(used))))
-        rem_int = max(0, 100 - used_int)
-        win_key, win_label = _window_label(item.get("windowDurationMins"), default_id)
-        resets_at = item.get("resetsAt")
-        buckets.append(
-            dict(
-                id=f"codex:{slot}",
-                group="Codex",
-                label=win_label,
-                window=win_key,
-                remaining_pct=rem_int,
-                used_pct=used_int,
-                reset_at=_format_reset_epoch(resets_at),
-                reset_epoch=int(resets_at) if isinstance(resets_at, (int, float)) else None,
-            )
-        )
-    # 补充额外按模型区分的限额组（若有）
-    by_id = rate_resp.get("rateLimitsByLimitId") if isinstance(rate_resp, dict) else None
-    if isinstance(by_id, dict):
-        for limit_id, entry in by_id.items():
-            if not isinstance(entry, dict) or limit_id == rl.get("limitId"):
-                continue
-            limit_name = str(entry.get("limitName") or limit_id)
-            for slot in ("primary", "secondary"):
-                item = entry.get(slot)
-                if not isinstance(item, dict) or item.get("usedPercent") is None:
-                    continue
-                used_int = max(0, min(100, round(float(item["usedPercent"]))))
-                rem_int = max(0, 100 - used_int)
-                win_key, win_label = _window_label(item.get("windowDurationMins"), slot)
-                resets_at = item.get("resetsAt")
-                buckets.append(
-                    dict(
-                        id=f"codex:{limit_id}:{slot}",
-                        group=limit_name,
-                        label=f"{limit_name} · {win_label}",
-                        window=win_key,
-                        remaining_pct=rem_int,
-                        used_pct=used_int,
-                        reset_at=_format_reset_epoch(resets_at),
-                        reset_epoch=int(resets_at) if isinstance(resets_at, (int, float)) else None,
-                    )
-                )
-    status, min_pct = _compute_status(buckets, ordinary_allowed)
-    return dict(
-        status=status,
-        min_remaining_pct=min_pct,
-        ordinary_allowed=ordinary_allowed,
-        plan_type=plan_type,
-        email=email,
-        buckets=buckets,
-        credits=rl.get("credits"),
-        rate_limit_reached_type=rate_resp.get("rateLimitReachedType") if isinstance(rate_resp, dict) else None,
-        error="",
-    )
-
-
-def _normalize_agy_quota(usage_payload: dict, email: str = "") -> dict:
-    command = usage_payload.get("command") if isinstance(usage_payload, dict) else None
-    data = command.get("data") if isinstance(command, dict) else None
-    groups = data.get("groups") if isinstance(data, dict) else []
-    if not isinstance(groups, list):
-        groups = []
-    buckets: list[dict] = []
-    for group in groups:
-        if not isinstance(group, dict):
-            continue
-        gname = str(group.get("name") or "Antigravity")
-        members = group.get("buckets")
-        for b in members if isinstance(members, list) else []:
-            if not isinstance(b, dict):
-                continue
-            frac = b.get("remaining_fraction")
-            if not isinstance(frac, (int, float)) or isinstance(frac, bool) or not math.isfinite(frac):
-                continue
-            rem_int = max(0, min(100, round(frac * 100)))
-            win = str(b.get("window") or "")
-            win_cn = "5 小时窗口" if win == "5h" else "7 天周限额" if win == "weekly" else win
-            reset_raw = str(b.get("reset_time") or "")
-            buckets.append(
-                dict(
-                    id=str(b.get("id") or f"{gname}:{win}"),
-                    group=gname,
-                    label=f"{gname} · {win_cn}" if win_cn else gname,
-                    window=win,
-                    remaining_pct=rem_int,
-                    used_pct=max(0, 100 - rem_int),
-                    reset_at=reset_raw,
-                    reset_epoch=_parse_iso_epoch(reset_raw),
-                )
-            )
-    status, min_pct = _compute_status(buckets)
-    return dict(
-        status=status,
-        min_remaining_pct=min_pct,
-        ordinary_allowed=(min_pct is None or min_pct > 0),
-        plan_type="google_oauth",
-        email=email,
-        buckets=buckets,
-        credits=None,
-        error="",
-    )
 
 
 async def probe_codex_profile(profile_dir: Path) -> dict:
@@ -2011,109 +1851,3 @@ async def cancel_login(login_id: str) -> bool:
         await _kill_proc(session.proc)
     shutil.rmtree(session.temp_dir, ignore_errors=True)
     return True
-
-
-# ── 双模式续接摘要构造 ──────────────────────────────────────────────
-
-def build_resume_summary(
-    room: Room,
-    rounds: list[Round],
-    agent: str,
-    *,
-    round_id: int | None = None,
-) -> dict:
-    """plan-20261213-collab-v2：生成新对话续接的结构化任务执行摘要，尽量压缩上下文以降低新账号额度消耗。"""
-    ordered = sorted(rounds, key=lambda r: r.id)
-    target_round = (
-        next((r for r in ordered if r.id == round_id), None)
-        if round_id is not None
-        else (ordered[-1] if ordered else None)
-    )
-    has_original_context = bool((room.contexts or {}).get(agent))
-    if not target_round:
-        return dict(
-            has_original_context=has_original_context,
-            context_id=(room.contexts or {}).get(agent) or "",
-            round_id=None,
-            summary="请继续完成本协作会话中的当前任务。",
-            resume_prompt="账号已切换，请从上次中断处继续完成上述任务。",
-        )
-
-    parts: list[str] = [
-        "【任务续接摘要（已切换账号并在新对话中继续）】",
-        f"原始任务：\n{preview(target_round.prompt, 1200)}",
-    ]
-
-    # 若有前置历史轮次，压缩最近 2 轮目标与进展（包含曾因额度中断的原始任务）
-    earlier = [r for r in ordered if r.id < target_round.id][-2:]
-    if earlier:
-        hist_lines: list[str] = []
-        for r in earlier:
-            replies = [
-                f"{catalog.NAMES.get(j.get('agent', ''), j.get('agent', ''))}({j.get('state', '')})：{preview(j.get('text', ''), 240)}"
-                for j in (r.jobs or [])
-                if j.get("text")
-            ]
-            suffix = "；".join(replies) if replies else "无文本产出"
-            hist_lines.append(f"- 历史轮 #{r.id}（{preview(r.prompt, 200)}）：{suffix}")
-        if hist_lines:
-            parts.append("前期任务与背景：\n" + "\n".join(hist_lines))
-
-    # 若本轮是规划编排模式，附带计划进度
-    plan = getattr(target_round, "plan", None)
-    if isinstance(plan, dict) and plan.get("steps"):
-        step_lines: list[str] = []
-        for idx, step in enumerate(plan["steps"], 1):
-            st = step.get("status") or "pending"
-            role_label = step.get("role_name") or step.get("role_key") or ""
-            ag_name = catalog.NAMES.get(step.get("agent", ""), step.get("agent", ""))
-            step_lines.append(
-                f"{idx}. [{st}] {step.get('title', '')}（{role_label} · {ag_name}）"
-            )
-        parts.append("协作执行计划进度：\n" + "\n".join(step_lines))
-
-    # 汇总本轮已完成与中断进展、改动文件
-    completed_notes: list[str] = []
-    interrupted_notes: list[str] = []
-    touched_files: dict[str, None] = {}
-    for j in target_round.jobs or []:
-        ag = j.get("agent", "")
-        ag_label = catalog.NAMES.get(ag, ag)
-        role_tag = f"（{j['role_name']}）" if j.get("role_name") else ""
-        for fc in j.get("file_changes") or []:
-            p = fc.get("path") if isinstance(fc, dict) else None
-            if p:
-                touched_files[str(p)] = None
-        for p in j.get("files") or []:
-            if p:
-                touched_files[str(p)] = None
-        if j.get("state") == "done":
-            completed_notes.append(f"- {ag_label}{role_tag} 已完成：{preview(j.get('text', ''), 600)}")
-        elif ag == agent or j.get("state") in ("failed", "stopped", "queued"):
-            tool_count = len(j.get("tools") or [])
-            partial = preview(j.get("text", ""), 500)
-            err = preview(j.get("error", ""), 200)
-            detail = f"已执行 {tool_count} 次工具"
-            if err:
-                detail += f"，中断原因：{err}"
-            if partial:
-                detail += f"\n  已产出内容：{partial}"
-            interrupted_notes.append(f"- {ag_label}{role_tag}（状态：{j.get('state')}）：{detail}")
-
-    if completed_notes:
-        parts.append("本轮已完成阶段：\n" + "\n".join(completed_notes))
-    if touched_files:
-        parts.append("工作区已涉及文件：\n" + "\n".join(f"- {p}" for p in list(touched_files)[:24]))
-    if interrupted_notes:
-        parts.append("中断位置与待续接情况：\n" + "\n".join(interrupted_notes))
-
-    parts.append(
-        "续接要求：\n请先快速核实当前工作区已落盘的文件状态，避免重复已完成的工作，接着从中断处完成剩余开发、验证并汇总最终结果。"
-    )
-    return dict(
-        has_original_context=has_original_context,
-        context_id=(room.contexts or {}).get(agent) or "",
-        round_id=target_round.id,
-        summary="\n\n".join(parts),
-        resume_prompt="账号已切换，请核实当前状态并从上次中断处继续完成上述任务。",
-    )

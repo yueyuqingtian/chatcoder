@@ -10,6 +10,7 @@ import * as timeline from "../src/components/chat/timeline";
 import * as toolLabels from "../src/components/chat/toolLabels";
 import * as subagentRole from "../src/components/chat/subagentRole";
 import * as time from "../src/utils/time";
+import * as duration from "../../frontend/src/core/workDuration";
 import type { TurnGroup as TurnGroupComponent } from "../src/components/chat/TurnGroup";
 
 type Props = ComponentProps<typeof TurnGroupComponent>;
@@ -17,13 +18,17 @@ const require = createRequire(import.meta.url);
 const empty = () => null;
 const childrenView = ({ children }: { children: ReactNode }) => children;
 let expanded = false;
-const state = { requestRollbackPreview: empty, turns: [], subagentMeta: {}, thinkingBuffers: {}, turnChanges: {} };
+const state = { requestRollbackPreview: empty, turns: [] as { id: number; started_at: string; completed_at: string }[], subagentMeta: {}, thinkingBuffers: {}, turnChanges: {} };
 // plan-20261116-subagent-collapse：隔离插件内容，保留真实轮次分段、折叠容器及 React hooks，验证用户实际看到的顺序。
 const dependencies: Record<string, unknown> = {
+  "../../plugins/MessageActionsPort":{nativeActions:false},
+  "./convoScope":{useFlowValue:(selector:(s:typeof state)=>unknown)=>selector(state)},
+  "./SideRollback":{useRollbackPreview:()=>state.requestRollbackPreview},
   "./timeline": timeline,
   "./toolLabels": toolLabels,
   "./subagentRole": subagentRole,
   "../../utils/time": time,
+  "../../../../frontend/src/core/workDuration": duration,
   "../../store/chat": { useChatStore: (selector: (s: typeof state) => unknown) => selector(state) },
   "../../store/flowExpand": { dropFlowExpand: empty, turnCollapseKey: String, subagentCollapseKey: String,
     useTurnCollapse: (_key: string, collapsed: boolean) => [expanded ? false : collapsed, empty] },
@@ -60,6 +65,7 @@ function loadView<T>(fileName: string): T {
   return componentModule.exports;
 }
 dependencies["./ChatCollapse"] = loadView("ChatCollapse.tsx");
+dependencies["./TurnGroup.shared"] = loadView("TurnGroup.shared.tsx");
 const { TurnGroup } = loadView<{ TurnGroup: typeof TurnGroupComponent }>("TurnGroup.tsx");
 
 const msg = (id: number, type: string, content: Record<string, unknown>): MessageOut => ({
@@ -113,4 +119,7 @@ for (const tool of ["spawn_subagent", "SubAgentAsync", "resume_subagent"]) {
     assert.doesNotMatch(workflowHtml, /子代理：/, "相邻工作流不能让子代理逃出折叠");
   }
 }
+// 同一实际折叠入口使用真实计时函数，不把长期会话显示成五六位分钟数。
+state.turns.push({ id: 10, started_at: "2026-12-11T03:00:00Z", completed_at: "2026-12-14T06:15:22Z" });
+assert.match(render([before, final]), /3 天 3 小时/, "长会话仍保留可读的工作时长");
 console.log("通过：子代理派发/别名/续跑与失败调用随过程折叠，展开时序、纯子代理轮、运行与异常状态、工作流常显均正常");

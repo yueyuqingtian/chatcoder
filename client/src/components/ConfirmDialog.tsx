@@ -1,5 +1,6 @@
 /** ConfirmDialog（plan-282-1416：内部迁移到 ui/Dialog，对外 API 不变）
  *  统一确认框的排版与退场动画；危险操作走 btn-danger。 */
+import type { RefObject } from "react";
 import { Dialog } from "./ui/Dialog";
 
 interface ConfirmDialogProps {
@@ -9,6 +10,7 @@ interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   /** plan-20261014-fix4：执行中——两个按钮禁用、确认按钮换为 busyLabel，关闭（Esc / 点外部）不生效 */
   busy?: boolean;
   busyLabel?: string;
@@ -18,11 +20,12 @@ interface ConfirmDialogProps {
 
 export function ConfirmDialog({
   open, title, message, confirmLabel = "确认", cancelLabel = "取消", danger = false,
-  busy = false, busyLabel, onConfirm, onCancel,
+  busy = false, busyLabel, onConfirm, onCancel, returnFocusRef,
 }: ConfirmDialogProps) {
   return (
     <Dialog
       open={open}
+      returnFocusRef={returnFocusRef}
       onClose={busy ? () => {} : onCancel}
       width={400}
       title={title}

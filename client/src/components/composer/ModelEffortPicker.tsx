@@ -1,3 +1,5 @@
+import { EffortCaption,ModelOptions,ProviderOptions } from "../../plugins/ComposerMenuModels";
+import { oldMenus } from "../../plugins/ComposerMenuFloats";
 /** 模型 · 思考深度合并选择（plan-20261025-composer，参考图1 / 图2）。
  *
  * 触发器是纯文字「模型名 档位 ⌄」（不带图标），紧挨发送按钮；点开一个浮层就能看全「用哪个模型、想多深」：
@@ -20,6 +22,7 @@ import {
   buildModelGroups, CreditsBadge, ModelTagBadges, openModelSettings, providerKindLabel, useWorkbuddyCredits, type ModelGroup,
 } from "../chat/modelGroups";
 import { effortLabel, sortEfforts } from "./modeMeta";
+import { useUiStore } from "../../store/ui";
 
 /** 在 root 内的可聚焦条目间按方向移动焦点（首尾循环） */
 function moveFocus(root: HTMLElement, dir: 1 | -1, selector: string) {
@@ -43,6 +46,10 @@ export function ModelEffortPicker({ models, value, onChange, open, onToggle, onC
   /** 滑块越过档位即回报（拖动中实时调用，浮层保持打开、可一路拖下去） */
   onEffortChange: (e: string) => void;
 }) {
+  const legacy=oldMenus();
+  const en = useUiStore((s) => s.language === "en");
+  const labelFor = (value?: string | null) => en ? (value ?? "Default") : effortLabel(value);
+  const effortName = en ? "Reasoning effort" : "思考深度";
   const btnRef = useRef<HTMLButtonElement>(null);
   const provRowRef = useRef<HTMLButtonElement>(null);
   /** 主浮层内容盒：供应商列表以它为锚贴边展开 */
@@ -125,12 +132,14 @@ export function ModelEffortPicker({ models, value, onChange, open, onToggle, onC
   }, [provOpen]);
 
   const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if(e.nativeEvent.isComposing||e.keyCode===229)return;
     // 滑块拇指自己消费方向键（调档位）；二级的按键在它自己那里处理并停止冒泡
     if (e.defaultPrevented || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
     e.preventDefault();
     moveFocus(e.currentTarget, e.key === "ArrowDown" ? 1 : -1, ".pop-item, .ui-step-thumb");
   };
   const onSubKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if(e.nativeEvent.isComposing||e.keyCode===229)return;
     // 列表翻到主浮层左侧时，「返回」方向随之对调
     const back = e.currentTarget.getAttribute("data-side") === "left" ? "ArrowRight" : "ArrowLeft";
     if (e.key === back) { e.preventDefault(); e.stopPropagation(); closeProv(true); return; }
@@ -150,15 +159,15 @@ export function ModelEffortPicker({ models, value, onChange, open, onToggle, onC
     return <CreditsBadge value={credits[pid]} busy={!!busy[pid]} onRefresh={() => void refresh(pid)} />;
   };
 
+  const modelAction = groups.length === 0 ? (en ? "Set up model" : "配置模型") : en ? "Choose model" : "选择模型";
   const tip = (activeModel
-    ? `模型：${activeModel.provider_name ? `${activeModel.provider_name}/` : ""}${activeModel.name}`
-    : groups.length === 0 ? "配置模型" : "选择模型")
-    + (supportsReasoning ? ` · 思考深度：${effortLabel(effort)}` : "");
+    ? (en ? "Model: " : "模型：") + (activeModel.provider_name ? activeModel.provider_name + "/" : "") + activeModel.name
+    : modelAction) + (supportsReasoning ? " · " + effortName + (en ? ": " : "：") + labelFor(effort) : "");
 
   const manageItem = (
     <button type="button" className="pop-item" onClick={() => { onClose(); openModelSettings(); }}>
       <span className="pop-item-icon"><IconSliders size={15} /></span>
-      <span className="pop-item-title">管理模型</span>
+      <span className="pop-item-title">{en ? "Manage models" : "管理模型"}</span>
     </button>
   );
 
@@ -182,8 +191,8 @@ export function ModelEffortPicker({ models, value, onChange, open, onToggle, onC
             (box.querySelector<HTMLElement>(".cc-mp-model.is-selected") ?? box.querySelector<HTMLElement>(".pop-item"))?.focus();
           }}
         >
-          <span className="cc-model-name">{activeModel?.name ?? (groups.length === 0 ? "配置模型" : "选择模型")}</span>
-          {supportsReasoning && <span className="cc-model-effort">{effortLabel(effort)}</span>}
+          <span className="cc-model-name">{activeModel?.name ?? modelAction}</span>
+          {supportsReasoning && <span className="cc-model-effort">{labelFor(shownEffort)}</span>}
           <IconChevronDown size={12} className="cc-chip-caret" />
         </button>
       </Tooltip>
@@ -194,14 +203,14 @@ export function ModelEffortPicker({ models, value, onChange, open, onToggle, onC
         side="top"
         align="end"
         gap={6}
-        aria-label="模型与思考深度"
+        aria-label={en ? "Model and reasoning effort" : "模型与思考深度"}
         ignoreRefs={mainIgnore}
         onKeyDown={onMenuKey}
       >
         <div ref={mainBoxRef} className="cc-model-pop">
           {!shown ? (
             <>
-              <Empty size="sm" title="暂无可用模型" desc="请先在设置中添加供应商与模型" />
+              <Empty size="sm" title={en ? "No models yet" : "暂无可用模型"} desc={en ? "Add a provider and model in Settings." : "请先在设置中添加供应商与模型"} />
               <div className="pop-sep" />
               {manageItem}
             </>
@@ -233,12 +242,13 @@ export function ModelEffortPicker({ models, value, onChange, open, onToggle, onC
                   align="start"
                   gap={6}
                   role="menu"
-                  aria-label="选择供应商"
+                  aria-label={en ? "Choose provider" : "选择供应商"}
                   closeOnOutside={false}
                   onKeyDown={onSubKey}
                 >
                   <div ref={subBoxRef} className="cc-prov-pop">
-                    <div className="pop-scroll cc-prov-list">
+                    {!legacy?<ProviderOptions groups={groups} shown={shown} en={en} credits={credits} busy={busy}
+                      refresh={pid=>void refresh(pid)} pick={pickProv}/>:<div className="pop-scroll cc-prov-list">
                       {groups.map((g) => {
                         const on = g.name === shown.name;
                         return (
@@ -257,7 +267,7 @@ export function ModelEffortPicker({ models, value, onChange, open, onToggle, onC
                           </button>
                         );
                       })}
-                    </div>
+                    </div>}
                     <div className="pop-sep" />
                     {manageItem}
                   </div>
@@ -265,8 +275,9 @@ export function ModelEffortPicker({ models, value, onChange, open, onToggle, onC
               </div>
 
               <div className="pop-sep" />
-              <div className="pop-label">模型</div>
-              <div className="pop-scroll cc-mp-models" role="listbox" aria-label="模型">
+              <div className="pop-label">{en ? "Model" : "模型"}</div>
+              {!legacy?<ModelOptions group={shown} selected={value} en={en} pick={id=>{onChange(id);onClose();}}/>:
+              <div className="pop-scroll cc-mp-models" role="listbox" aria-label={en ? "Model" : "模型"}>
                 {shown.models.map((m) => {
                   const on = m.id === value;
                   return (
@@ -284,7 +295,7 @@ export function ModelEffortPicker({ models, value, onChange, open, onToggle, onC
                     </button>
                   );
                 })}
-              </div>
+              </div>}
             </>
           )}
 
@@ -292,21 +303,23 @@ export function ModelEffortPicker({ models, value, onChange, open, onToggle, onC
             <>
               <div className="pop-sep" />
               <div className="cc-mp-effort">
-                <Tooltip content="深度越高，推理越充分、回答越周全，但耗时与用量也更多" side="top">
+                {!legacy?<EffortCaption label={effortName} value={labelFor(shownEffort)}
+                  hint={en?"More reasoning can take longer and use more tokens.":"深度越高，推理越充分、回答越周全，但耗时与用量也更多"}/>:
+                <Tooltip content={en ? "More reasoning can take longer and use more tokens." : "深度越高，推理越充分、回答越周全，但耗时与用量也更多"} side="top">
                   <div className="cc-mp-effort-head">
-                    <span className="cc-mp-effort-title">思考深度</span>
+                    <span className="cc-mp-effort-title">{effortName}</span>
                     {/* key 随档位变化重挂载，档位名从下方轻轻升起 */}
-                    <span className="cc-mp-effort-value" key={shownEffort ?? ""}>{effortLabel(shownEffort)}</span>
+                    <span className="cc-mp-effort-value" key={shownEffort ?? ""}>{labelFor(shownEffort)}</span>
                   </div>
-                </Tooltip>
+                </Tooltip>}
                 <StepSlider
-                  steps={efforts.map((e) => ({ key: e, label: effortLabel(e) }))}
+                  steps={efforts.map((e) => ({ key: e, label: labelFor(e) }))}
                   index={sliderIdx}
                   onIndexChange={(i) => { const e = efforts[i]; if (e && e !== effort) onEffortChange(e); }}
                   disabled={efforts.length <= 1}
                   showLabels={false}
                   flowAtMax
-                  aria-label="思考深度"
+                  aria-label={effortName}
                 />
               </div>
             </>

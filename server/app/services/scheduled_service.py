@@ -118,20 +118,17 @@ def _parse_field(raw: str, lo: int, hi: int, names: dict[str, int] | None, label
             else:
                 raise CronParseError(f"{label} 字段无法解析: {part!r}")
 
-            if start > end:
-                # 允许环绕写法（如 dow "6-1" 表示周六到周一）
-                wrapped = set()
-                cur = start
-                while cur != end:
-                    wrapped.add(_norm(cur, lo, hi))
-                    cur = _norm(cur + 1, lo, hi)
-                wrapped.add(_norm(end, lo, hi))
-                values |= wrapped
-                continue
-
-        if start < lo or end > hi:
+        if not (lo <= start <= hi and lo <= end <= hi):
             raise CronParseError(f"{label} 字段越界 [{lo},{hi}]: {part!r}")
-        values.update(range(start, end + 1, step))
+        if start > end:
+            # 端点先验界，环绕分解为两个有界片段。周日的 7 不能和 0 重复计入步长。
+            top = 6 if (lo, hi) == (0, 7) else hi
+            if start == 7 and top == 6:
+                start = 0
+            wrapped = [*range(start, top + 1), *range(lo, end + 1)] if start > end else list(range(start, end + 1))
+            values.update(wrapped[::step])
+        else:
+            values.update(range(start, end + 1, step))
 
     if not values:
         raise CronParseError(f"{label} 字段无有效取值: {raw!r}")

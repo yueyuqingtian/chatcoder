@@ -189,7 +189,7 @@ function loadWillAttachHandler(expectedPreloadPath) {
   assert.match(source.slice(at, at + 100), /hardenWebviewAttach/, "主窗口应绑定共用加固函数");
   // plan-20261116-review-fixes：线上钩子已抽为具名函数，仍提取真实实现而不复制规则。
   const functionAt = source.indexOf("function hardenWebviewAttach(");
-  const paramsStart = source.indexOf("(_event, webPreferences, params)", functionAt);
+  const paramsStart = source.indexOf("(event, webPreferences, params)", functionAt);
   assert.ok(functionAt >= 0 && paramsStart > functionAt, "找不到共用加固函数");
   const braceStart = source.indexOf("{", paramsStart);
   let depth = 0;
@@ -207,7 +207,10 @@ function loadWillAttachHandler(expectedPreloadPath) {
   const injectAt = fnSource.indexOf("webPreferences.preload = MICROAPP_PRELOAD_PATH;");
   assert.ok(delAt >= 0 && injectAt > delAt, "必须先 delete 再条件注入");
 
-  const handler = new Function("MICROAPP_PRELOAD_PATH", "logErr", "return (" + fnSource + ");")(expectedPreloadPath, () => {});
+  // 使用隔离窗口，不绑定实际用户的 Electron 实例。
+  const handler = vm.runInNewContext("(" + fnSource + ")", {
+    MICROAPP_PRELOAD_PATH: expectedPreloadPath, logErr() {}, mainWindow: { webContents: {} }, path, __dirname,
+  });
   return { handler, fnSource };
 }
 
@@ -559,7 +562,7 @@ test("preload.cjs：暴露 onMicroappHostRequest / microappHostReply / microappH
       if (mod === "os") return { userInfo: () => ({ username: "tester" }) };
       throw new Error("preload.cjs 意外 require(" + mod + ")");
     },
-    process: { platform: "win32" },
+    process: { platform: "win32", argv: [] },
     console,
   };
   const source = fs.readFileSync(path.join(__dirname, "preload.cjs"), "utf8");

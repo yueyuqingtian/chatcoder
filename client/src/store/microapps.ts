@@ -12,8 +12,14 @@
 import { create } from "zustand";
 import { api, type MicroAppOut } from "../api/client";
 
+type MicroWrite={kind:"import"|"install"|"remove";key:string};
+
 interface MicroAppsState {
+  /** 市场、文件选择器和已安装页共用的一次本机变更，不随路由或弹层销毁。 */
+  operation:MicroWrite|null;
   items: MicroAppOut[];
+  /** 与清单同一次响应，不为查看库目录再读取全量条目。 */
+  libraryRoot: string;
   /** 是否已成功取过一次（失败不算，下次进菜单会重试） */
   loaded: boolean;
   loading: boolean;
@@ -27,39 +33,82 @@ interface MicroAppsState {
   resolve: (appId: string) => MicroAppOut | undefined;
 }
 
-export const useMicroAppsStore = create<MicroAppsState>((set, get) => ({
+export const useMicroAppsStore = create<MicroAppsState>((_set, get) => ({
+  operation:null,
   items: [],
+  libraryRoot: "",
   loaded: false,
   loading: false,
   loadedAt: 0,
 
   load: async (force = false) => {
-    const { loaded, loading } = get();
-    if (loading || (loaded && !force)) return;
-    set({ loading: true });
-    try {
-      // plan-693-2868（P4）：`GET /api/microapps` 返回 `{apps, count, root}` 而不是裸数组。
-      // 旧写法按数组取用，`Array.isArray(apps)` 恒为 false → 清单永远是空（静默假空态）。
-      const res = await api.listMicroApps();
-      set({
-        items: Array.isArray(res?.apps) ? res.apps : [],
-        loaded: true, loading: false, loadedAt: Date.now(),
-      });
-    } catch {
-      // 后端不可用：**不记 loaded**（plan-693-2868 回归修复）——桌面端冷启动时首次挂载常常
-      // 撞上后端还没就绪，此前在这里写 loaded: true 等于把「拉取失败」记成「取过且为空」，
-      // 之后新建 / 安装的微应用要重启应用才出现在菜单里。保持 false，下次进菜单自动重试；
-      // 清单也清空：与「取过但确实没有应用」保持同一份口径，避免残留旧列表。
-      set({ items: [], loaded: false, loading: false });
-    }
+    if (!force && get().loaded && !get().loading) return;
+    // 菜单保持旧的静默失败约定。市场和设置直接读严格回执，不把失败当成“空库”。
+    await reloadMicroApps(force).catch(()=>undefined);
   },
 
   refreshIfStale: async (ttlMs = 3000) => {
     const { loaded, loadedAt } = get();
     // 刚拉过就不重复：`/` 菜单一开一关很轻，但后端每次都要扫一遍磁盘库（§6.5 的 list 实现）
     if (loaded && Date.now() - loadedAt < ttlMs) return;
-    await get().load(true);
+    // TTL 命中请求只共享当前批次；真正写后复核才强制开启新批次。
+    await reloadMicroApps().catch(()=>undefined);
   },
 
   resolve: (appId) => get().items.find((m) => m.appId === appId),
 }));
+
+/** 同一窗口的入口必须原子互斥；旧操作的 finally 不可释放新操作。 */
+export function beginMicroWrite(kind:MicroWrite["kind"],key:string){
+  if(useMicroAppsStore.getState().operation)return;
+  const lease={kind,key};
+  useMicroAppsStore.setState({operation:lease});
+  return ()=>{
+    if(useMicroAppsStore.getState().operation===lease)useMicroAppsStore.setState({operation:null});
+  };
+}
+
+let epoch=0;
+let active:Promise<MicroAppOut[]>|undefined;
+
+/** 同一批只读共享一个请求。写入后的强制复核不能被早于写入的慢回包覆盖。 */
+export function reloadMicroApps(fresh=false):Promise<MicroAppOut[]>{
+  if(active&&!fresh)return active;
+  const ticket=++epoch;
+  const data=async()=>{
+    try{
+      const result=await api.listMicroApps();
+      if(ticket!==epoch)return newest();
+      // 旧的无微应用环境可能只返回空数组。非空裸数组和有问题的条目不能当作有效回执。
+      const prior:unknown=result;
+      const oldEmpty=Array.isArray(prior)&&!prior.length||prior!=null&&typeof prior==="object"
+        &&!("apps" in prior)&&"items" in prior&&Array.isArray(prior.items)&&!prior.items.length;
+      const items=oldEmpty?[]:result?.apps;
+      if(!Array.isArray(items)||items.some(m=>typeof m?.appId!=="string"||!m.appId.trim()
+        ||typeof m.version!=="string"||!m.version.trim()))throw Error("微应用列表格式不完整");
+      const libraryRoot=typeof result?.root==="string"?result.root:"";
+      useMicroAppsStore.setState({items,libraryRoot,loaded:true,loading:false,loadedAt:Date.now()});
+      return items;
+    }catch(error){
+      if(ticket!==epoch)return newest();
+      useMicroAppsStore.setState({items:[],libraryRoot:"",loaded:false,loading:false,loadedAt:0});
+      throw error;
+    }finally{
+      if(ticket===epoch)active=undefined;
+    }
+  };
+  const task=active=Promise.resolve().then(data);
+  useMicroAppsStore.setState({loading:true});
+  return task;
+}
+
+async function newest(){
+  if(active)return active;
+  const store=useMicroAppsStore.getState();
+  if(!store.loaded)throw Error("未能刷新微应用列表");
+  return store.items;
+}
+
+export function installedVersion(rows:readonly MicroAppOut[],appId:string,version:string){
+  return rows.some(row=>row.appId===appId&&(row.version===version||row.installedVersions?.includes(version)));
+}

@@ -16,7 +16,7 @@
  */
 "use strict";
 
-const { app, BrowserWindow, ipcMain, screen, dialog, net, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, dialog, net, session, shell } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -126,6 +126,8 @@ const DEFAULT_PREF = {
 
 let pref = null;
 let petWindow = null;
+let petDestroyTimer = null;
+let nativePetBirth = null;
 let interactive = false;
 /** plan-387-1825 A3：最近一次渲染层心跳时间戳（渲染层常驻心跳每 1s 上报一次）。
  *  休眠唤醒后渲染进程可能被系统冻结、轮询停摆，超过阈值未收到心跳即由主进程主动重放窗口状态。 */
@@ -388,34 +390,78 @@ function listInstalled() {
 // ─────────────────────────── 图库与下载 ───────────────────────────
 
 /** 读取/刷新 petdex 图库清单（24h 缓存；force=true 强制刷新；失败回落缓存） */
+// plan-fix21-1 图库使用独立会话，避免工作台本地接口的鉴权头和网络限制影响公开资源。
+async function petFetch(url) {
+  const u=new URL(url);
+  if(url!==PETDEX_MANIFEST_URL && (u.origin!=="https://assets.petdex.dev" || !u.pathname.startsWith("/pets/") || u.username || u.password))
+    throw Error("宠物资源地址无效");
+  const signal=AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+  // plan-fix21-1 使用独立分区会话，绕过 defaultSession 的本地工作台 webRequest 拦截，同时继承系统代理。
+  const petSession = session.fromPartition("petdex-public");
+  return petSession.fetch(url,{signal,redirect:"follow",credentials:"omit",referrerPolicy:"no-referrer"});
+}
+
+function validCatalog(data){
+  if(!data||!Array.isArray(data.pets)||data.pets.length>10000)return false;
+  const slugs=new Set();
+  return data.pets.every(p=>{
+    if(!p||typeof p.slug!=="string"||!p.slug||p.slug!==safeSlug(p.slug)||slugs.has(p.slug))return false;
+    slugs.add(p.slug);
+    return ["displayName","kind","submittedBy","spritesheetUrl","petJsonUrl"].every(k=>p[k]==null||typeof p[k]==="string");
+  });
+}
+async function readCatalog(res){
+  const limit=4*1024*1024;
+  if(Number(res.headers.get("content-length"))>limit||!res.body)throw Error("图库目录体积或内容异常");
+  const reader=res.body.getReader(),chunks=[];
+  let size=0;
+  try{
+    for(;;){const {done,value}=await reader.read();if(done)break;
+      size+=value.byteLength;
+      if(size>limit){await reader.cancel();throw Error("图库目录超过大小限制");}
+      chunks.push(Buffer.from(value));
+    }
+  }finally{reader.releaseLock();}
+  let data;
+  try{data=JSON.parse(Buffer.concat(chunks,size).toString("utf8"));}catch{throw Error("图库目录不是有效 JSON");}
+  if(!validCatalog(data))throw Error("图库目录格式不兼容");
+  return data;
+}
+
 async function fetchManifest(force) {
   const file = manifestCacheFile();
   let cached = null;
-  try { cached = JSON.parse(fs.readFileSync(file, "utf8")); } catch { cached = null; }
-  if (!force && cached && Array.isArray(cached.pets) && Date.now() - (cached.at || 0) < MANIFEST_TTL_MS) {
+  try { if(fs.statSync(file).size<=4*1024*1024)cached=JSON.parse(fs.readFileSync(file,"utf8")); } catch { cached = null; }
+  if(!validCatalog(cached)||!Number.isSafeInteger(cached.at)||cached.at<=0||cached.at>Date.now())cached=null;
+  // Prior versions cached malformed responses as an empty catalog. Retry those once upgraded.
+  if (!force && cached && (cached.validated===1||cached.pets.length) && Date.now() - cached.at < MANIFEST_TTL_MS) {
     return { ...cached, fromCache: true };
   }
   try {
-    const res = await net.fetch(PETDEX_MANIFEST_URL, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+    const res = await petFetch(PETDEX_MANIFEST_URL);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const pets = Array.isArray(data.pets) ? data.pets : [];
-    const cache = { at: Date.now(), total: Number(data.total) || pets.length, pets };
+    const data=await readCatalog(res);
+    const pets=data.pets;
+    const cache={validated:1,at:Date.now(),total:Number.isSafeInteger(data.total)&&data.total>=pets.length?data.total:pets.length,pets};
     try { fs.writeFileSync(file, JSON.stringify(cache)); } catch { /* 缓存写失败不影响本次结果 */ }
     return { ...cache, fromCache: false };
   } catch (e) {
-    if (cached && Array.isArray(cached.pets)) {
-      log("图库拉取失败，回落本地缓存:", e && e.message);
-      return { ...cached, fromCache: true, stale: true, error: String(e && e.message) };
+    const reason=String(e?.message||"");
+    const failure=/^HTTP [1-5][0-9]{2}$/.test(reason)?"图库服务返回 "+reason:
+      reason.startsWith("图库目录")?reason:/timeout|timed out/i.test(reason)?"图库连接超时":"无法连接公开图库";
+    if(cached&&(cached.validated===1||cached.pets.length)){
+      return {...cached,fromCache:true,stale:true,error:failure+"；显示上次成功的缓存"};
     }
-    throw e;
+    // Structured error survives IPC sanitization; never represent a failed request as an empty success.
+    return {total:0,pets:[],fromCache:false,stale:false,error:failure};
+
   }
 }
 
 /** 下载到目标路径：带超时与重试，先写 .tmp 再原子 rename */
 async function downloadFile(url, dest, attempt = 0) {
   try {
-    const res = await net.fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+    const res = await petFetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > MAX_SPRITE_BYTES) throw new Error(`文件超过 ${Math.round(MAX_SPRITE_BYTES / 1024 / 1024)}MB 上限`);
@@ -437,6 +483,7 @@ async function installPet(slugRaw) {
   const slug = safeSlug(slugRaw);
   if (!slug) throw new Error("宠物标识不合法");
   const man = await fetchManifest(false);
+  if(man.error&&!man.fromCache)throw Error(man.error);
   const item = man.pets.find((p) => p.slug === slug);
   if (!item) throw new Error("图库中不存在该宠物（可尝试刷新图库）");
   if (!item.spritesheetUrl || !item.petJsonUrl) throw new Error("该宠物缺少下载地址");
@@ -658,9 +705,10 @@ function cursorOverPet() {
 }
 
 /** 唤醒 / 解锁后的窗口状态重放（不依赖渲染层） */
-function handleSystemResume() {
-  if (!petWindow || petWindow.isDestroyed()) return;
-  endInteraction(false); // 唤醒时不可能还按着鼠标：清掉可能残留的拖拽循环
+function handleSystemResume(owner) {
+  if (!petWindow || petWindow.isDestroyed() || (ctx.nativeHost && !liveNativePet(owner))) return;
+  // 正常唤醒保留本窗口已调整的缩放，旧窗口的唤醒票据不能收尾新手势。
+  endInteraction(false, owner);
   // ① 可见性兜底：偏好要求显示但窗口不可见时恢复（不抢焦点）
   try {
     if (pref.enabled && pref.visible !== false && !petWindow.isVisible()) petWindow.showInactive();
@@ -709,7 +757,13 @@ function registerSystemRecovery() {
   let timer = null;
   const schedule = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; handleSystemResume(); }, 500);
+    const owner = nativePetBirth;
+    const scheduled = setTimeout(() => {
+      if (timer !== scheduled) return;
+      timer = null;
+      handleSystemResume(owner);
+    }, 500);
+    timer = scheduled;
   };
   if (powerMonitor && typeof powerMonitor.on === "function") {
     powerMonitor.on("resume", schedule);
@@ -776,8 +830,20 @@ function sendDragDir(dir) {
   try { petWindow.webContents.send("pet:dragDir", dir); } catch { /* 窗口销毁竞态，忽略 */ }
 }
 
+// Terminal Native cleanup is not a normal gesture end: no snapping or
+// fallback preference write. A stale timer cannot clear a later gesture.
+function discardNativePetInteraction(owner, expected = interaction) {
+  if (!owner || !expected || interaction !== expected || expected.nativeOwner !== owner) return;
+  if (interactionTimer) { clearInterval(interactionTimer); interactionTimer = null; }
+  if (expected.saveTimer) { clearTimeout(expected.saveTimer); expected.saveTimer = null; }
+  interaction = null;
+}
+
 /** 结束交互：停循环 + 收尾（拖拽走贴边吸附与位置记忆；缩放补一次落盘） */
-function endInteraction(commit) {
+function endInteraction(commit, expectedOwner) {
+  const owner = interaction?.nativeOwner;
+  if (expectedOwner && owner !== expectedOwner) return;
+  if (owner && !liveNativePet(owner)) { discardNativePetInteraction(owner); return; }
   if (interactionTimer) { clearInterval(interactionTimer); interactionTimer = null; }
   const it = interaction;
   interaction = null;
@@ -797,6 +863,7 @@ function endInteraction(commit) {
     if (edge === "left") x = wa.x + EDGE_MARGIN;
     else if (edge === "right") x = wa.x + wa.width - WIN_W - EDGE_MARGIN;
     petWindow.setBounds({ x: Math.round(x), y: b.y, width: WIN_W, height: WIN_H });
+    if (owner && !liveNativePet(owner)) return;
     writePref({ edge });
     rememberPosition();
     if (debugOn) log("[debug] drag end", { edge, bounds: petWindow.getBounds() });
@@ -825,6 +892,8 @@ function dragDisplacement(it, point) {
 function beginDrag(offsetX, offsetY, useSystemButton) {
   if (!petWindow || petWindow.isDestroyed() || !petWindow.isVisible()) return { ok: false };
   if (!Number.isFinite(offsetX) || !Number.isFinite(offsetY)) return { ok: false };
+  const owner = nativePetBirth;
+  if (ctx.nativeHost && !liveNativePet(owner)) return { ok: false };
   endInteraction(false);
   const bounds = petWindow.getBounds();
   const startX = bounds.x + offsetX;
@@ -832,7 +901,7 @@ function beginDrag(offsetX, offsetY, useSystemButton) {
   // 只有在真实按下时确认读到了按键，后续的 0 才能作为松手信号。
   const tracksSystemButton = useSystemButton && glassDiag.isLeftButtonDown() === true;
   if (debugOn) log("[debug] 宠物按下", { tracksSystemButton });
-  interaction = {
+  const gesture = interaction = {
     kind: "drag",
     started: false,
     tracksSystemButton,
@@ -849,9 +918,14 @@ function beginDrag(offsetX, offsetY, useSystemButton) {
     dirAcc: 0,
     dir: null,
   };
+  if (owner) gesture.nativeOwner = owner;
   setInteractive(interactive);
 
   const tick = () => {
+    if (owner && (interaction !== gesture || !liveNativePet(owner))) {
+      discardNativePetInteraction(owner, gesture);
+      return;
+    }
     if (!petWindow || petWindow.isDestroyed()) { endInteraction(false); return; }
     const it = interaction;
     if (!it || it.kind !== "drag") return;
@@ -909,11 +983,18 @@ function beginDrag(offsetX, offsetY, useSystemButton) {
  *  只改偏好（渲染层据此调整宠物尺寸与窗口内布局），**窗口尺寸不变**。 */
 function beginScale(startScale) {
   if (!petWindow || petWindow.isDestroyed()) return { ok: false };
+  const owner = nativePetBirth;
+  if (ctx.nativeHost && !liveNativePet(owner)) return { ok: false };
   endInteraction(false);
   const base = Math.min(Math.max(Number(startScale) || 1, SCALE_MIN), SCALE_MAX);
-  interaction = { kind: "scale", startY: null, startScale: base, saveTimer: null };
+  const gesture = interaction = { kind: "scale", startY: null, startScale: base, saveTimer: null };
+  if (owner) gesture.nativeOwner = owner;
 
   const tick = () => {
+    if (owner && (interaction !== gesture || !liveNativePet(owner))) {
+      discardNativePetInteraction(owner, gesture);
+      return;
+    }
     if (!petWindow || petWindow.isDestroyed()) { endInteraction(false); return; }
     const it = interaction;
     if (!it || it.kind !== "scale") return;
@@ -929,6 +1010,7 @@ function beginScale(startScale) {
       if (!it.saveTimer) {
         // 落盘节流：缩放期间每帧写文件太重
         it.saveTimer = setTimeout(() => {
+          if (owner && (interaction !== gesture || !liveNativePet(owner))) return;
           const cur = interaction;
           if (cur && cur.kind === "scale") cur.saveTimer = null;
           writePref({});
@@ -968,15 +1050,40 @@ function pushAssets() {
   }
 }
 
+function cancelPetDestroy() {
+  if (petDestroyTimer) {
+    clearTimeout(petDestroyTimer);
+    petDestroyTimer = null;
+  }
+}
+
+function schedulePetDestroy() {
+  cancelPetDestroy();
+  // plan-r0108-15：宠物隐藏/禁用 15 秒后真正销毁独立透明渲染进程，释放 120~210MB 常驻内存；重新显示时按需重建。
+  petDestroyTimer = setTimeout(() => {
+    petDestroyTimer = null;
+    const slug = safeSlug(pref?.slug);
+    const shouldKeep = !!(slug && pref?.enabled && pref?.visible !== false);
+    if (!shouldKeep && petWindow && !petWindow.isDestroyed()) {
+      destroyPetWindow();
+    }
+  }, 15000);
+  petDestroyTimer.unref?.();
+}
+
 /** 按偏好同步窗口可见性（enabled + 未手动隐藏 + 有可用宠物 才显示） */
 function syncVisibility() {
-  if (!petWindow || petWindow.isDestroyed()) return;
   const slug = safeSlug(pref.slug);
   let usable = false;
   if (slug && pref.enabled && pref.visible !== false) {
     try { validatePetPackage(petDir(slug)); usable = true; } catch { usable = false; }
   }
   if (usable) {
+    cancelPetDestroy();
+    if (!petWindow || petWindow.isDestroyed()) {
+      createPetWindow();
+      if (!petWindow || petWindow.isDestroyed()) return;
+    }
     if (!petWindow.isVisible()) {
       petWindow.showInactive();
       // plan-387-1825 A5：窗口重新可见后重放一次穿透态 —— 先写穿透再写目标值
@@ -998,13 +1105,46 @@ function syncVisibility() {
       // plan-20261009 P2：隐藏 → 显示后 Chromium 不再恢复输入子窗口，不补显则左键按下全部被丢弃
       ensureInputChild("show");
     }
-  } else if (petWindow.isVisible()) {
-    petWindow.hide();
+  } else {
+    if (petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) {
+      petWindow.hide();
+    }
+    if (petWindow && !petWindow.isDestroyed()) {
+      schedulePetDestroy();
+    }
   }
   pushAssets();
 }
 
-function loadPetFrontend() {
+function ownsNativePet(owner) {
+  return !!owner && nativePetBirth === owner && petWindow === owner.win;
+}
+
+function liveNativePet(owner) {
+  if (!ownsNativePet(owner)) return false;
+  try {
+    return !owner.win.isDestroyed() && owner.win.webContents === owner.wc && !owner.wc.isDestroyed() && !owner.wc.isCrashed();
+  } catch { return false; }
+}
+
+function releaseNativePet(owner) {
+  if (!ownsNativePet(owner)) return false;
+  discardNativePetInteraction(owner);
+  nativePetBirth = null;
+  petWindow = null;
+  interactive = false;
+  lastHeartbeatAt = 0;
+  return true;
+}
+
+function loadPetFrontend(owner) {
+  if (owner) {
+    if (!liveNativePet(owner)) return;
+    const fail = () => { if (ownsNativePet(owner)) destroyPetWindow(owner.win); };
+    try { void ctx.nativeHost.openUI(owner.win, "pet.html").catch(fail); }
+    catch { fail(); }
+    return;
+  }
   const frontDir = app.isPackaged
     ? path.join(process.resourcesPath, "frontend")
     : path.join(__dirname, "..", "client", "dist");
@@ -1020,6 +1160,7 @@ function loadPetFrontend() {
 
 function createPetWindow() {
   if (petWindow && !petWindow.isDestroyed()) return petWindow;
+  if (nativePetBirth) releaseNativePet(nativePetBirth);
   const pos = resolvePosition();
   petWindow = new BrowserWindow({
     width: WIN_W,
@@ -1062,13 +1203,45 @@ function createPetWindow() {
       backgroundThrottling: false,
     },
   });
+  const win = petWindow;
+  if (ctx.nativeHost && win.isDestroyed()) {
+    if (petWindow === win) petWindow = null;
+    return null;
+  }
+  const owner = ctx.nativeHost ? { win, wc: win.webContents } : null;
+  if (owner) {
+    nativePetBirth = owner;
+    win.once("ready-to-show", () => {
+      if (!liveNativePet(owner)) return;
+      if (pref.enabled && pref.visible !== false) win.showInactive();
+      if (!liveNativePet(owner)) return;
+      applyDwmCleanup("首帧后");
+      if (!liveNativePet(owner)) return;
+      pushAssets();
+      const mw = ctx.getMainWindow && ctx.getMainWindow();
+      try {
+        if (liveNativePet(owner)) owner.wc.send("pet:mainFocus", !!(mw && !mw.isDestroyed() && mw.isFocused()));
+      } catch { /* ignore */ }
+    });
+    win.on("closed", () => { releaseNativePet(owner); });
+    win.on("hide", () => {
+      if (!ownsNativePet(owner)) return;
+      // An ordinary hide of this live window still completes its existing
+      // gesture (including the pending scale save), without turning it into a click.
+      endInteraction(false, owner);
+    });
+  }
   try { petWindow.setAlwaysOnTop(true, "screen-saver"); } catch { /* 平台差异，忽略 */ }
   // plan-73-341：清理 DWM 非客户区合成（浮窗周围那圈半透明色块的完整解法）。
   // 仅设 transparent/frame:false/hasShadow:false/backgroundMaterial 不足以消除——
   // DWM 仍会为非客户区画系统边框 + 窗口圆角 + 可能的背景材质。
   applyDwmCleanup("构造期");
   setInteractive(false);
-  loadPetFrontend();
+  loadPetFrontend(owner);
+  if (owner) {
+    if (ownsNativePet(owner)) log("宠物窗口已创建", pos, `${WIN_W}x${WIN_H}`);
+    return ownsNativePet(owner) ? win : null;
+  }
   petWindow.once("ready-to-show", () => {
     if (pref.enabled && pref.visible !== false) petWindow.showInactive();
     // 首帧后再兜底一次（与主窗同策略）：部分属性需窗口真正上屏后才生效
@@ -1098,7 +1271,15 @@ function applyDwmCleanup(stage) {
   }
 }
 
-function destroyPetWindow() {
+function destroyPetWindow(expected) {
+  cancelPetDestroy();
+  if (ctx.nativeHost) {
+    const owner = nativePetBirth;
+    if (!owner || (expected !== undefined && owner.win !== expected) || !releaseNativePet(owner)) return;
+    // Drop ownership before destroy: closed may fire synchronously.
+    if (!owner.win.isDestroyed()) owner.win.destroy();
+    return;
+  }
   if (petWindow && !petWindow.isDestroyed()) petWindow.destroy();
   petWindow = null;
 }
@@ -1132,6 +1313,37 @@ function hookMainWindow() {
 
 // ─────────────────────────── IPC 注册 ───────────────────────────
 
+// Main-side window/document authority; IPC arguments never confer access to the desktop service.
+// Keep both the host's navigation lease and the module's exact current pet BrowserWindow.
+function captureNativePet(event) {
+  try {
+    const win = petWindow;
+    if (!win || win.isDestroyed() || event?.sender !== win.webContents ||
+        !event.senderFrame || event.senderFrame !== win.webContents.mainFrame) return;
+    const current = ctx.nativeHost.captureSender?.(event, "pet.html");
+    if (!current || !current()) return;
+    return () => {
+      try { return petWindow === win && !win.isDestroyed() && current(); }
+      catch { return false; }
+    };
+  } catch {
+    return;
+  }
+}
+
+function requireNativePet(event) {
+  if (!ctx.nativeHost) return; // unchanged legacy IPC
+  const current = captureNativePet(event);
+  if (!current) throw new Error("桌宠请求来源已失效");
+  return current;
+}
+
+function checkPetLease(current) {
+  if (current && !current()) throw new Error("桌宠请求来源已失效");
+}
+
+const petId = id => Number.isSafeInteger(id) && id > 0;
+
 function registerPetIpc(options) {
   if (registered) return;
   registered = true;
@@ -1139,7 +1351,7 @@ function registerPetIpc(options) {
     log: (options && options.log) || (() => {}),
     logErr: (options && options.logErr) || (() => {}),
     getMainWindow: (options && options.getMainWindow) || (() => null),
-    getBackendPort: (options && options.getBackendPort) || (() => 12973),
+    getBackendPort: options?.getBackendPort || (() => 12973), nativeHost: options?.nativeHost,
   };
   pref = readPref();
   try { migrateLegacyPets(); } catch (e) { logErr("旧版宠物迁移失败:", e && e.message); }
@@ -1147,7 +1359,8 @@ function registerPetIpc(options) {
   registerSystemRecovery();
 
   // 宠物窗口启动时一次性取全：偏好 + 当前宠物资源 + 已安装列表 + 后端端口 + 标题缓存
-  ipcMain.handle("pet:getBoot", () => {
+  ipcMain.handle("pet:getBoot", event => {
+    requireNativePet(event);
     const installed = listInstalled();
     const slug = safeSlug(pref.slug) || (installed[0] && installed[0].slug) || "";
     let pet = null;
@@ -1208,11 +1421,15 @@ function registerPetIpc(options) {
 
   // 会话快照 / 引擎步骤：宠物页以 file:// 加载，向 http://127.0.0.1 发 fetch 属跨源（Origin: null），
   // 会被 CORS 拦截；WebSocket 无此限制（仍由渲染层直连），故 REST 一律由主进程 net.fetch 代取。
-  ipcMain.handle("pet:snapshot", async () => {
+  ipcMain.handle("pet:snapshot", async event => {
+    const current = requireNativePet(event);
     const port = ctx.getBackendPort();
-    const res = await net.fetch(`http://127.0.0.1:${port}/api/sessions`, { signal: AbortSignal.timeout(8000) });
+    const request = ctx.nativeHost ? ctx.nativeHost.backendRequest : net.fetch;
+    const res = await request(`http://127.0.0.1:${port}/api/sessions`, { signal: AbortSignal.timeout(8000) });
+    checkPetLease(current);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const list = await res.json();
+    checkPetLease(current);
     // plan-73-341：顺手把 id → title 写入持久缓存（下次冷启动直接可用）
     try {
       const map = {};
@@ -1224,20 +1441,43 @@ function registerPetIpc(options) {
     return list;
   });
 
-  ipcMain.handle("pet:tasks", async (_e, sessionId) => {
-    const sid = Number(sessionId);
-    if (!Number.isFinite(sid) || sid <= 0) return [];
+  ipcMain.handle("pet:tasks", async (event, sessionId) => {
+    const current = requireNativePet(event);
+    const sid = current ? sessionId : Number(sessionId);
+    if (current ? !petId(sid) : !Number.isFinite(sid) || sid <= 0) return [];
     const port = ctx.getBackendPort();
     // plan-371-1788：URL 必须带 /api 前缀（后端路由统一挂载在 /api 下），缺前缀会 404
-    const res = await net.fetch(`http://127.0.0.1:${port}/api/turns/sessions/${sid}/tasks`, { signal: AbortSignal.timeout(8000) });
+    const request = ctx.nativeHost ? ctx.nativeHost.backendRequest : net.fetch;
+    const res = await request(`http://127.0.0.1:${port}/api/turns/sessions/${sid}/tasks`, { signal: AbortSignal.timeout(8000) });
+    checkPetLease(current);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const tasks = await res.json();
+    checkPetLease(current);
+    return tasks;
   });
 
   ipcMain.handle("pet:listManifest", async (_e, opts) => {
     const force = !!(opts && opts.force);
     const man = await fetchManifest(force);
-    const installedSlugs = new Set(listInstalled().map((p) => p.slug));
+    // An online catalog query does not create local folders or read every installed sprite/package.
+    // Only inspect direct directory names to decorate the gallery cards.
+    const installedSlugs=new Set();
+    let localWarning="";
+    const dirs=[pref?.petsDir,defaultPetsDir(),legacyPetsDir()].filter(Boolean);
+    for(const dir of dirs){
+      if(typeof dir!=="string"||!path.isAbsolute(dir)||/^[/\\]{2}/.test(dir))continue;
+      let dh;
+      try{
+        if(fs.realpathSync.native(dir).toLowerCase()!==path.resolve(dir).toLowerCase())continue;
+        fs.accessSync(dir,fs.constants.R_OK|fs.constants.W_OK);
+        dh=fs.opendirSync(dir);
+        let i=0,ent;
+        while(i++<2048&&(ent=dh.readSync()))if(ent.isDirectory()&&!ent.isSymbolicLink()&&ent.name===safeSlug(ent.name))installedSlugs.add(ent.name);
+        if(i>2048)localWarning="仅核对了部分本机安装标记";
+        break;
+      }catch(e){if(e?.code!=="ENOENT")localWarning="本机安装标记未能完整核对";}
+      finally{if(dh)try{dh.closeSync();}catch{}}
+    }
     const kw = String((opts && opts.query) || "").trim().toLowerCase();
     let pets = man.pets.map((p) => ({
       slug: p.slug,
@@ -1246,14 +1486,16 @@ function registerPetIpc(options) {
       author: p.submittedBy || "",
       // 设置页图库缩略图：petdex 每只宠物都有 preview.webp（体积远小于精灵图，
       // 实测可直接访问；加载失败时前端回退到精灵图首帧裁剪）。
-      previewUrl: `https://assets.petdex.dev/pets/${encodeURIComponent(p.slug)}/preview.webp`,
+      previewUrl: "https://assets.petdex.dev/pets/"+encodeURIComponent(p.slug)+"/preview.webp",
       spritesheetUrl: p.spritesheetUrl || "",
       installed: installedSlugs.has(p.slug),
     }));
     if (kw) {
       pets = pets.filter((p) => p.slug.toLowerCase().includes(kw) || p.displayName.toLowerCase().includes(kw));
     }
-    return { total: man.total || pets.length, shown: pets.length, pets: pets.slice(0, 300), fromCache: !!man.fromCache, stale: !!man.stale, error: man.error || null };
+    const shown=pets.slice(0,300);
+    return {total:man.total??pets.length,shown:shown.length,pets:shown,fromCache:!!man.fromCache,
+      stale:!!man.stale,error:[man.error,localWarning].filter(Boolean).join("；")||null};
   });
 
   ipcMain.handle("pet:install", async (_e, slug) => installPet(slug));
@@ -1347,53 +1589,31 @@ function registerPetIpc(options) {
   /** 缩放开始：只改偏好（渲染层据此调宠物尺寸），窗口尺寸不变 */
   ipcMain.handle("pet:scaleBegin", (_e, startScale) => beginScale(startScale));
 
-  /** 停止会话运行（浮窗块右侧「停止」角标）：转发后端取消接口。
-   * 与会话级 WS 的 cancel 事件同一条链路（engine.cancel_turn），
-   * 走 REST 是因为浮窗只对主任务开了会话连接，而块可能属于任意会话。
-   * plan-365-1770：入参扩展为 { turnId, sessionId }（兼容旧数字）——
-   * 卡片 turnId 可能缺失（快照补建卡错过了 turn.started），此前会因 if (turnId)
-   * 被静默吞掉；现在按 sessionId 向后端补查运行中的 turn 再取消。
-   * plan-371-1788：两处 URL 补上 /api 前缀——此前请求打到未挂载的裸路径，
-   * 后端恒返回 404（日志：[pet] 停止会话失败: HTTP 404），停止按钮从未生效。 */
-  ipcMain.handle("pet:cancelTurn", async (_e, payload) => {
-    const p = payload && typeof payload === "object" ? payload : { turnId: payload };
-    let tid = Number(p.turnId);
-    const sid = Number(p.sessionId);
-    const port = ctx.getBackendPort();
-    try {
-      if (!Number.isFinite(tid) || tid <= 0) {
-        if (!Number.isFinite(sid) || sid <= 0) return { ok: false, error: "invalid_target" };
-        const listRes = await net.fetch(`http://127.0.0.1:${port}/api/turns/sessions/${sid}`, {
-          signal: AbortSignal.timeout(8000),
-        });
-        if (!listRes.ok) throw new Error(`HTTP ${listRes.status}`);
-        const list = await listRes.json();
-        const running = (Array.isArray(list) ? list : [])
-          .filter((t) => t && t.status === "running")
-          .sort((a, b) => Number(b.id) - Number(a.id))[0];
-        tid = running ? Number(running.id) : NaN;
-        if (!Number.isFinite(tid) || tid <= 0) return { ok: false, error: "no_running_turn" };
-      }
-      const res = await net.fetch(`http://127.0.0.1:${port}/api/turns/${tid}/cancel?source=pet`, {
-        method: "POST",
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json().catch(() => ({}));
-      return { ok: true, result: data };
-    } catch (e) {
-      logErr("停止会话失败:", e && e.message);
-      return { ok: false, error: String(e && e.message) };
-    }
+  // 快照与用户点击之间可能已换轮。只转发原卡片绑定的会话和轮次，不查询“当前最新”替代旧目标。
+  const { petCancellation } = require("./pet-cancel.cjs");
+  const cancelPetTurn = petCancellation({
+    getWindow: () => petWindow,
+    getPort: () => ctx.getBackendPort(),
+    request: (url, init) => (ctx.nativeHost ? ctx.nativeHost.backendRequest : net.fetch)(url, init),
   });
+  ipcMain.handle("pet:cancelTurn", ctx.nativeHost ? async (event, target) => {
+    const current = captureNativePet(event);
+    if (!current) return { ok: false, error: "invalid_sender" };
+    const result = await cancelPetTurn(event, target);
+    // A POST already handed off is not undone. Never confirm or replay it in a later document.
+    return current() ? result : { ok: false, error: "not_confirmed" };
+  } : cancelPetTurn);
 
-  ipcMain.handle("pet:focusSession", (_e, sessionId) => {
+  ipcMain.handle("pet:focusSession", (event, sessionId) => {
+    const current = ctx.nativeHost ? captureNativePet(event) : undefined;
+    if (ctx.nativeHost && (!current || !petId(sessionId))) return false;
     const mw = ctx.getMainWindow && ctx.getMainWindow();
     if (!mw || mw.isDestroyed()) return false;
     try {
       if (mw.isMinimized()) mw.restore();
       mw.show();
       mw.focus();
+      if (current && (!current() || ctx.getMainWindow() !== mw || mw.isDestroyed())) return false;
       mw.webContents.send("app:focusSession", sessionId);
     } catch (e) {
       logErr("跳转会话失败:", e && e.message);

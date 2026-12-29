@@ -41,8 +41,8 @@
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  margin-inline: var(--sp-5);
-  padding-block: var(--sp-4);
+  margin-inline: 0;
+  padding: var(--sp-4) var(--sp-5);
 }
 .co-set-agent + .co-set-agent { border-top: 1px solid var(--border-light); }
 .co-set-agent-body, .co-set-block, .co-set-block-head {
@@ -98,16 +98,23 @@
 }
 .co-set-block { gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); }
 @container co-preferences (max-width: 540px) {
-  .co-set-agent { margin-inline: var(--sp-4); gap: var(--sp-3); }
+  .co-set-agent { margin-inline: 0; padding-inline: var(--sp-4); gap: var(--sp-3); }
   .co-set-block { padding-inline: var(--sp-4); }
   .co-pref-disclosure { padding-inline: var(--sp-1); }
-  .co-pref-nav > .ui-seg { flex: 1 1 12em; }
-  .co-pref-nav .ui-seg-item { flex: 1; gap: var(--sp-1); padding-inline: var(--sp-2); }
-  .co-pref-nav .co-pref-state { min-width: 4.2em; padding-inline: 0; }
   .co-pref-content .ui-card-row-control:has(:is(.co-pref-range, .co-pref-location)),
   .co-pref-content .co-pref-range, .co-pref-content .co-pref-location { width: 100%; }
 }
+/* 窄窗的六个协作分区不能靠横向滚动发现。轨道换行后，用选中按钮自身承载高亮。 */
+@container co-preferences (max-width: 540px) {
+  .co-pref-nav > .ui-seg { flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .co-pref-nav .ui-seg-thumb { display: none; }
+  .co-pref-nav .ui-seg.seg-md .ui-seg-item { justify-content: center; gap: var(--sp-1); padding-inline: var(--sp-1); }
+  .co-pref-nav .ui-seg-item.is-active {
+    background: var(--color-card);
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--text-1) 8%, transparent);
+  }
+  .co-pref-nav .co-pref-state { min-width: 4.2em; padding-inline: 0; margin-inline-start: auto; }
+}
 @container co-preferences (max-width: 395px) {
   .co-pref-nav .ui-seg-item svg { display: none; }
-  .co-pref-nav .ui-seg-item { padding-inline: var(--sp-1); }
 }

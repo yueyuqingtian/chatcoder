@@ -1,3 +1,4 @@
+import { oldStatus, RequestName, RequestSource } from "../../plugins/MessageCardStatus";
 /** 审批卡（plan-75-332）。
  *
  * 替换旧的全屏遮罩弹窗（.approval-overlay + .approval-card）：需要审批时直接
@@ -203,7 +204,8 @@ export interface ApprovalCardProps {
 export function ApprovalCard({
   approvalId, detail, onDeny, onAllowOnce, onAlwaysAllow, queuedCount = 0, source = null,
 }: ApprovalCardProps) {
-  const [showMore, setShowMore] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const showMore = expandedId === approvalId;
   const explain = useChatStore((s) => s.approvalExplain);
   const explainApproval = useChatStore((s) => s.explainApproval);
   const resetApprovalExplain = useChatStore((s) => s.resetApprovalExplain);
@@ -237,7 +239,7 @@ export function ApprovalCard({
   /** Esc 关闭「更多选项」展开面板（浮层纪律：点击外部 + Esc 关闭）。 */
   useEffect(() => {
     if (!showMore) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setShowMore(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setExpandedId(null); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [showMore]);
@@ -250,6 +252,7 @@ export function ApprovalCard({
         <span className="approval-head-icon">
           {fromSubagent ? <WaitingIcon size={15} /> : actionIcon(action)}
         </span>
+        {!oldStatus() ? <RequestName tool={tool ? toolTitle(tool) : "工具"} action={actionLabel} queued={queuedCount} /> : <>
         <span className="approval-head-text">
           <span className="approval-head-tool">{tool ? toolTitle(tool) : "工具"}</span>
           <span className="approval-head-action">想要{actionLabel}</span>
@@ -258,11 +261,12 @@ export function ApprovalCard({
               等待态图标区分来源，编号与标题统一由正文行承载。 */}
         </span>
         {queuedCount > 0 && <span className="approval-head-queue">另有 {queuedCount} 项待审批</span>}
+        </>}
       </div>
 
       {/* plan-549-2281：主卡正文的来源行——「来自子代理 #N「任务标题」」。
           标题可能很长（模型常把整段任务写在标题里），单行省略 + 悬停看全文。 */}
-      {fromSubagent && (
+      {fromSubagent && (!oldStatus() ? <RequestSource id={subagentId} title={subagentTitle} /> :
         <div className="approval-source-line">
           <IconCpu size={13} />
           <span className="approval-source-text">
@@ -359,7 +363,7 @@ export function ApprovalCard({
               iconOnly
               aria-expanded={showMore}
               icon={showMore ? <IconChevronUp size={13} /> : <IconChevronDown size={13} />}
-              onClick={() => setShowMore((v) => !v)}
+              onClick={() => setExpandedId((v) => v === approvalId ? null : approvalId)}
             />
           </Tooltip>
         </div>

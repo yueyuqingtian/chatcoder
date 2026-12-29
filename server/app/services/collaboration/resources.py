@@ -8,7 +8,8 @@ from pathlib import Path, PureWindowsPath
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
+from sqlalchemy.orm import load_only
 
 from app.persistence.models.collaboration import Room, Round
 from app.persistence.models.message import Message, Session
@@ -54,6 +55,20 @@ def _iso_from_ms(ms: int | None) -> str:
         return ""
 
 
+async def _has_activity_index(db) -> bool:
+    """旧库、非 SQLite 或同名但无效的索引沿用单次分组，避免逐会话扫描历史。"""
+    dialect = db.get_bind().dialect
+    if dialect.name != "sqlite" or (dialect.server_version_info or ()) < (3, 16):
+        return False
+    return bool(await db.scalar(text(
+        "SELECT 1 FROM pragma_index_list('messages') i "
+        "JOIN pragma_index_xinfo(i.name) c "
+        "WHERE i.name='idx_rs_sessions_activity' AND i.partial=0 AND c.coll='BINARY' "
+        "AND ((c.seqno=0 AND c.name='session_id') OR (c.seqno=1 AND c.name='deleted') "
+        "OR (c.seqno=2 AND c.name='created_at')) GROUP BY i.name HAVING count(*)=3"
+    )))
+
+
 async def list_session_candidates(
     db,
     *,
@@ -70,13 +85,23 @@ async def list_session_candidates(
     items: list[tuple[float, dict]] = []
 
     # 1. 常规会话（排除协作内部影子会话 side_kind == "bot"）
-    activity = (
-        select(Message.session_id.label("sid"), func.max(Message.created_at).label("activity"))
-        .where(Message.deleted.is_(False))
-        .group_by(Message.session_id)
-        .subquery()
-    )
-    recent = func.coalesce(activity.c.activity, Session.updated_at, Session.created_at)
+    activity = None
+    if await _has_activity_index(db):
+        latest = (
+            select(func.max(Message.created_at))
+            .where(Message.session_id == Session.id, Message.deleted.is_(False))
+            .correlate(Session)
+            .scalar_subquery()
+        )
+    else:
+        activity = (
+            select(Message.session_id.label("sid"), func.max(Message.created_at).label("activity"))
+            .where(Message.deleted.is_(False))
+            .group_by(Message.session_id)
+            .subquery()
+        )
+        latest = activity.c.activity
+    recent = func.coalesce(latest, Session.updated_at, Session.created_at).label("last_at")
     chat_stmt = (
         select(
             Session.id,
@@ -85,12 +110,13 @@ async def list_session_candidates(
             Project.name.label("project_name"),
             Session.status,
             Session.side_kind,
-            recent.label("last_at"),
+            recent,
         )
         .outerjoin(Project, Project.id == Session.project_id)
-        .outerjoin(activity, activity.c.sid == Session.id)
         .where(or_(Session.side_kind.is_(None), Session.side_kind != "bot"))
     )
+    if activity is not None:
+        chat_stmt = chat_stmt.outerjoin(activity, activity.c.sid == Session.id)
     if not all_projects and project_id is not None:
         chat_stmt = chat_stmt.where(Session.project_id == project_id)
     if not include_archived:
@@ -131,7 +157,10 @@ async def list_session_candidates(
 
     # 2. 其他协作会话
     room_stmt = (
-        select(Room, Project.name.label("project_name"))
+        select(
+            Room.id, Room.project_id, Room.title, Room.archived, Room.updated, Room.members,
+            Project.name.label("project_name"),
+        )
         .outerjoin(Project, Project.id == Room.project_id)
     )
     if current_room_id is not None:
@@ -149,7 +178,7 @@ async def list_session_candidates(
             or_(func.lower(Room.title).like(like), func.lower(Project.name).like(like))
         )
     room_stmt = room_stmt.order_by(Room.updated.desc(), Room.id.desc()).limit(cap)
-    for room, project_name in (await db.execute(room_stmt)).all():
+    for room in (await db.execute(room_stmt)).all():
         sort_ts = float(room.updated or 0) / 1000.0
         m_labels = " / ".join(
             str(m.get("agent", "")).capitalize() for m in (room.members or []) if isinstance(m, dict)
@@ -162,7 +191,7 @@ async def list_session_candidates(
                     id=int(room.id),
                     title=room.title or f"协作会话 #{room.id}",
                     project_id=room.project_id,
-                    project_name=project_name or "无项目",
+                    project_name=room.project_name or "无项目",
                     archived=bool(room.archived),
                     updated_at=_iso_from_ms(room.updated),
                     summary_hint=f"协作 · {m_labels}" if m_labels else "协作会话",
@@ -322,8 +351,17 @@ def _option(row):
 async def catalog_items(db):
     # 不探测连接、不启动服务，也不把 URL、环境变量、命令或技能正文交给浏览器。
     result = []
-    for model in (Skill, McpServer):
-        rows = await db.scalars(select(model).where(model.is_active.is_(True)).order_by(model.name))
+    # _option 和 _endpoint 使用的判定字段原样读取；不带入无关说明、标签与技能元数据。
+    columns = (
+        (Skill, (Skill.name, Skill.display_name, Skill.content, Skill.path)),
+        (McpServer, (McpServer.name, McpServer.display_name, McpServer.command,
+                     McpServer.args, McpServer.env, McpServer.url, McpServer.transport,
+                     McpServer.meta, McpServer.tools)),
+    )
+    for model, fields in columns:
+        stmt = (select(model).options(load_only(*fields))
+                .where(model.is_active.is_(True)).order_by(model.name))
+        rows = await db.scalars(stmt)
         result.extend(_option(row) for row in rows)
     return result
 

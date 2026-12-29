@@ -6,6 +6,7 @@ import subprocess
 import threading
 from typing import Literal
 from starlette.concurrency import run_in_threadpool
+from app.gateway.api_groups import LiteralPrefixRouter
 from app.services.preview_service import (
     DEFAULT_IGNORED_DIRS,
     TEXT_LIMIT,
@@ -13,8 +14,9 @@ from app.services.preview_service import (
     is_hidden_entry,
     safe_project_path,
 )
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy import bindparam, case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -22,9 +24,11 @@ from app.core.ripgrep_env import locate_ripgrep
 from app.gateway.schemas import ProjectCreate, ProjectOut, ProjectUpdate
 from app.orchestration.rules_loader import scan_rules_docs
 from app.persistence.database import get_db
+from app.persistence.models.message import Session
+from app.persistence.models.project import Project
 from app.services import file_ops_service, project_service, worktree_service
 
-router = APIRouter(prefix="/projects", tags=["projects"])
+router = LiteralPrefixRouter(prefix="/projects", tags=["projects"])
 
 
 @router.post("", response_model=ProjectOut)
@@ -97,15 +101,57 @@ async def project_scan_rules(project_id: int, db: AsyncSession = Depends(get_db)
     return await scan_rules_docs(project.path)
 
 
+# 只保留两种查询形状，绑定值随每个请求传入。禁止跨请求缓存会话工作树或文件结果。
+_OWNER = Session.project_id == Project.id
+_PROJECT_PATH = select(Project.path).where(Project.id == bindparam("view_pid"))
+_SESSION_PATH = (
+    select(Project.path, Session.id, _OWNER, case((_OWNER, Session.worktree_path)))
+    .outerjoin(Session, Session.id == bindparam("view_sid"))
+    .where(Project.id == bindparam("view_pid"))
+)
+
+
+async def _view_path(db: AsyncSession, project_id: int, session_id: int | None = None) -> str:
+    """只读面板只需路径。会话归属通过后才取工作树；写路径仍独立校验。"""
+    owned = not db.in_transaction()
+    try:
+        if session_id is None:
+            path = await db.scalar(_PROJECT_PATH, {"view_pid": project_id})
+            if path is None:
+                raise HTTPException(404, "项目不存在")
+            return path
+        params = {"view_pid": project_id, "view_sid": session_id}
+        row = (await db.execute(_SESSION_PATH, params)).one_or_none()
+        if row is None:
+            raise HTTPException(404, "项目不存在")
+        path, found, belongs, worktree = row
+        if found is None:
+            raise HTTPException(404, "会话不存在")
+        if not belongs:
+            raise HTTPException(403, "会话不属于当前项目")
+        return worktree or path
+    finally:
+        if owned:
+            await db.close()
+
+
+def _search_root(path: str) -> Path:
+    root = Path(path).resolve()
+    if not root.is_dir():
+        raise HTTPException(404, "项目工作目录不存在")
+    return root
+
+
 @router.get("/{project_id}/stat", response_model=dict)
 async def project_stat(project_id: int, path: str,
                        db: AsyncSession = Depends(get_db)):
     """问题2: 轻量文件存在性校验（不读内容），供消息内文件链接判断是否可点击。"""
-    project = await project_service.get_project(db, project_id)
-    if project is None:
-        raise HTTPException(404, "项目不存在")
+    return await run_in_threadpool(_stat_at, await _view_path(db, project_id), path)
+
+
+def _stat_at(root: str, path: str) -> dict:
     try:
-        target = safe_project_path(Path(project.path), path)
+        target = safe_project_path(Path(root), path)
     except HTTPException:
         return {"exists": False, "is_dir": False}
     return {"exists":target.exists(), "is_dir":target.is_dir()}
@@ -116,10 +162,11 @@ async def project_stat(project_id: int, path: str,
 async def project_read_file(project_id: int, path: str,
                             db: AsyncSession = Depends(get_db)):
     """读取项目内文件（供右侧文件预览面板）。仅允许项目路径内。"""
-    project = await project_service.get_project(db, project_id)
-    if project is None:
-        raise HTTPException(404, "项目不存在")
-    target = safe_project_path(Path(project.path), path)
+    return await run_in_threadpool(_read_at, await _view_path(db, project_id), path)
+
+
+def _read_at(root: str, path: str) -> dict:
+    target = safe_project_path(Path(root), path)
     if not target.is_file():
         raise HTTPException(404, "文件不存在" if not target.is_dir() else "此路径是目录")
     size = target.stat().st_size
@@ -139,10 +186,8 @@ async def project_tree(
     db: AsyncSession = Depends(get_db),
 ):
     """项目目录树（供右侧文件管理面板）。"""
-    project = await project_service.get_project(db, project_id)
-    if project is None:
-        raise HTTPException(404, "项目不存在")
-    return _build_tree(project.path, max_depth=depth, show_hidden=show_hidden)
+    root = await _view_path(db, project_id)
+    return await run_in_threadpool(_build_tree, root, max_depth=depth, show_hidden=show_hidden)
 
 
 # 问题13: 文件搜索排除的常见忽略目录（与消息流工具一致）
@@ -161,11 +206,19 @@ async def project_file_search(
     db: AsyncSession = Depends(get_db),
 ):
     """plan-771-3177：搜索当前会话工作目录，同时保留输入框原有按路径补全。"""
-    workspace = await file_ops_service.resolve_workspace_root(db, project_id, session_id=session_id)
+    path = await _view_path(db, project_id, session_id)
+    workspace = await run_in_threadpool(_search_root, path)
     needle = q.strip()
     if not needle:
         return []
-    return await run_in_threadpool(_search_project_files, workspace, needle, limit, show_hidden, mode, extension)
+    if mode == "path":
+        from app.core.workbench_reads import read
+        return await read(_search_in_worker, workspace, needle, limit, show_hidden, mode, extension)
+    return await _search_in_worker(workspace, needle, limit, show_hidden, mode, extension)
+
+
+async def _search_in_worker(*args):
+    return await run_in_threadpool(_search_project_files, *args)
 
 
 def _search_project_rg(
@@ -223,10 +276,14 @@ def _search_project_rg(
                 if scanned > 200_000 or expired.is_set():
                     return None if expired.is_set() else files
                 try:
-                    rel = Path(raw.decode("utf-8")).as_posix()
+                    decoded = raw.decode("utf-8")
                 except UnicodeDecodeError:
                     continue
-                path = Path(rel)
+                # 不含分隔符的子串必须已在原始文件名中存在。负例先筛掉，再做原路径过滤。
+                if mode == "path" and "/" not in folded and folded not in decoded.casefold():
+                    continue
+                path = Path(decoded)
+                rel = path.as_posix()
                 if (not path.parts or path.is_absolute() or ".." in path.parts
                         or any(part in excluded for part in path.parts[:-1])
                         or (not show_hidden and any(part.startswith(".") for part in path.parts))
@@ -281,6 +338,9 @@ def _search_project_files(root: Path, needle: str, limit: int, show_hidden: bool
                 d for d in dirnames
                 if d not in _SEARCH_EXCLUDE_DIRS and not d.startswith(".")
             ]
+        # os.walk 已分开目录与文件名；同目录的相对前缀只计算一次。
+        prefix = Path(dirpath).relative_to(root).as_posix()
+        prefix = "" if prefix == "." else prefix + "/"
         for fn in filenames:
             if not show_hidden and fn.startswith("."):
                 continue
@@ -289,7 +349,7 @@ def _search_project_files(root: Path, needle: str, limit: int, show_hidden: bool
                 return results
             if suffix and not fn.casefold().endswith("." + suffix):
                 continue
-            rel = (Path(dirpath) / fn).relative_to(root).as_posix()
+            rel = prefix + fn
             matched = needle in rel.casefold()
             if mode == "content":
                 try:
@@ -453,6 +513,7 @@ class MergeFileBody(BaseModel):
 
 
 class MergeApplyBody(BaseModel):
+    preview_id: str | None = None
     # [{path, content, deleted?}]：content 为最终文本；deleted=True 表示删除该文件
     files: list[dict]
     direction: str = "to_main"
@@ -472,6 +533,7 @@ class MergeAiBody(BaseModel):
 
 
 class MergePreviewBody(BaseModel):
+    for_apply: bool = False
     direction: str = "to_main"
     # plan-20261019-git-multirepo：工作树组里要操作的仓库（成员相对路径，"." = 根仓库）
     repo: str = ""
@@ -479,6 +541,7 @@ class MergePreviewBody(BaseModel):
 
 class MergeAiAllBody(BaseModel):
     """plan-308-1542 需求3-A：一键 AI 智能合并（进度经 WS merge.progress 广播）。"""
+    for_apply: bool = False
     direction: str = "to_main"
     model_id: int | None = None
     # 会话 id：进度事件按会话归属推送（与 debug.paused 同口径）
@@ -503,6 +566,7 @@ async def project_repo_candidates(project_id: int, db: AsyncSession = Depends(ge
     前端据此弹出勾选（如 clinic 后端 + clinicFrontEnd 前端）。
     """
     try:
+        db.info["standalone_candidates"] = True
         return await worktree_service.list_repo_candidates(db, project_id)
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -562,7 +626,7 @@ async def worktree_merge_preview(worktree_project_id: int, body: MergePreviewBod
     try:
         return await worktree_service.merge_preview(
             db, worktree_project_id, direction=(body.direction if body else "to_main"),
-            repo=(body.repo if body else ""))
+            repo=(body.repo if body else ""), for_apply=bool(body and body.for_apply), release_db=True)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -573,7 +637,7 @@ async def worktree_merge_file(worktree_project_id: int, body: MergeFileBody,
     """三路内容：base（共同祖先）/ ours（目标侧）/ theirs（来源侧），均取工作区当前内容。"""
     try:
         return await worktree_service.merge_file_blobs(
-            db, worktree_project_id, body.path, direction=body.direction, repo=body.repo)
+            db, worktree_project_id, body.path, direction=body.direction, repo=body.repo, release_db=True)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -582,9 +646,19 @@ async def worktree_merge_file(worktree_project_id: int, body: MergeFileBody,
 async def worktree_merge_apply(worktree_project_id: int, body: MergeApplyBody,
                                db: AsyncSession = Depends(get_db)):
     """应用合并结果并提交到目标侧工作区。"""
+    from app.services.merge_receipts import Conflict, Recovery
+    if not body.preview_id or len(body.preview_id) > 64:
+        raise HTTPException(409, "缺少有效的合并预览，请先刷新预览")
     try:
         return await worktree_service.merge_apply(
-            db, worktree_project_id, body.files, direction=body.direction, repo=body.repo)
+            db, worktree_project_id, body.files, direction=body.direction, repo=body.repo,
+            preview_id=body.preview_id, release_db=True)
+    except Recovery as e:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=409, headers={"X-ChatCoder-Merge-State": e.state},
+                            content={"error": {"code": "http_409", "message": str(e), "merge_state": e.state}})
+    except Conflict as e:
+        raise HTTPException(409, str(e)) from e
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -609,7 +683,7 @@ async def worktree_merge_ai_all(worktree_project_id: int, body: MergeAiAllBody,
     try:
         return await worktree_service.ai_merge_all(
             db, worktree_project_id, direction=body.direction,
-            model_id=body.model_id, session_id=body.session_id, repo=body.repo)
+            model_id=body.model_id, session_id=body.session_id, repo=body.repo, for_apply=body.for_apply)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

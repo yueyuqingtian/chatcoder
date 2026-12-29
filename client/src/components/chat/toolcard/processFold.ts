@@ -11,7 +11,7 @@
  * 中段永不折叠（被 running / interrupted 隔开的 done 或 pending 段、以 pending 开头或
  * 以 done 结尾的顺序异常段），因此折叠行绝不会夹在两个未折叠步骤之间。
  *
- * 【折叠量】枚举「前缀折叠数 × 后缀折叠数」，在「未折叠项 ≥ 5 且总行数 ≤ 7」的可行组合里
+ * 【折叠量】分别求不折、只折头、只折尾、都折这四种区间的最优点，在「未折叠项 ≥ 5 且总行数 ≤ 7」的可行组合里
  * 按「少折待办 → 少折已完成」取一组：待办最后才牺牲，已完成的可见性最低（原口径「先折已完成」）。
  * 若中段步骤本身就超限、首尾折尽仍放不下，则取折叠量最大的一组并允许超出 7 行——
  * 顺序正确优先于限高，由卡片体滚动兜底。
@@ -65,17 +65,24 @@ function tailPendingCount(rows: ProgressRow[], headDone: number): number {
   return i;
 }
 
-/** 枚举合法组合：单项折叠不省高度（折叠行本身占一行），所以折叠数只能是 0 或 ≥ 2。 */
-function foldPlans(headDone: number, tailTodo: number): FoldPlan[] {
-  const plans: FoldPlan[] = [{ countH: 0, countT: 0 }];
-  for (let h = 0; h <= headDone; h += 1) {
-    for (let t = 0; t <= tailTodo; t += 1) {
-      if (h === 0 && t === 0) continue;
-      if (h === 1 || t === 1) continue;
-      plans.push({ countH: h, countT: t });
-    }
+/** 只需比较 4 种首尾开关，而非把所有连续计数做笛卡尔积。
+ * 固定哪些边折叠后，合法总数是连续区间，且每多折一步精确省一行。
+ * 能达标时取最低折叠数，否则取允许上限。两者都优先用已完成填满，尽量保住待办。 */
+function foldPlans(head: number, tail: number, n: number, min: number, max: number): FoldPlan[] {
+  const choices: FoldPlan[] = [];
+  for (const includeHead of [false, true]) for (const includeTail of [false, true]) {
+    const loH = includeHead ? 2 : 0, hiH = includeHead ? head : 0;
+    const loT = includeTail ? 2 : 0, hiT = includeTail ? tail : 0;
+    if (loH > hiH || loT > hiT) continue;
+    const least = loH + loT, most = Math.min(hiH + hiT, n - min);
+    if (least > most) continue;
+    const cost = Number(includeHead) + Number(includeTail);
+    const needed = Math.max(least, Math.ceil(n + cost - max));
+    const total = needed <= most ? needed : most;
+    const countH = Math.min(hiH, total - loT);
+    choices.push({ countH, countT: total - countH });
   }
-  return plans;
+  return choices;
 }
 
 /** 折叠后占用的行数：未折叠项 + 各折叠行（每个最多一行）。 */
@@ -125,7 +132,7 @@ export function foldProcessRows(rows: ProgressRow[], maxRows: number = PROCESS_M
 
   let feasible: FoldPlan | null = null;
   let fallback: FoldPlan | null = null;
-  for (const plan of foldPlans(headDone, tailTodo)) {
+  for (const plan of foldPlans(headDone, tailTodo, n, minVisible, maxRows)) {
     const visible = n - foldedOf(plan);
     if (visible < minVisible) continue;
     if (heightOf(n, plan) <= maxRows) {

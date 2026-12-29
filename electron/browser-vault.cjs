@@ -74,6 +74,7 @@ function createBrowserVault({
   getMainWindow,
   vaultPathFn,
   safeStorageOverride,
+  boundary,
   logErr,
 } = {}) {
   const resolvePath = typeof vaultPathFn === "function" ? vaultPathFn : defaultVaultPath;
@@ -335,7 +336,7 @@ function createBrowserVault({
     if (!wc || wc.isDestroyed() || !mw || mw.isDestroyed()) return null;
     if (wc.getType() !== "webview") return null;
     const host = wc.hostWebContents;
-    if (!host || host.id !== mw.webContents.id) return null;
+    if (!host || host.id !== mw.webContents.id || boundary&&!boundary.allowedGuest(wc)) return null;
     return wc;
   }
 
@@ -496,8 +497,12 @@ function createBrowserVault({
     if (!ipcMain || typeof ipcMain.handle !== "function") return;
     const handle = (name, fn) => ipcMain.handle(`browserVault:${name}`, async (event, ...args) => {
       const host = getMainWindow?.()?.webContents;
-      if (!host || host !== event.sender || event.senderFrame !== host.mainFrame) return { ok: false, error: "来源无权访问密码库" };
-      try { return await fn(...args); }
+      const current=boundary?boundary.current(event):()=>true;
+      if (!host || host !== event.sender || event.senderFrame !== host.mainFrame||!current?.()) return { ok: false, error: "来源无权访问密码库" };
+      try {
+        const result=await fn(...args);
+        return current()?result:{ok:false,error:"密码库请求已失效"};
+      }
       catch { return { ok: false, error: "无法完成密码库操作" }; }
     });
     handle("list", list);

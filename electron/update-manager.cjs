@@ -133,7 +133,7 @@ function createUpdateManager(deps) {
 
   /** 并行测三条通道并记录最优：检查更新后自动跑一次，也供「重新测速」手动触发 */
   async function measureNow({ force = false } = {}) {
-    if (!autoUpdater) return channelSnapshot();
+    if (!autoUpdater && !force) return channelSnapshot();
     if (!net || typeof net.fetch !== "function") return channelSnapshot(); // 无网络栈（单测环境）：跳过
     if (measuring) return channelSnapshot();
     // 自动触发时节流：定时检查 20 分钟一次不受影响，下载失败重查不会把它变成高频动作

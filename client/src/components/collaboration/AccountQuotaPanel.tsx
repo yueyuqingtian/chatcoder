@@ -1,5 +1,7 @@
 /** plan-20261213-collab-v2：Codex 与 Antigravity 多账号管理、实时额度查看、隔离登录与一键切换。 */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
+import { ConfirmDialog } from "../ConfirmDialog";
+import type { QuotaRowsProps } from "../../plugins/settings/QuotaSettings";
 import { notify } from "../../store/toast";
 import { Badge, Button, Collapse, Dialog, Input, Section, Segmented, Switch, Tooltip } from "../ui";
 import { Avatar, icon } from "./Common";
@@ -451,15 +453,18 @@ export function AccountRefreshButton({
 }
 
 export function AccountQuotaPanel({
+  layout: Layout,
   filterProvider,
   onSelectSwitch,
 }: {
+  layout?: ComponentType<QuotaRowsProps>;
   filterProvider?: AccountProvider;
   /** 可选：在会话内弹窗里提供「切换并续接任务」回调。 */
   onSelectSwitch?: (account: CollabAccount) => void;
 }) {
   const accounts = useBot((s) => s.accounts);
   const loading = useBot((s) => s.accountsLoading);
+  const issue = useBot((s) => s.accountsIssue);
   const refreshingIds = useBot((s) => s.refreshingAccountIds);
   const loadAccounts = useBot((s) => s.loadAccounts);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -472,17 +477,46 @@ export function AccountQuotaPanel({
   }, [loadAccounts]);
 
   const providers = filterProvider ? [filterProvider] : PROVIDERS;
+  const [deletion, askRemoval] = useState<CollabAccount | null>(null);
+  const lock = useRef(false);
+
+  useEffect(() => {
+    if (deletion && (!accounts.includes(deletion) || deletion.is_active)) askRemoval(null);
+    if (renamingId && !accounts.some(a => a.id === renamingId)) setRenamingId(null);
+  }, [accounts, deletion, renamingId]);
+
+  function begin(acct: CollabAccount) {
+    const state = useBot.getState();
+    if (lock.current || state.accountsLoading || state.refreshingAccountIds.includes(acct.id)) return false;
+    if (!state.accounts.includes(acct)) {
+      notify.error("账号信息有变，请核对后再操作。");
+      return false;
+    }
+    lock.current = true;
+    setBusyId(acct.id);
+    return true;
+  }
+
+  function finish() {
+    lock.current = false;
+    setBusyId(null);
+  }
+
+  function refresh() {
+    if (!lock.current && !useBot.getState().accountsLoading) void loadAccounts(true);
+  }
 
   async function activate(acct: CollabAccount) {
-    setBusyId(acct.id);
+    if (acct.is_active || !begin(acct)) return;
     try {
-      await botApi.activateAccount(acct.id);
+      const updated = await botApi.activateAccount(acct.id);
+      if (updated?.id !== acct.id || !updated.is_active) throw new Error("未确认切换结果，请刷新后核对。");
       notify.success(`已切换 ${names[acct.provider]} 当前账号为「${acct.label}」`);
-      await loadAccounts(true);
+      await loadAccounts(false);
     } catch (e) {
       notify.error(String(e));
     } finally {
-      setBusyId(null);
+      finish();
     }
   }
 
@@ -492,43 +526,46 @@ export function AccountQuotaPanel({
       setRenamingId(null);
       return;
     }
-    setBusyId(acct.id);
+    if (renamingId !== acct.id || !begin(acct)) return;
     try {
-      await botApi.renameAccount(acct.id, clean);
+      const updated = await botApi.renameAccount(acct.id, clean);
+      if (updated?.id !== acct.id || updated.label !== clean) throw new Error("未确认备注，请刷新后核对。");
       setRenamingId(null);
       await loadAccounts(false);
     } catch (e) {
       notify.error(String(e));
     } finally {
-      setBusyId(null);
+      finish();
     }
   }
 
   async function remove(acct: CollabAccount) {
-    setBusyId(acct.id);
+    if (acct.is_active || acct !== deletion || !begin(acct)) return;
     try {
-      await botApi.deleteAccount(acct.id);
+      if (await botApi.deleteAccount(acct.id) !== true) throw new Error("未确认移除结果，请刷新后核对。");
+      askRemoval(null);
       notify.success(`已移除账号「${acct.label}」`);
       await loadAccounts(false);
     } catch (e) {
       notify.error(String(e));
     } finally {
-      setBusyId(null);
+      finish();
     }
   }
 
   return (
     <div className="co-acct-wrap">
       <div className="co-acct-toolbar">
-        <small>自动同步本机已登录账号，支持登录多个独立账号查看剩余额度并一键切换。</small>
+        <small>{issue ? <span role="alert">{issue}</span> :
+          "额度为已保存的快照，并非实时数据。点击「刷新额度」同步本机账号。"}</small>
         <div className="co-acct-toolbar-ops">
           <Button
             size="sm"
             variant="secondary"
             loading={loading}
-            disabled={loading}
+            disabled={loading || busyId !== null}
             icon={icon("reload", 14)}
-            onClick={() => void loadAccounts(true)}
+            onClick={refresh}
           >
             刷新额度
           </Button>
@@ -555,7 +592,7 @@ export function AccountQuotaPanel({
                 {names[provider]} 账号与额度
               </span>
             }
-            desc={list.length ? `已保存 ${list.length} 个账号` : `暂未检测到已登录的 ${names[provider]} 账号`}
+            desc={list.length ? `已保存 ${list.length} 个账号` : `暂无已保存的 ${names[provider]} 账号`}
             actions={
               <Button
                 size="xs"
@@ -569,8 +606,16 @@ export function AccountQuotaPanel({
           >
             {!list.length ? (
               <div className="co-acct-empty">
-                未检测到本机 {names[provider]} 凭据。点击右上角「添加账号」登录，或先在本机 CLI 登录后点击「刷新额度」。
+                {loading ? "正在读取账号…" : "点击「刷新额度」同步本机账号，或选择「添加账号」。"}
               </div>
+            ) : Layout && !onSelectSwitch ? (
+              <Layout
+                items={list} providerName={names[provider]} loading={loading} refreshing={refreshingIds}
+                busyId={busyId} editing={renamingId} draft={renameText} edit={setRenameText}
+                rename={(a) => { setRenamingId(a.id); setRenameText(a.label); }}
+                cancel={() => setRenamingId(null)}
+                activate={activate} save={saveRename} remove={askRemoval}
+              />
             ) : (
               <div className="co-acct-list">
                 {list.map((acct) => {
@@ -585,9 +630,11 @@ export function AccountQuotaPanel({
                             <Input
                               size="sm"
                               autoFocus
+                              maxLength={120}
                               value={renameText}
                               onChange={(e) => setRenameText(e.target.value)}
                               onKeyDown={(e) => {
+                                if (e.nativeEvent.isComposing) return;
                                 if (e.key === "Enter") void saveRename(acct);
                                 if (e.key === "Escape") setRenamingId(null);
                               }}
@@ -656,7 +703,7 @@ export function AccountQuotaPanel({
                                 disabled={busyId !== null || isRefreshing}
                                 icon={icon("delete", 13)}
                                 aria-label="移除账号"
-                                onClick={() => void remove(acct)}
+                                onClick={() => askRemoval(acct)}
                               />
                             </Tooltip>
                           )}
@@ -674,11 +721,17 @@ export function AccountQuotaPanel({
         );
       })}
 
+      {deletion && (
+        <ConfirmDialog open title="移除已保存账号"
+          message={"确认移除「" + deletion.label + "」？本机保存的独立登录资料也会被删除，之后需要重新登录。"}
+          confirmLabel="确认移除" danger busy={busyId !== null || loading}
+          onCancel={() => askRemoval(null)} onConfirm={() => void remove(deletion)} />
+      )}
       <AddAccountDialog
         open={addOpen !== null}
         defaultProvider={addOpen ?? "codex"}
         onClose={() => setAddOpen(null)}
-        onAdded={() => void loadAccounts(true)}
+        onAdded={() => void loadAccounts(false)}
       />
     </div>
   );

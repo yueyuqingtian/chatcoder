@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   previewApi,
   type PreviewSource,
   type SheetMeta,
-  type SheetRegion,
 } from "../../api/client";
+import { SheetTiles, type Block } from "../../../../frontend/src/core/sheetTiles";
 import { Button, Tooltip } from "../ui";
 import { IconInfo, IconMinus, IconPlus } from "../icons";
 import { ResourceLoading } from "./ResourceLoading";
@@ -26,18 +26,22 @@ export default function SpreadsheetPreview({
   const scale = zoom / 100;
   const [customWidths, setCustomWidths] = useState<Record<string, number>>({});
   const drag = useRef<{ col: number; x: number; width: number } | null>(null);
-  const generation = useRef(0);
   const [sheets, setSheets] = useState<SheetMeta[]>([]);
   const [sheet, setSheet] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [blocks, setBlocks] = useState<Record<string, SheetRegion>>({});
-  const pending = useRef(new Set<string>());
+  const [version,refresh] = useState(0);
   const host = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ x: 0, y: 0 });
   const scrollFrame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
   const key = JSON.stringify(source);
+  // 保留兼容壳的 React 表格与原键盘操作，仅共用分块缓存与取消边界。
+  const cache = useMemo(() => new SheetTiles(
+    (row,col,signal)=>previewApi.region(source,sheet,row,col,signal,true),
+    ()=>refresh(value=>value+1),
+  ),[key,sheet]);
+  useEffect(()=>()=>cache.clear(),[cache]);
   useEffect(() => {
     const ac = new AbortController();
     setError("");
@@ -45,7 +49,6 @@ export default function SpreadsheetPreview({
     setCustomWidths({});
     setSheets([]);
     setSheet("");
-    setBlocks({});
     previewApi
       .workbook(source, ac.signal)
       .then((d) => {
@@ -60,18 +63,12 @@ export default function SpreadsheetPreview({
     return () => ac.abort();
   }, [key]);
   const meta = sheets.find((s) => s.name === sheet);
-  const regions = Object.entries(blocks).filter(([id]) => id.startsWith(`${sheet}:`)).map(([, region]) => region);
-  const widths = Object.assign({}, ...regions.map((r) => r.widths)) as Record<
-    number,
-    number
-  >;
+  const regions = [...cache.loaded.values()];
+  const widths:Record<number,number> = Object.fromEntries(cache.widths);
   for (const [id, width] of Object.entries(customWidths)) {
     if (id.startsWith(`${sheet}:`)) widths[Number(id.slice(sheet.length + 1))] = width;
   }
-  const heights = Object.assign({}, ...regions.map((r) => r.heights)) as Record<
-    number,
-    number
-  >;
+  const heights:Record<number,number> = Object.fromEntries(cache.heights);
   const rows = useVirtualizer({
     count: meta?.rows ?? 0,
     getScrollElement: () => host.current,
@@ -94,34 +91,16 @@ export default function SpreadsheetPreview({
   useEffect(() => {
     rows.measure();
     cols.measure();
-  }, [blocks, customWidths, zoom, sheet]);
+  }, [version, customWidths, zoom, sheet]);
   useEffect(() => {
-    if (!sheet) return;
-    const ac = new AbortController();
-    const request = ++generation.current;
-    for (let r = Math.floor(r0 / 200) * 200; r <= r1; r += 200)
-      for (let c = Math.floor(c0 / 50) * 50; c <= c1; c += 50) {
-        const id = `${sheet}:${r}:${c}`;
-        if (blocks[id] || pending.current.has(id)) continue;
-        pending.current.add(id);
-        previewApi
-          .region(source, sheet, r, c, ac.signal)
-          .then((d) => {
-            if (!ac.signal.aborted && generation.current === request) setBlocks((b) => ({ ...b, [id]: d }));
-          })
-          .catch((e) => {
-            if (!ac.signal.aborted) setError(String(e));
-          })
-          .finally(() => { if (generation.current === request) pending.current.delete(id); });
-      }
-    return () => {
-      ac.abort();
-      pending.current.clear();
-    };
-  }, [key, sheet, r0, r1, c0, c1]);
-  const cellMap = new Map(
-    regions.flatMap((b) => b.cells).map((c) => [`${c.row}:${c.col}`, c]),
-  );
+    if (!sheet || !meta?.rows || !meta.cols) return;
+    const wanted:Block[]=[];
+    for (let row = Math.floor(r0 / 200) * 200; row <= r1; row += 200)
+      for (let col = Math.floor(c0 / 50) * 50; col <= c1; col += 50)
+        wanted.push({row,col,key:row+":"+col});
+    cache.update(wanted);
+  }, [cache, meta, sheet, r0, r1, c0, c1]);
+  const cellMap = new Map(regions.flatMap(b=>[...b.cells.entries()]));
   const merges = Array.from(
     new Map(
       regions.flatMap((b) => b.merges).map((m) => [m.join(":"), m]),
@@ -139,9 +118,7 @@ export default function SpreadsheetPreview({
   const change = (name: string) => {
     if (name === sheet) return;
     setSheet(name);
-    setBlocks({});
     setError("");
-    pending.current.clear();
     host.current?.scrollTo(0, 0);
   };
   const setWidth = (col: number, width: number) => setCustomWidths(w => ({ ...w, [`${sheet}:${col}`]: Math.max(40, Math.min(1600, width)) }));
@@ -170,9 +147,11 @@ export default function SpreadsheetPreview({
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
   }, [zoom]);
-  const loading = !error && (!meta || Object.keys(blocks).length === 0);
+  const failure=error || cache.failures.values().next().value;
+  const empty=meta && (!meta.rows||!meta.cols);
+  const loading = !failure && !empty && (!meta || !cache.loaded.size);
   return (
-    <div className="resource-sheet">
+    <div className="resource-sheet" data-renderer="legacy" data-retained={cache.loaded.size}>
       <div className="resource-tools resource-format-tools resource-sheet-tools">
         <div className="resource-actions resource-zoom-actions">
           <Button variant="ghost" size="xs" iconOnly icon={<IconMinus size={14}/>} aria-label="缩小表格" onClick={() => setZoom(z => Math.max(10, z - 10))}/>
@@ -204,7 +183,9 @@ export default function SpreadsheetPreview({
         aria-busy={loading}
       >
         {loading && <div className="resource-grid-overlay"><ResourceLoading>{meta ? "正在加载工作表…" : "正在读取工作簿…"}</ResourceLoading></div>}
-        {error && <div className="resource-grid-overlay"><div className="resource-state" role="alert"><strong>无法读取工作表</strong><p>{error}</p></div></div>}
+        {empty && <div className="resource-state">空白工作表</div>}
+        {failure && <div className="resource-grid-overlay"><div className="resource-state" role="alert"><strong>无法读取工作表</strong><p>{failure}</p>
+          {!error&&<Button size="xs" onClick={()=>cache.retry()}>重试</Button>}</div></div>}
         <div
           style={{
             width: cols.getTotalSize() + 48 * scale,

@@ -20,10 +20,12 @@
   "created_at": "..."
 }
 """
+import json
 import logging
 
-from sqlalchemy import select
+from sqlalchemy import Text, select, type_coerce
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +48,60 @@ def _session_ctx(session) -> dict:
     return ctx if isinstance(ctx, dict) else {}
 
 
+def _preview_key(value) -> int | None:
+    """沿用原索引的整数字符串兼容；坏引用不能阻止同页其他摘要展示。"""
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    try:
+        key = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return key if key and -(2 ** 63) <= key < 2 ** 63 else None
+
+
+def _preview_of(content) -> str:
+    if isinstance(content, dict):
+        return _extract_summary_preview(str(content.get("text") or ""))
+    return ""
+
+
+async def _summary_previews(db: AsyncSession, session_id: int, compactions: list) -> dict[int, str]:
+    """分批读取摘要，已有 ORM 对象保留未提交状态。旧库个别不合法的 JSON 不影响其他条目。"""
+    from app.persistence.models.message import Message
+
+    keys = dict.fromkeys(_preview_key(c.get("summary_message_id")) for c in compactions)
+    previews: dict[int, str] = {}
+    pending: list[int] = []
+    for key in keys:
+        if key is None:
+            continue
+        cached = db.identity_map.get(db.identity_key(Message, ident=key))
+        if cached is None or "content" not in vars(cached) or "session_id" not in vars(cached):
+            pending.append(key)
+        elif cached.session_id == session_id:
+            previews[key] = _preview_of(cached.content)
+
+    for offset in range(0, len(pending), 128):
+        ids = pending[offset:offset + 128]
+        try:
+            # 按字段读取，不把每个 checkpoint 的工具输出、文件引用等额外列载入 ORM。
+            # 不通过统一 JSON 处理器整批解码：单条损坏时仍能读出其余预览。
+            rows = (await db.execute(
+                select(Message.id, type_coerce(Message.content, Text))
+                .where(Message.session_id == session_id, Message.id.in_(ids))
+            )).all()
+        except Exception:
+            logger.debug("[compression] 本批摘要预览读取失败(非阻塞)", exc_info=True)
+            continue
+        for key, raw in rows:
+            try:
+                content = json.loads(raw) if isinstance(raw, (str, bytes, bytearray)) else raw
+                previews[key] = _preview_of(content)
+            except (TypeError, ValueError, RecursionError):
+                logger.debug("[compression] 摘要内容无法解析(非阻塞)", exc_info=True)
+    return previews
+
+
 async def list_compaction_index(db: AsyncSession, session_id: int) -> list[dict]:
     """返回会话内全部压缩块索引（按压缩发生顺序）。
 
@@ -54,15 +110,16 @@ async def list_compaction_index(db: AsyncSession, session_id: int) -> list[dict]
     以及 plan-19-82 新增的 merged / restored 状态位（已滚动合并 / 已还原）。
     注意：merged 只影响 checkpoint 注入，**原文仍可经 compaction_view 回看**。
     """
-    from app.persistence.models.message import Message, Session
+    from app.persistence.models.message import Session
 
-    session = await db.get(Session, session_id)
+    session = await db.get(Session, session_id, options=[load_only(Session.id, Session.shared_context)])
     if session is None:
         return []
     ctx = _session_ctx(session)
     compactions = ctx.get("compactions") or []
     if not compactions:
         return []
+    previews = await _summary_previews(db, session_id, compactions)
     result: list[dict] = []
     for c in compactions:
         entry = {
@@ -74,20 +131,12 @@ async def list_compaction_index(db: AsyncSession, session_id: int) -> list[dict]
             "saved_tokens": c.get("saved_tokens", 0),
             "trigger": c.get("trigger", "pressure"),
             "created_at": c.get("created_at"),
-            "summary_preview": "",
+            "summary_preview": previews.get(_preview_key(c.get("summary_message_id")), ""),
             # plan-19-82: 状态位（merged=已并入较新 checkpoint，不再重复注入；
             # restored=已还原回上下文）。两者原文都仍可回看。
             "merged": bool(c.get("merged")),
             "restored": bool(c.get("restored")),
         }
-        msg_id = c.get("summary_message_id")
-        if msg_id:
-            try:
-                m = await db.get(Message, msg_id)
-                if m is not None and isinstance(m.content, dict):
-                    entry["summary_preview"] = _extract_summary_preview(str(m.content.get("text") or ""))
-            except Exception:
-                logger.debug("[compression] 摘要预览读取失败(非阻塞)", exc_info=True)
         result.append(entry)
     return result
 

@@ -1,0 +1,501 @@
+/* 宠物窗口样式（plan-73-341：固定窗口 + 窗口内动画）。
+ *
+ * 只 @import 设计令牌（tokens.css 是纯变量定义，不会把主窗组件样式拖进来），
+ * 因此宠物页与主窗共用同一套圆角 / 动效 / 语义色令牌。
+ *
+ * 三条硬约束（改前务必读）：
+ *  ① **窗口尺寸恒定**（384×520），一切形态变化都在窗口内用 opacity/transform 表达。
+ *     不要再写"改窗口尺寸"的逻辑 —— DWM 在 resize 期间会拉伸旧帧做合成（残影），
+ *     且窗口与页面布局跨进程无法原子同步（抖动）。
+ *  ② **禁止左侧装饰性细竖线**表达状态（AGENTS.md 设计语言）。状态用角标 / 图标色 / 文案。
+ *  ③ **浮窗不加边框**（用户明确要求）—— 用底色与投影建立层次。
+ *
+ * 布局锚点：宠物固定在右下角；浮窗块区 bottom 锚定在宠物上方（向上生长）；
+ * 面板占据宠物上方区域。折叠手柄**居中于宠物正下方**。
+ */
+@import "../styles/tokens.css";
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  color: var(--color-foreground);
+  font: 12px/1.4 "Segoe UI", "Microsoft YaHei", -apple-system, sans-serif;
+  user-select: none;
+  cursor: default;
+}
+
+#pet-root {
+  position: fixed;
+  inset: 0;
+}
+
+.pet-root {
+  position: absolute;
+  inset: 0;
+  --pet-w: 96px;
+  --pet-h: 104px;
+  --edge: 8px;
+  --handle-h: 20px;
+  /* 折叠手柄：单个箭头图标，贴紧图标收紧（40×28 → 30×24 → 24×20）。
+     视觉变小不影响点击：命中判定另加了外扩容差（见 PetApp 的 overPetArea）。 */
+  --handle-w: 24px;
+  --block-h: 60px;
+  --block-gap: 8px;
+  --block-zone-gap: 6px;
+  /* 平滑缓出（替换此前的陡峭曲线，避免"先猛冲后顿住"的弹跳观感） */
+  --pet-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --pet-anim: 200ms;
+}
+
+/* ── 浮窗块区：bottom 锚定在宠物上方，块向上生长 ── */
+.pet-blocks-wrap {
+  position: absolute;
+  left: var(--edge);
+  right: var(--edge);
+  bottom: calc(var(--edge) + var(--handle-h) + var(--pet-h) + var(--block-zone-gap));
+  /* 显隐用窗口内动画（不是改窗口尺寸） */
+  animation: pet-zone-in var(--pet-anim) var(--pet-ease) both;
+}
+
+@keyframes pet-zone-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+
+.pet-blocks {
+  display: flex;
+  /* 数组首项贴底：最要紧的任务离宠物最近，新增块向上生长 */
+  flex-direction: column-reverse;
+  gap: var(--block-gap);
+}
+
+/* ── 任务块主题（plan-20261016 D2 / plan-20261102-pet-ux）：
+   深色 / 浅色两套变量，设置页「浮窗底色」切换。
+   深色摒弃生硬纯黑，采用深邃通透的玻璃微质感；微光边框取代厚重阴影，杜绝透明窗口外产生黑晕。 */
+.pet-blocks-wrap.is-dark {
+  --pb-bg: rgba(18, 24, 38, 0.92);
+  --pb-bg-hover: rgba(26, 36, 56, 0.96);
+  --pb-ring: rgba(255, 255, 255, 0.10);
+  --pb-ring-hover: rgba(255, 255, 255, 0.18);
+  --pb-fg: var(--color-neutral-50, #f8fafc);
+  --pb-sub: var(--color-neutral-400, #94a3b8);
+  --pb-muted: var(--color-neutral-500, #64748b);
+  --pb-faint: rgba(255, 255, 255, 0.28);
+  --pb-btn: rgba(255, 255, 255, 0.08);
+  --pb-btn-hover: rgba(255, 255, 255, 0.16);
+  --pb-btn-fg: var(--color-neutral-200, #e2e8f0);
+  --pb-pill: rgba(255, 255, 255, 0.08);
+  --pb-stop: rgba(239, 68, 68, 0.16);
+  --pb-stop-fg: #f87171;
+  --pb-ask: rgba(16, 185, 129, 0.18);
+  --pb-ask-fg: #34d399;
+  --pb-run: var(--color-sky-400, #38bdf8);
+  --pb-wait: var(--color-green-400, #34d399);
+  --pb-fail: var(--color-red-400, #f87171);
+  --pb-thinking: #c084fc;
+  --pb-message: #38bdf8;
+  --pb-read: #2dd4bf;
+  --pb-edit: #fbbf24;
+  --pb-search: #818cf8;
+  --pb-web: #22d3ee;
+  --pb-done: #34d399;
+}
+
+.pet-blocks-wrap.is-light {
+  --pb-bg: rgba(255, 255, 255, 0.95);
+  --pb-bg-hover: #ffffff;
+  --pb-ring: rgba(0, 0, 0, 0.09);
+  --pb-ring-hover: rgba(0, 0, 0, 0.16);
+  --pb-fg: var(--color-neutral-900, #0f172a);
+  --pb-sub: var(--color-neutral-500, #475569);
+  --pb-muted: var(--color-neutral-400, #94a3b8);
+  --pb-faint: rgba(0, 0, 0, 0.25);
+  --pb-btn: rgba(0, 0, 0, 0.05);
+  --pb-btn-hover: rgba(0, 0, 0, 0.1);
+  --pb-btn-fg: var(--color-neutral-700, #334155);
+  --pb-pill: rgba(0, 0, 0, 0.05);
+  --pb-stop: rgba(239, 68, 68, 0.12);
+  --pb-stop-fg: #dc2626;
+  --pb-ask: rgba(16, 185, 129, 0.14);
+  --pb-ask-fg: #059669;
+  --pb-run: var(--color-sky-600, #0284c7);
+  --pb-wait: var(--color-green-600, #16a34a);
+  --pb-fail: var(--color-red-600, #dc2626);
+  --pb-thinking: #9333ea;
+  --pb-message: #0284c7;
+  --pb-read: #0d9488;
+  --pb-edit: #d97706;
+  --pb-search: #4f46e5;
+  --pb-web: #0891b2;
+  --pb-done: #16a34a;
+}
+
+/* ── 任务块：两行卡片（亲和圆角 16px / 内部圆形胶囊按钮 24px，自然通透微质感） ── */
+.pet-block {
+  box-sizing: border-box;
+  height: var(--block-h);
+  padding: 0 12px 0 14px;
+  /* 告别 12px 生硬直角，采用 16px 亲和圆角 */
+  border-radius: 16px;
+  background: var(--pb-bg);
+  color: var(--pb-fg);
+  /* 禁用外部厚重黑圈阴影，仅用 1px 细微光感 inset 描边维持卡片轮廓 */
+  box-shadow: inset 0 0 0 1px var(--pb-ring);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  cursor: default;
+  /* fill-mode 必须用 backwards 而非 both：
+     both(=forwards) 会让动画结束后**持续压制元素的内联 transform**（CSS 动画优先级高于内联样式），
+     那样拖拽跟手、让位、FLIP 落位三种位移全部失效。backwards 只应用入场前的初始态，
+     动画结束后立即归还控制权给内联 style。
+     展开时按 --i 依次入场（离宠物最近的先出现），节奏 40ms，层次可感又不拖沓。 */
+  animation: pet-block-in var(--dur-4, 240ms) var(--pet-ease) backwards;
+  animation-delay: calc(var(--i, 0) * 40ms);
+  /* 位移统一交给过渡（时长与 StatusCapsule 的 REORDER_MS 对齐） */
+  transition:
+    transform 200ms var(--pet-ease),
+    background var(--dur-2, 120ms) var(--pet-ease),
+    box-shadow var(--dur-2, 120ms) var(--pet-ease),
+    opacity 200ms var(--pet-ease);
+  /* 提前提升合成层：拖拽跟手/让位时避免逐帧重排重绘 */
+  will-change: transform;
+}
+
+@keyframes pet-block-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.pet-block:hover {
+  background: var(--pb-bg-hover);
+  /* hover 仅轻微提亮内描边，杜绝大范围扩散黑圈 */
+  box-shadow: inset 0 0 0 1px var(--pb-ring-hover);
+}
+
+.pet-block.is-idle {
+  opacity: 0.94;
+}
+
+/* 拖拽调序中的块：抬起反馈。
+   注意：**不要在这里写 transform** —— 块的位移由内联 style 控制（跟手/让位/FLIP），
+   CSS class 的 transform 会被内联覆盖，写了也看不到，还容易误导后续维护。 */
+.pet-block.is-reordering {
+  cursor: grabbing;
+  background: var(--pb-bg-hover);
+  box-shadow: inset 0 0 0 1px var(--pb-ring-hover);
+}
+
+/* ── 第一行：状态点 + 标题 + 右侧角标 ── */
+.pet-block-row1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 26px;
+}
+
+/* 状态点：固定 6px 槽位，状态只换颜色与呼吸，不引起布局变化 */
+.pet-block-dot {
+  flex: none;
+  position: relative;
+  width: 6px;
+  height: 6px;
+  /* 与第二行抓取手柄（13px）中线对齐 */
+  margin: 0 3.5px;
+  border-radius: 999px;
+  background: var(--pb-run);
+}
+
+.pet-block-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: pet-dot-breathe var(--dur-loop, 1.6s) ease-out infinite;
+}
+
+.pet-block.is-waiting .pet-block-dot { background: var(--pb-wait); }
+.pet-block.is-failed .pet-block-dot { background: var(--pb-fail); }
+.pet-block.is-waiting .pet-block-dot::after,
+.pet-block.is-failed .pet-block-dot::after,
+.pet-block.is-idle .pet-block-dot::after { animation: none; opacity: 0; }
+
+@keyframes pet-dot-breathe {
+  from { opacity: 0.55; transform: scale(1); }
+  to { opacity: 0; transform: scale(2.6); }
+}
+
+.pet-block-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  color: var(--pb-fg);
+}
+
+/* +N / +N 子：小胶囊，与标题拉开层级 */
+.pet-block-sub {
+  flex: none;
+  height: 18px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--pb-pill);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--pb-sub);
+}
+
+/* 角标按钮：统一 24×24、纯圆胶囊（告别方正感）；等待处理为绿色问号 */
+.pet-block-actions {
+  flex: none;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.pet-block-btn,
+.pet-block-ask {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--r-pill, 999px);
+  background: var(--pb-btn);
+  color: var(--pb-btn-fg);
+  cursor: pointer;
+  transition:
+    background var(--dur-2, 120ms) var(--pet-ease),
+    color var(--dur-2, 120ms) var(--pet-ease),
+    transform var(--dur-1, 80ms) var(--pet-ease);
+}
+
+.pet-block-btn:hover {
+  background: var(--pb-btn-hover);
+  color: var(--pb-fg);
+}
+
+.pet-block-btn:active,
+.pet-block-ask:active {
+  transform: scale(0.92);
+}
+
+.pet-block-btn.is-stop {
+  background: var(--pb-stop);
+  color: var(--pb-stop-fg);
+}
+
+.pet-block-btn.is-stop:hover {
+  background: var(--color-red-500);
+  color: #ffffff;
+}
+
+.pet-block-ask {
+  background: var(--pb-ask);
+  color: var(--pb-ask-fg);
+}
+
+.pet-block-ask:hover {
+  background: var(--color-green-500);
+  color: var(--color-neutral-950);
+}
+
+/* ── 第二行：抓取手柄 + 活动图标 + 动词 + 滚动内容（纯净自然图文流，绝无直角底框） ── */
+.pet-block-row2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 18px;
+}
+
+.pet-block-grip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--pb-faint);
+  cursor: grab;
+  opacity: 0.45;
+  transition: color var(--dur-2, 120ms) var(--pet-ease), opacity var(--dur-2, 120ms) var(--pet-ease);
+}
+
+.pet-block:hover .pet-block-grip {
+  color: var(--pb-muted);
+  opacity: 0.9;
+}
+
+.pet-block-act {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--pb-sub);
+}
+
+.pet-block-act.is-thinking { color: var(--pb-thinking); }
+.pet-block-act.is-message { color: var(--pb-message); }
+.pet-block-act.is-read { color: var(--pb-read); }
+.pet-block-act.is-edit { color: var(--pb-edit); }
+.pet-block-act.is-run { color: var(--pb-run); }
+.pet-block-act.is-search { color: var(--pb-search); }
+.pet-block-act.is-web { color: var(--pb-web); }
+.pet-block-act.is-folder { color: var(--pb-edit); }
+.pet-block-act.is-tree { color: var(--pb-message); }
+.pet-block-act.is-done { color: var(--pb-done); }
+.pet-block-act.is-fail { color: var(--pb-fail); }
+
+/* 固定动词前缀：不滚动，保持稳定可读 */
+.pet-block-verb {
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--pb-sub);
+}
+
+.pet-block-verb::after {
+  content: "·";
+  margin-left: 4px;
+  color: var(--pb-faint);
+}
+
+/* ── 滚动视口（与主窗消息流思考块同构；内容不省略） ── */
+.live-ticker {
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  overflow: hidden;
+  position: relative;
+}
+
+.live-ticker-strip {
+  display: block;
+  will-change: transform;
+}
+
+.live-ticker-line {
+  display: block;
+  white-space: nowrap;
+  line-height: 18px;
+  font-size: 12px;
+  color: var(--pb-sub, var(--color-neutral-400, #a3a3a3));
+  will-change: transform;
+}
+
+.live-ticker-line.is-prev {
+  color: var(--pb-muted, var(--color-neutral-500));
+}
+
+/* ── 宠物本体（右下角固定，缩放时位置不变） ── */
+.pet-body {
+  position: absolute;
+  right: var(--edge);
+  bottom: calc(var(--edge) + var(--handle-h));
+  width: calc(var(--pet-w) + 28px);
+  height: var(--pet-h);
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+
+.pet-anchor {
+  /* 缩放手柄绝对定位在宠物右下角，需以本容器为基准 */
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.pet-anchor.is-dragging {
+  cursor: grabbing;
+}
+
+.pet-anchor.is-dragging .pet-sprite {
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
+  transform: scale(1.03);
+  transition: transform var(--dur-2) var(--pet-ease), filter var(--dur-2) var(--pet-ease);
+}
+
+.pet-sprite {
+  display: block;
+}
+
+/* ── 数量徽标（运行任务 ≥2 时出现；固定槽位） ── */
+.pet-badge {
+  align-self: flex-end;
+  margin-bottom: 8px;
+  /* 精灵图四周自带透明边距，贴 canvas 边界会显得离宠物很远；
+     用负外边距把徽标拉近宠物本体（用户反馈「角标离宠物太远」） */
+  margin-right: -10px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--color-sky-500);
+}
+
+.pet-badge-waiting {
+  background: var(--color-green-500);
+  color: var(--color-neutral-950);
+}
+
+.pet-badge-failed {
+  background: var(--color-destructive, #ef4444);
+}
+
+/* ── 缩放手柄：**仅鼠标聚焦宠物时显示**；位于**宠物容器内部右下角** ——
+     放进容器内是刻意的：这样「点到手柄」一定不会冒泡成拖拽（历史问题：
+     点在图标上却拖动/移动了宠物），且命中区可随宠物一同外扩 */
+.pet-resize {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md, 8px);
+  background: color-mix(in oklab, var(--color-neutral-900) 78%, transparent);
+  color: var(--color-neutral-200, #e5e7eb);
+  cursor: nwse-resize;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--pet-ease), background 160ms var(--pet-ease);
+  touch-action: none;
+}
+
+.pet-root.is-pet-hover .pet-resize {
+  opacity: 0.9;
+  pointer-events: auto;
+}
+
+.pet-resize:hover {
+  opacity: 1;
+  background: var(--color-neutral-800);
+  color: #ffffff;
+}

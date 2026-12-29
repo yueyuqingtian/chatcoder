@@ -1,0 +1,19 @@
+.deferred-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .6em;
+  block-size: 100%;
+  padding: 1em;
+  color: var(--text-2);
+  font-size: .92rem;
+}
+.deferred-flow > button {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: var(--r-md);
+  padding: .25em .65em;
+  cursor: pointer;
+}

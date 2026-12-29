@@ -14,92 +14,9 @@ import { useBot } from "../collaboration/store";
 import { Badge, Button, CardRow, Collapse, Input, PageTransition, Section, Segmented, StepSlider, Switch, Textarea, Tooltip } from "../ui";
 import "../../styles/collab-settings.css";
 
-const ROUND_STEPS = [0, 1, 2, 4, 6, 8, 10];
-const CHAR_STEPS = [2000, 4000, 8000, 16000, 32000];
-const TIMEOUT_STEPS = [300, 600, 900, 1800, 0];
-
-interface CollabConfig {
-  collab_default_mode: CollabMode;
-  collab_handoff_rounds: number;
-  collab_handoff_max_chars: number;
-  collab_handoff_include_tools: boolean;
-  collab_system_prompt: string;
-  collab_codex_sandbox: "read-only" | "workspace-write" | "danger-full-access";
-  collab_codex_approval: "on-request" | "untrusted" | "never";
-  collab_codex_path: string;
-  collab_agy_mode: "auto" | "accept-edits" | "plan";
-  collab_agy_skip_permissions: boolean;
-  collab_agy_sandbox: boolean;
-  collab_agy_path: string;
-  collab_chatcoder_approval: "ask" | "auto" | "plan";
-  collab_member_timeout_sec: number;
-  collab_auto_expand_tools: boolean;
-  collab_auto_expand_thinking: boolean;
-  collab_show_context_bar: boolean;
-}
-
-const DEFAULTS: CollabConfig = {
-  collab_default_mode: "relay",
-  collab_handoff_rounds: 4,
-  collab_handoff_max_chars: 8000,
-  collab_handoff_include_tools: true,
-  collab_system_prompt: "",
-  collab_codex_sandbox: "workspace-write",
-  collab_codex_approval: "on-request",
-  collab_codex_path: "",
-  collab_agy_mode: "auto",
-  collab_agy_skip_permissions: false,
-  collab_agy_sandbox: false,
-  collab_agy_path: "",
-  collab_chatcoder_approval: "ask",
-  collab_member_timeout_sec: 900,
-  collab_auto_expand_tools: false,
-  collab_auto_expand_thinking: false,
-  collab_show_context_bar: true,
-};
-
-function pickConfig(g: GlobalSettingsOut): CollabConfig {
-  return {
-    collab_default_mode: g.collab_default_mode ?? DEFAULTS.collab_default_mode,
-    collab_handoff_rounds: g.collab_handoff_rounds ?? DEFAULTS.collab_handoff_rounds,
-    collab_handoff_max_chars: g.collab_handoff_max_chars ?? DEFAULTS.collab_handoff_max_chars,
-    collab_handoff_include_tools: g.collab_handoff_include_tools ?? DEFAULTS.collab_handoff_include_tools,
-    collab_system_prompt: g.collab_system_prompt ?? DEFAULTS.collab_system_prompt,
-    collab_codex_sandbox: g.collab_codex_sandbox ?? DEFAULTS.collab_codex_sandbox,
-    collab_codex_approval: g.collab_codex_approval ?? DEFAULTS.collab_codex_approval,
-    collab_codex_path: g.collab_codex_path ?? DEFAULTS.collab_codex_path,
-    collab_agy_mode: g.collab_agy_mode ?? DEFAULTS.collab_agy_mode,
-    collab_agy_skip_permissions: g.collab_agy_skip_permissions ?? DEFAULTS.collab_agy_skip_permissions,
-    collab_agy_sandbox: g.collab_agy_sandbox ?? DEFAULTS.collab_agy_sandbox,
-    collab_agy_path: g.collab_agy_path ?? DEFAULTS.collab_agy_path,
-    collab_chatcoder_approval: g.collab_chatcoder_approval ?? DEFAULTS.collab_chatcoder_approval,
-    collab_member_timeout_sec: g.collab_member_timeout_sec ?? DEFAULTS.collab_member_timeout_sec,
-    collab_auto_expand_tools: g.collab_auto_expand_tools ?? DEFAULTS.collab_auto_expand_tools,
-    collab_auto_expand_thinking: g.collab_auto_expand_thinking ?? DEFAULTS.collab_auto_expand_thinking,
-    collab_show_context_bar: g.collab_show_context_bar ?? DEFAULTS.collab_show_context_bar,
-  };
-}
-
-function nearestIndex(steps: number[], value: number): number {
-  const exact = steps.indexOf(value);
-  if (exact >= 0) return exact;
-  let best = 0;
-  let dist = Infinity;
-  steps.forEach((s, i) => {
-    if (s === 0 && value > 0) return;
-    const d = Math.abs(s - value);
-    if (d < dist) {
-      dist = d;
-      best = i;
-    }
-  });
-  return best;
-}
-
-function timeoutLabel(sec: number): string {
-  if (sec <= 0) return "不限";
-  return `${Math.round(sec / 60)} 分钟`;
-}
+import {
+  ROUND_STEPS, CHAR_STEPS, TIMEOUT_STEPS, DEFAULTS, pickConfig, nearestIndex, timeoutLabel, type CollabConfig,
+} from "../../../../frontend/src/core/collaboration";
 
 const TABS = [
   { value: "sources", label: "接入", icon: icon("api", 15) },
@@ -210,7 +127,7 @@ export function CollaborationSettingsPanel() {
   );
   if (!loaded) return <div className="co-pref-loading" role="status">正在读取协作设置…</div>;
 
-  const readyCount = agents.filter((a) => sources[a]?.models.length).length;
+  const readyCount = agents.filter((a) => sources[a]?.models?.length).length;
   return (
     <div className="co-settings-panel">
       <div className="co-pref-nav">
@@ -237,7 +154,7 @@ export function CollaborationSettingsPanel() {
             <div className="co-set-agents" aria-busy={scanning}>
               {agents.map((a) => {
                 const src = sources[a];
-                const ready = Boolean(src?.models.length);
+                const ready = Boolean(src?.models?.length);
                 const detail = !src ? "正在检测本机环境…" : ready
                   ? src.path || (a === "chatcoder" ? "内置引擎" : "已连接")
                   : src.error || (a === "chatcoder" ? "请先配置模型" : "请检查安装位置或自定义路径");

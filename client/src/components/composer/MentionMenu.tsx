@@ -1,13 +1,18 @@
+import { Mentions } from "../../plugins/ComposerMenus";
 import { forwardRef } from "react";
 import { Button, Select, Switch, Tooltip } from "../ui";
 import { IconMessageSquare, IconFileText } from "../icons";
 import { type MentionItem, type useMentionCandidates } from "./useMentionCandidates";
 
-type Props = { model: ReturnType<typeof useMentionCandidates>; index: number; listId: string;
+export type MentionMenuProps = { model: ReturnType<typeof useMentionCandidates>; index: number; listId: string;
   onIndex: (index: number) => void; onPick: (item: MentionItem) => void; onClose: () => void; onFocusInput: () => void };
 
 /** plan-20261104-session-mentions：选择器保留输入焦点，内容分组与状态分区独立展示。 */
-export const MentionMenu = forwardRef<HTMLDivElement, Props>(function MentionMenu({ model: m, index, listId, onIndex, onPick, onClose, onFocusInput }, ref) {
+export const MentionMenu=forwardRef<HTMLDivElement,MentionMenuProps>(function MentionMenu(props,ref){
+  if(new URLSearchParams(location.search).get("legacy")==="1")return <LegacyMention {...props} ref={ref}/>;
+  return <Mentions source={props} port={ref}/>;
+});
+const LegacyMention=forwardRef<HTMLDivElement,MentionMenuProps>(function LegacyMention({ model: m, index, listId, onIndex, onPick, onClose, onFocusInput }, ref) {
   const renderItem = (item: MentionItem, i: number) => {
     const session = item.kind === "session" ? item.session : null;
     const path = item.kind === "file" ? item.path : "";

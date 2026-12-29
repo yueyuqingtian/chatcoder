@@ -1,5 +1,6 @@
 /** plan-20261213-ultra-chrome：常规与协作共用同一个侧栏行导航；只测量当前阅读的行。 */
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { moveAcrossProjects } from "../../plugins/SidebarProjects";
 import { sidebarTravel } from "../../utils/workspaceNavigation";
 
 const main = '.co-row-hit, .sb-project-name[role="button"], .sb-session-title[role="button"], .sb-more-btn';
@@ -48,6 +49,10 @@ function nextRow(e: KeyboardEvent<HTMLDivElement>, inspect: (target: HTMLElement
   const index = items.indexOf(target);
   if (index < 0) return;
   const to = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : index + (e.key === "ArrowDown" ? 1 : -1);
+  if (moveAcrossProjects(e.currentTarget, target, items[to], e.key, main)) {
+    e.preventDefault();
+    return;
+  }
   focus(items[to] ?? target);
 }
 

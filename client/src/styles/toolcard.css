@@ -236,6 +236,7 @@
 
 /* ── 栏目：分隔线只用在栏目之间（横向细线，非左侧竖线） ── */
 .tcard-sec { padding: 6px var(--tcard-pad-x) 8px; }
+.tcard-sec.is-first .tcard-sec-head { padding-right: 58px; }
 .tcard-sec + .tcard-sec { border-top: 1px solid var(--tcard-line); }
 /* 标题行：标签 → 计数 → 折叠箭头依次紧挨（箭头跟在文字后面，而不是推到最右侧） */
 .tcard-sec-head {
@@ -261,8 +262,8 @@
 /* 第一个栏目的标题行要给右侧「⋯ / 收起」留位 */
 .tcard-sec.is-first .tcard-sec-head { padding-right: 64px; }
 .tcard-sec-head:hover { color: var(--text-1); background: var(--bg-hover); }
-.tcard-sec-label { flex-shrink: 0; }
-.tcard-sec-meta { flex-shrink: 0; font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.tcard-sec-label { min-width: 0; overflow-wrap: anywhere; }
+.tcard-sec-meta { min-width: 0; overflow-wrap: anywhere; font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .tcard-sec-meta:empty { display: none; }
 /* 折叠箭头：展开朝下、折叠朝右，悬停加深；转动与栏目体的高度过渡同一时长同一曲线 */
 .tcard-sec-caret {
@@ -280,6 +281,26 @@
 .tcard-sec-head:focus-visible .tcard-sec-caret { opacity: 1; color: var(--text-1); }
 /* 行之间留 2px 缝：悬停底色是圆角块，上下不粘连才不会看成一条通栏色带 */
 .tcard-sec-body, .tcard-proc-list { display: flex; flex-direction: column; gap: 2px; }
+/* 长区块保留卡片唯一滚动面；相邻行仍使用 2px 节奏。 */
+.tcard-window {
+  --tcard-step-h: calc(var(--tcard-row-h) + 2px);
+  position: relative;
+  flex: none;
+  min-inline-size: 0;
+  overflow-anchor: none;
+}
+.tcard-window-slot {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  inset-inline: 0;
+  block-size: var(--tcard-row-h);
+}
+.tcard-window-slot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--r-md);
+}
 /* plan-20261116-toolcard-hover：Collapse 内层始终裁切溢出，原先把行两侧外扩的 8px 连同圆角全部切掉。
    扩大本栏目折叠容器的裁切范围，再在内容体补回内距：文字位置 / 可用宽度不变，行块完整可见。
    保留公共 Collapse 的 overflow:hidden，确保收起过程仍能裁切内容。 */
@@ -430,6 +451,8 @@ div.tcard-row:focus-visible { outline: none; background: var(--tcard-hover); }
 .tcard-bg .tcard-row-text { font-family: var(--font-mono); font-size: var(--tcard-fs-md); }
 .tcard-bg-elapsed { min-width: 5em; text-align: right; }
 .tcard-bg-stop { flex-shrink: 0; color: var(--text-3); }
+[data-session-panel] .tcard-bg-stop { width: 24px; height: 24px; }
+[data-session-panel] .tcard-bg-stop:not(:hover, :focus-visible) { color: var(--text-3); }
 
 /* ── 折叠行：「‹ 已完成 4 项」 ── */
 .tcard-row-fold { color: var(--text-2); }
@@ -437,9 +460,25 @@ div.tcard-row:focus-visible { outline: none; background: var(--tcard-hover); }
 .tcard-row-fold[aria-expanded="true"] { background: var(--tcard-hover); }
 
 /* 折叠行悬停浮窗：被折叠条目的完整内容（可换行），可点击的条目（子代理 / 工作流）有悬停底色 */
-.tcard-fold-pop { width: min(320px, calc(100vw - 32px)); padding: 8px; font-size: var(--tcard-fs); line-height: var(--tcard-lh); }
-.tcard-fold-head { padding: 2px 8px 6px; font-size: var(--tcard-fs-sm); color: var(--text-3); }
-.tcard-fold-list { display: flex; flex-direction: column; gap: 2px; max-height: min(320px, calc(100vh - 96px)); overflow-y: auto; scrollbar-width: thin; }
+/* plan-fix24-7 / plan-fix24-8：折叠浮窗自带纯色不透明底色、描边、圆角与阴影，并由自身 max-height:inherit 配合内部列表滚动。 */
+.tcard-fold-pop {
+  display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 32px));
+  max-height: inherit;
+  padding: 8px;
+  font-size: var(--tcard-fs);
+  line-height: var(--tcard-lh);
+  background: var(--tcard-bg, var(--bg-elevated));
+  color: var(--text-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pop);
+  box-shadow: var(--shadow-pop, var(--shadow-md));
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.tcard-fold-head { padding: 2px 8px 6px; font-size: var(--tcard-fs-sm); color: var(--text-3); flex: none; }
+.tcard-fold-list { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; max-height: min(320px, calc(100vh - 96px)); overflow-y: auto; scrollbar-width: thin; }
 .tcard-fold-item {
   display: flex;
   align-items: flex-start;

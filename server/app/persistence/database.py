@@ -9,14 +9,16 @@ import os
 import sys
 import tempfile
 import time
+from threading import BoundedSemaphore
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any, TypeVar
 
+from starlette.requests import HTTPConnection
 from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Session
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import AsyncAdaptedQueuePool, NullPool
 
 from app.core.config import settings
 
@@ -47,9 +49,12 @@ def database_info() -> dict[str, object]:
 
 
 def _pool_kwargs(url: str) -> dict:
-    """SQLite 不支持 pool_size/max_overflow,按 dialect 决定。"""
+    """plan-20261216：仅文件库复用连接；测试多事件循环保持 NullPool。"""
     if url.startswith("sqlite"):
-        return {}
+        if "pytest" in sys.modules or ":memory:" in url or os.getenv("CHATCODER_SQLITE_POOL") == "0":
+            return {"poolclass": NullPool}
+        return {"poolclass": AsyncAdaptedQueuePool, "pool_size": 5, "max_overflow": 11,
+                "pool_timeout": 3, "pool_use_lifo": True}
     return {"pool_size": 10, "max_overflow": 20}
 
 
@@ -105,23 +110,38 @@ engine = create_async_engine(
     # 问题3: SQLite 用 pool_pre_ping 无意义（每次取连接多一次 SELECT 1），仅对非 SQLite 启用
     pool_pre_ping=not settings.database_url.startswith("sqlite"),
     connect_args=_connect_args(settings.database_url),
-    # SQLite 读请求必须尽快归还连接；固定 QueuePool 在索引/长请求异常时会耗尽，
-    # 进而让 providers/models 等所有 GET 进入 pending。单写者仍由 WriteEngine 保证。
-    poolclass=NullPool if settings.database_url.startswith("sqlite") else None,
     **_pool_kwargs(settings.database_url),
 )
 
 
+# 普通会话/长 IO 沿用旧版的按需连接；只有审计过生命周期的短读请求进入复用池。
+# 未知的新接口默认不在池内，避免等待模型、授权、MCP、WS、子进程时挤占短读配额。
+io_engine = engine
+if isinstance(engine.pool, AsyncAdaptedQueuePool) and settings.database_url.startswith("sqlite"):
+    io_engine = create_async_engine(
+        settings.database_url, echo=settings.debug, connect_args=_connect_args(settings.database_url),
+        poolclass=NullPool,
+    )
+
 if settings.database_url.startswith("sqlite"):
+    _wal_enabled = False
+
     @event.listens_for(engine.sync_engine, "connect")
     def _set_sqlite_pragma(dbapi_conn, conn_record):
         """WAL 提升读并发；连接级 busy_timeout 仅兜底跨进程竞争。"""
         cursor = dbapi_conn.cursor()
-        cursor.execute("PRAGMA journal_mode=WAL")
+        global _wal_enabled
         cursor.execute("PRAGMA busy_timeout=10000")
+        if not _wal_enabled:
+            cursor.execute("PRAGMA journal_mode=WAL")
+            mode = cursor.fetchone()
+            _wal_enabled = bool(mode and mode[0].lower() == "wal")
         cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
+
+    if io_engine is not engine:
+        event.listen(io_engine.sync_engine, "connect", _set_sqlite_pragma)
 
 
 # plan-206-975：无锁单写者架构（对齐 deepseek-harness）。
@@ -209,7 +229,7 @@ class LockedAsyncSession(AsyncSession):
 # SQLAlchemy 2.x 的 AsyncSession 不提供 expire_on_rollback 参数；
 # 回滚后的 ORM 属性不能作为可靠数据源，业务代码必须使用预先缓存的标量或重新查询。
 async_session_factory = async_sessionmaker(
-    engine,
+    io_engine,
     autoflush=False,
     expire_on_commit=False,
     class_=LockedAsyncSession,
@@ -352,14 +372,78 @@ async def run_write_transaction(
     raise RuntimeError(f"数据库写事务失败: {label}")  # pragma: no cover
 
 
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI 依赖：每请求一个会话。"""
-    async with async_session_factory() as session:
-        try:
-            yield session
-        except Exception:
-            await session.rollback()
-            raise
+_SHORT_READS = {
+    "sessions": frozenset({"list_sessions", "get_session", "mention_candidates", "list_side_sessions",
+                           "list_subsession_index", "fork_history", "list_compactions"}),
+    "suggestions": frozenset({"get_latest_suggestion"}),
+    "projects": frozenset({"list_projects", "get_project", "project_stat", "project_read_file",
+                            "project_file_search", "project_tree"}),
+    "turns": frozenset({"list_turns", "list_turn_changes"}),
+    "turn_history": frozenset({"message_page", "message_outline", "search_messages",
+                               "list_messages", "full_history", "list_session_subagents"}),
+    "turn_activity": frozenset({"get_session_usage", "list_snapshots", "list_tasks",
+                                "list_session_artifacts", "list_audit"}),
+    "providers": frozenset({"list_providers", "list_models"}),
+    "profiles": frozenset({"list_profiles"}),
+    "subagents": frozenset({"list_profiles"}),
+    "git": frozenset({"status", "diff_stat", "log", "branches", "stashes", "status_all", "repos"}),
+}
+
+
+def _is_short_read(scope: dict) -> bool:
+    endpoint = scope.get("endpoint")
+    module = getattr(endpoint, "__module__", "").rsplit(".", 1)[-1]
+    return (scope.get("method") == "GET"
+            and getattr(endpoint, "__name__", "") in _SHORT_READS.get(module, ()))
+
+
+# SQLite 4 + 12 改为 5 + 11，短读池总上限仍为 16。多个只读面板共享一个名额，
+# 不对统计、业务写操作或并发分页开放，也不在应用层等待名额。
+_PANEL_SLOT = BoundedSemaphore(1)
+_BORROWERS = frozenset({
+    ("app.gateway.routers.usage", "usage_records"),
+    ("app.gateway.routers.turn_activity", "get_revert_lock"),
+    ("app.gateway.routers.collaboration", "session_candidates"),
+    ("app.gateway.routers.collaboration", "resources"),
+    ("app.gateway.routers.memories", "list_memories"),
+    ("app.gateway.routers.memories", "count_memories"),
+    ("app.gateway.routers.turns", "get_snapshot"),
+    ("app.gateway.routers.skills_mcp", "list_skills"),
+    ("app.gateway.routers.skills_mcp", "list_mcp"),
+    ("app.gateway.routers.workflows", "get_program"),
+    ("app.gateway.routers.workflows", "get_events"),
+    ("app.gateway.routers.workflows", "list_session_workflows"),
+    ("app.gateway.routers.workflows", "get_drift"),
+    ("app.gateway.routers.workflows", "get_drift_diff"),
+})
+
+
+def _borrow_panel_slot(scope: dict) -> bool:
+    if io_engine is engine or scope.get("type") != "http" or scope.get("method") != "GET":
+        return False
+    endpoint = scope.get("endpoint")
+    handler = (getattr(endpoint, "__module__", None), getattr(endpoint, "__name__", None))
+    return (handler in _BORROWERS
+            and engine.pool.checkedout() < engine.pool.size() - 1
+            and _PANEL_SLOT.acquire(blocking=False))
+
+
+async def get_db(connection: HTTPConnection) -> AsyncGenerator[AsyncSession, None]:
+    """每次请求独立会话；长 IO、统计与超额面板沿用独立连接。"""
+    scope = connection.scope
+    short = _is_short_read(scope)
+    borrowed = not short and _borrow_panel_slot(scope)
+    try:
+        bind = engine if short or borrowed else io_engine
+        async with async_session_factory(bind=bind) as session:
+            try:
+                yield session
+            except Exception:
+                await session.rollback()
+                raise
+    finally:
+        if borrowed:
+            _PANEL_SLOT.release()
 
 
 async def init_db() -> None:

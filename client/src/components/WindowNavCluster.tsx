@@ -5,7 +5,7 @@
  *  现在只有这一份，绝对定位钉在窗口左上角：折叠 / 展开 / 设置页 / 页面态位置恒定、永不卸载，
  *  折叠时只有左栏背景与中间面板向左移动（分隔线随折叠隐藏）。 */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import type { CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useChatStore } from "../store/chat";
 import { useI18n } from "../store/i18n";
 import { AppLogo } from "./AppLogo";
@@ -18,13 +18,24 @@ import { useBot } from "./collaboration/store";
  *  no-drag 当成可拖区域，表现为「悬停有反应、点击被当成拖窗口」（见 global.css 的 .nav-cluster 范式注释）。 */
 const NO_DRAG = { WebkitAppRegion: "no-drag" } as CSSProperties;
 
-export function WindowNavCluster({ collapsed, onToggle, onSessionFocus, onMode }: {
+export function WindowNavCluster({ collapsed, onToggle, onSessionFocus, onMode, onBackFromSettings }: {
+  onBackFromSettings?: () => void;
   onMode: (enabled: boolean) => void;
   collapsed: boolean;
   onToggle: () => void;
   onSessionFocus: () => void;
 }) {
   const { t, language } = useI18n();
+  // plan-20261216-split-ink：模式菜单只在开关时通知所属壳。
+  // 不用壳层 :has() 监听任意消息、列表、读数的子节点变化。
+  const cluster = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    const shell = cluster.current?.closest(".app-shell");
+    shell?.setAttribute("data-mode-menu", "open");
+    return () => shell?.removeAttribute("data-mode-menu");
+  }, [menuOpen]);
   const en = language === "en";
   const switchLabel = en ? "Switch work mode" : "切换工作模式";
   const modes = [
@@ -38,7 +49,9 @@ export function WindowNavCluster({ collapsed, onToggle, onSessionFocus, onMode }
   const current = bot ? modes[1] : modes[0];
   const index = useBot(s => s.index);
   const count = useBot(s => s.history.length);
-  const canBack = bot ? index > 0 : sessionHistIdx > 0;
+  // plan-20261216-qa-onboarding：折叠侧栏后仍须有直接返回入口；不消费真实会话的前后历史。
+  const backLabel = onBackFromSettings ? (en ? "Leave settings" : "退出设置") : t("sidebar.history_back");
+  const canBack = !!onBackFromSettings || (bot ? index > 0 : sessionHistIdx > 0);
   const canForward = bot ? index < count - 1 : sessionHistIdx >= 0 && sessionHistIdx < sessionHist.length - 1;
   const move = (dir: -1 | 1) => {
     if (bot) useBot.getState().step(dir);
@@ -48,9 +61,9 @@ export function WindowNavCluster({ collapsed, onToggle, onSessionFocus, onMode }
   const toggleLabel = collapsed ? t("sidebar.expand_tip") : t("sidebar.collapse_tip");
 
   return (
-    <div className="nav-cluster">
+    <div ref={cluster} className="nav-cluster">
       {/* plan-20261213-pages：单选语义区分「当前模式」和「键盘所在项」，重复点选不重置工作区。 */}
-      <DropdownMenu.Root>
+      <DropdownMenu.Root onOpenChange={setMenuOpen}>
         <DropdownMenu.Trigger asChild>
           <Button size="md" style={NO_DRAG} aria-label={switchLabel} aria-description={current.title}>
             <AppLogo size={20} /><strong>{current.title}</strong><IconChevronDown size={12} />
@@ -77,8 +90,8 @@ export function WindowNavCluster({ collapsed, onToggle, onSessionFocus, onMode }
           <IconPanelLeft size={16} open={!collapsed} />
         </button>
       </Tooltip>
-      <Tooltip content={t("sidebar.history_back")} side="bottom">
-        <button type="button" className="sb-nav-arrow" style={NO_DRAG} aria-label={t("sidebar.history_back")} disabled={!canBack} onClick={() => move(-1)}>
+      <Tooltip content={backLabel} side="bottom" disabled={!canBack}>
+        <button type="button" className="sb-nav-arrow" style={NO_DRAG} aria-label={backLabel} disabled={!canBack} onClick={onBackFromSettings ?? (() => move(-1))}>
           <IconChevronLeft size={16} />
         </button>
       </Tooltip>

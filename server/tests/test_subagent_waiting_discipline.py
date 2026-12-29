@@ -104,7 +104,7 @@ def test_should_emit_throttled_within_gap():
 # ── 文案层：工具返回 / schema / 提示词 ─────────────────────
 
 def test_spawn_tool_result_documents_waiting_discipline():
-    src = (_ORCH / "agent_loop.py").read_text(encoding="utf-8")
+    src = inspect.getsource(agent_loop_mod._run_subagent_tool)
     assert "Waiting discipline" in src
     assert "do NOT do its task yourself" in src
     assert "NON-overlapping" in src

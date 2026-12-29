@@ -63,3 +63,19 @@ export function refreshFlowMeasurements(root: HTMLElement, virtualizer: Virtuali
   for (const item of measured) virtualizer.resizeItem(item.index, item.height);
   return true;
 }
+
+/** plan-20261216：尾窗揭示时，多框架子树可能在同次提交内补齐一行。
+ * 先读齐当前挂载项再修正差异，不失效已回收的长历史、不改写 top 或私有尺寸表。
+ * 使用布局像素，与 ResizeObserver 口径相同；缩放动画下的视觉框不是实际行高。 */
+export function alignMountedTail(root: HTMLElement, virtualizer: Virtualizer<HTMLDivElement, Element>): number {
+  if (!root.isConnected || root.clientWidth <= 0 || root.clientHeight <= 0) return 0;
+  const changes: Array<{ index: number; height: number }> = [];
+  for (const item of virtualizer.getVirtualItems()) {
+    const node = virtualizer.elementsCache.get(item.key);
+    if (!node?.isConnected || !root.contains(node) || virtualizer.indexFromElement(node) !== item.index) continue;
+    const height = (node as HTMLElement).offsetHeight;
+    if (Number.isFinite(height) && height > 0 && Math.abs(height - item.size) > 1) changes.push({ index: item.index, height });
+  }
+  for (const { index, height } of changes) virtualizer.resizeItem(index, height);
+  return changes.length;
+}

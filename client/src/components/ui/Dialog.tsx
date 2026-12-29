@@ -14,7 +14,7 @@
  * FocusScope 判为「弹窗外部」，焦点一进入浮层就被抢回，级联子菜单随即关闭。
  */
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
 import { IconX } from "../icons";
 
 /** plan-20261009-ui U4：弹窗正文的分组区块（参考图1/图2）——左侧小标题 + 右侧附加信息，
@@ -122,6 +122,8 @@ interface DialogProps {
   closable?: boolean;
   /** 点击遮罩关闭，默认 true */
   dismissOnOverlay?: boolean;
+  /** 没有 Radix Trigger 的入口可明确声明关闭后回焦目标。 */
+  returnFocusRef?: RefObject<HTMLElement | null>;
   bodyClassName?: string;
   className?: string;
   children: ReactNode;
@@ -138,6 +140,7 @@ export function Dialog({
   size = "form",
   closable = true,
   dismissOnOverlay = true,
+  returnFocusRef,
   bodyClassName = "",
   className = "",
   children,
@@ -173,6 +176,13 @@ export function Dialog({
           style={{ ["--ui-dialog-w" as string]: `${view.width}px` }}
           // 无副标题时显式声明无描述，避免 Radix 的无障碍告警
           {...(view.subtitle ? {} : { "aria-describedby": undefined })}
+          onCloseAutoFocus={returnFocusRef ? (event) => {
+            const target = returnFocusRef.current;
+            if (!target?.isConnected || target.matches(":disabled,[aria-disabled=true]") ||
+                target.closest("[inert],[hidden]") || !target.getClientRects().length) return;
+            target.focus({ preventScroll: true });
+            if (target.ownerDocument.activeElement === target) event.preventDefault();
+          } : undefined}
           onPointerDownOutside={(e) => { if (!dismissOnOverlay) e.preventDefault(); }}
           onInteractOutside={(e) => { if (!dismissOnOverlay) e.preventDefault(); }}
         >

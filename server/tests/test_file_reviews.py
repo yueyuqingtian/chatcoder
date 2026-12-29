@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models.review import FileReview
 from app.services import rollback_service
 
@@ -27,10 +27,9 @@ from app.services import rollback_service
 @pytest.fixture
 async def db(tmp_path):
     # 临时文件库：所有 session 与写引擎共享同一份库（plan-206-975 无锁单写者）
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/reviews.db"
+    db_path = empty_database(tmp_path, "reviews.db")
+    db_url = f"sqlite+aiosqlite:///{db_path}"
     engine = create_async_engine(db_url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     from app.persistence import write_engine as _we
     _we.configure(db_url, foreign_keys=False)  # 写引擎（单写线程）与测试库同源
     factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)

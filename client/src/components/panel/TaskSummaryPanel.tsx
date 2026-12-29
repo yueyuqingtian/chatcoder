@@ -61,7 +61,7 @@ function SummaryCard({ id, title, icon, count, children }: {
 }
 
 /** 子代理用时：运行中按当前时刻估算（随面板重渲染刷新） */
-function fmtDuration(startedAt?: string | null, endedAt?: string | null): string {
+export function fmtDuration(startedAt?: string | null, endedAt?: string | null): string {
   if (!startedAt) return "";
   const s = Date.parse(startedAt);
   const e = endedAt ? Date.parse(endedAt) : Date.now();
@@ -83,9 +83,7 @@ const SUMMARY_VIEWS: Array<{ id: SummaryView; label: string }> = [
   { id: "overview", label: "概览" }, { id: "products", label: "产物" }, { id: "collaboration", label: "协作" },
 ];
 
-function SessionSummary({ visible }: { visible: boolean }) {
-  const [view, setView] = useState<SummaryView>("overview");
-  const viewId = useId();
+export function useSummaryData(visible:boolean) {
   const sessionId = useChatStore((s) => s.currentSessionId);
   const sessionLoading = useChatStore((s) => s.sessionLoading);
   const sessionLoadError = useChatStore((s) => s.sessionLoadError);
@@ -194,7 +192,7 @@ function SessionSummary({ visible }: { visible: boolean }) {
   useEffect(() => {
     if (!visible || !hasMcpCall) return;
     let alive = true;
-    void api.listMcpServers().then((list) => { if (alive) setMcpNames(list.map((s) => s.name)); }).catch(() => { /* 非阻塞 */ });
+    void api.listMcpMenu().then((list) => { if (alive) setMcpNames(list.map((s) => s.name)); }).catch(() => { /* 非阻塞 */ });
     return () => { alive = false; };
   }, [visible, hasMcpCall]);
 
@@ -263,6 +261,21 @@ function SessionSummary({ visible }: { visible: boolean }) {
   const collaborationCount = subagents.length + extUses.length;
   const pristine = messages.length === 0 && progressRows.length === 0 && productFiles.length === 0
     && collaborationCount === 0 && head.status === "pending" && !goalActive;
+  return {
+    sessionId, sessionLoading, sessionLoadError, session, productFiles, openFile, openSubagent, progressRows,
+    progressDone, hasPendingPlan, confirmPlanTurn, subagents, runningSubagents, extUses, goalActive, head,
+    ratio, collaborationCount, pristine,
+  };
+}
+
+function SessionSummary({ visible }: { visible: boolean }) {
+  const [view, setView] = useState<SummaryView>("overview");
+  const viewId = useId();
+  const {
+    sessionLoading, sessionLoadError, session, productFiles, openFile, openSubagent, progressRows,
+    progressDone, hasPendingPlan, confirmPlanTurn, subagents, runningSubagents, extUses, goalActive, head,
+    ratio, collaborationCount, pristine,
+  } = useSummaryData(visible);
   const mood = head.status === "done" ? "happy" : head.status === "running" ? "think" : "calm";
   const tabId = (id: SummaryView) => `${viewId}-tab-${id}`;
   const panelId = `${viewId}-content`;

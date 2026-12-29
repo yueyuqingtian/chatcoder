@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -126,6 +126,13 @@ async def _broadcast(session_id: int, suggestion_id: int, payload: dict) -> None
         logger.debug("[suggestion] 广播失败 sid=%s", suggestion_id, exc_info=True)
 
 
+def _visible_states(column):
+    # SQLite 的局部索引无法匹配 IN (?, ?)。仅这两个固定常量在编译阶段转义并内联；
+    # 会话 ID 和调用参数仍使用绑定参数，避免误读其他状态或牺牲查询计划。
+    return column.in_((literal(STATUS_PENDING, literal_execute=True),
+                       literal(STATUS_ACCEPTING, literal_execute=True)))
+
+
 async def latest_pending(db: AsyncSession, session_id: int) -> dict | None:
     """取该会话当前待处理的建议（没有则返回 None）。"""
     from app.persistence.models.suggestion import TaskSuggestion
@@ -134,11 +141,40 @@ async def latest_pending(db: AsyncSession, session_id: int) -> dict | None:
         select(TaskSuggestion)
         .where(
             TaskSuggestion.session_id == session_id,
-            TaskSuggestion.status.in_((STATUS_PENDING, STATUS_ACCEPTING)),
+            _visible_states(TaskSuggestion.status),
         )
         .order_by(TaskSuggestion.id.desc())
         .limit(1)
     )).scalars().first()
+    return _pending_payload(row)
+
+
+async def session_and_pending(db: AsyncSession, session_id: int) -> tuple[bool, dict | None]:
+    """会话侧卡片：同一条语句区分无会话、无建议和最新建议，不展开完整会话上下文。"""
+    from app.persistence.models.message import Session
+    from app.persistence.models.suggestion import TaskSuggestion as T
+
+    latest = (
+        select(T.id)
+        .where(T.session_id == session_id, _visible_states(T.status))
+        .order_by(T.id.desc())
+        .limit(1)
+        .correlate(None)
+        .scalar_subquery()
+    )
+    row = (await db.execute(
+        select(Session.id.label("source_id"), T.id, T.session_id, T.turn_id,
+               T.status, T.decided_at, T.payload_json)
+        .select_from(Session)
+        .outerjoin(T, T.id == latest)
+        .where(Session.id == session_id)
+    )).first()
+    if row is None:
+        return False, None
+    return True, _pending_payload(row if row.id is not None else None)
+
+
+def _pending_payload(row) -> dict | None:
     # 处理中的不展示；超时残留的重新展示，让用户可以再次执行
     if row is None or (row.status == STATUS_ACCEPTING and not _is_stale_accepting(row)):
         return None

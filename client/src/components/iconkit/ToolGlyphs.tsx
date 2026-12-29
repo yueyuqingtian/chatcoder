@@ -74,6 +74,8 @@ export function toolGlyphKey(raw: string): K {
   return "other";
 }
 
+export function toolGlyphName(key:K){return glyphs[key];}
+
 export function ToolGlyph({ tool, size = 16 }: { tool: string; size?: number }) {
   const key = toolGlyphKey(tool);
   return <IconGlyph glyph={glyphs[key]} name={"tool-" + key} size={size} />;

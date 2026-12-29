@@ -12,17 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.core.enums import MsgType, SenderType
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models.message import Message, Session
 from app.services import compression_service
 
 
 @pytest.fixture
 async def db(tmp_path):
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/compression.db"
+    db_path = empty_database(tmp_path, "compression.db")
+    db_url = f"sqlite+aiosqlite:///{db_path}"
     engine = create_async_engine(db_url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     from app.persistence import write_engine as _we
     _we.configure(db_url, foreign_keys=False)  # 写引擎（单写线程）与测试库同源
     factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)

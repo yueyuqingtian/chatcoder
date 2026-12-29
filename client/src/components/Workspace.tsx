@@ -6,11 +6,17 @@
  *   → 主副标语 → 用量热力图卡片（与输入框同宽）→ 输入框固定在底部（与会话态同位置，发送后不跳位）；输入框左下为工作区。
  */
 import type { NavKey } from "./Sidebar";
-import { useMemo } from "react";
+import { useMemo, lazy, Suspense } from "react";
+import { createSurfaces } from "../plugins/surfaces";
 import { ChatPanel } from "./ChatPanel";
-import { WorkflowConfirmHost } from "./workflow/WorkflowActions";
-import { ScheduledPage } from "./NavPages";
-import { MarketPanel } from "./settings/MarketPanel";
+import { WorkflowConfirmHost } from "./workflow/WorkflowConfirm";
+const ScheduledPage = lazy(() => new URLSearchParams(window.location.search).get("legacy") === "1"
+  ? import("./NavPages").then(m => ({default:m.ScheduledPage}))
+  : import("../plugins/settings/Schedule").then(m => ({default:m.AutomationPage})));
+import { ErrorBoundary } from "./ErrorBoundary";
+const MarketPanel=lazy(()=>new URLSearchParams(window.location.search).get("legacy")==="1"
+  ? import("./settings/MarketPanel").then(m=>({default:m.MarketPanel}))
+  : import("../plugins/MarketPort").then(m=>({default:m.MarketPage})));
 import { useChatStore } from "../store/chat";
 import { useI18n } from "../store/i18n";
 import { ComposerCore } from "./chat/ComposerCore";
@@ -21,10 +27,16 @@ import { BadgeHero } from "./home/BadgeHero";
 import { UsageCard } from "./home/UsageCard";
 import { HomeTexture } from "./home/HomeTexture";
 
+const pages = createSurfaces("workbench.pages", {
+  scheduled: ScheduledPage, skills: MarketPanel, session: ChatPanel, workflowConfirm: WorkflowConfirmHost,
+});
+if (import.meta.hot) import.meta.hot.dispose(pages.dispose);
+
 export function Workspace({ nav, onSessionStart }: {
   nav: NavKey | null;
   onSessionStart?: () => void;
 }) {
+  const Page = pages.useSurfaces();
   const currentSessionId = useChatStore((s) => s.currentSessionId);
 
   if (nav && nav !== "chat") {
@@ -32,11 +44,13 @@ export function Workspace({ nav, onSessionStart }: {
       <main className="workspace">
         {/* plan-282-1421（第3项）：导航页切换过渡（id=nav 变化即播放一次入场） */}
         <PageTransition id={nav} className="ws-body ws-navpage is-fill">
-          {nav === "scheduled" && <ScheduledPage />}
+          {nav === "scheduled" && <Suspense fallback={<div role="status">正在加载自动化…</div>}><Page.scheduled /></Suspense>}
           {/* plan-41-198：左面板「拓展」= 市场视图（浏览与安装）；设置页「扩展管理」只展示
               已安装内容。MarketPanel 自带头部与内容滚动区，容器加 is-fill 让外层不再滚动
               （滚动发生在其内部 .market-scroll），实现「头部固定 + 内容滑动」。 */}
-          {nav === "skills" && <MarketPanel />}
+          {nav === "skills" && <ErrorBoundary variant="panel">
+            <Suspense fallback={<div role="status">正在加载拓展…</div>}><Page.skills /></Suspense>
+          </ErrorBoundary>}
         </PageTransition>
       </main>
     );
@@ -60,10 +74,10 @@ export function Workspace({ nav, onSessionStart }: {
     <main className="workspace workspace-session">
       {/* plan-282-1421（第3项）：会话切换过渡（id=sessionId） */}
       <PageTransition id={currentSessionId ?? 0} direction="none" className="ws-body">
-        <ChatPanel />
+        <Page.session />
       </PageTransition>
       {/* 工作流确认弹层：会话期间只挂载这一处，卡片、胶囊与右侧面板共用同一份确认状态 */}
-      <WorkflowConfirmHost />
+      <Page.workflowConfirm />
     </main>
   );
 }

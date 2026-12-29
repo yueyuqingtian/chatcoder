@@ -40,37 +40,57 @@ def _digest(path: Path) -> str:
 def _relative(root: Path, path: Path) -> str | None:
     try:
         # 先解析 ..，否则词法比较会把 root/../x 误判为工作区内
-        return path.resolve().relative_to(root.resolve()).as_posix()
-    except (ValueError, OSError):
+        return path.resolve().relative_to(root).as_posix()
+    except (ValueError, OSError, RuntimeError):
         # 写入范围指向工作区之外（或绝对路径）时不纳入指纹
         return None
 
 
-def snapshot_fingerprint(workspace: str, patterns: list[str]) -> dict[str, str]:
-    """写入范围内文件的指纹：相对路径 → 指纹串。"""
+def _scope_paths(
+    workspace: str, patterns: list[str], *, only: str | None = None
+) -> dict[str, Path | None]:
+    """暂停、报告、单文件对比共用枚举顺序与上限；不在这里读取文件内容。"""
     root = Path(workspace)
-    out: dict[str, str] = {}
+    try:
+        canonical = root.resolve()
+    except (ValueError, OSError, RuntimeError):
+        return {}
+    out: dict[str, Path | None] = {}
     for pattern in patterns:
         normalized = pattern.replace("\\", "/").strip("/")
         if not normalized:
             continue
         if not (set(normalized) & _GLOB_CHARS):
             path = root / normalized
-            rel = _relative(root, path)
+            rel = _relative(canonical, path)
             if rel is not None:
-                out[rel] = _digest(path) if path.is_file() else ABSENT
+                out[rel] = canonical / rel if path.is_file() else None
+                if rel == only:
+                    return out
             continue
         for hit in sorted(glob.glob(str(root / normalized), recursive=True)):
             path = Path(hit)
             if not path.is_file():
                 continue
-            rel = _relative(root, path)
+            rel = _relative(canonical, path)
             if rel is None or rel in out:
                 continue
-            out[rel] = _digest(path)
-            if len(out) >= MAX_FILES:
+            out[rel] = canonical / rel
+            if rel == only or len(out) >= MAX_FILES:
                 return out
     return out
+
+
+def snapshot_fingerprint(workspace: str, patterns: list[str]) -> dict[str, str]:
+    """写入范围内文件的指纹：相对路径 → 指纹串。"""
+    return {rel: _digest(path) if path is not None else ABSENT
+            for rel, path in _scope_paths(workspace, patterns).items()}
+
+
+def file_fingerprint(workspace: str, patterns: list[str], rel: str) -> str:
+    """不能只看字面匹配：旧有 2000 个文件的顺序截止规则也适用于单个文件。"""
+    path = _scope_paths(workspace, patterns, only=rel).get(rel)
+    return _digest(path) if path is not None else ABSENT
 
 
 def diff_fingerprints(before: dict[str, str], after: dict[str, str]) -> list[str]:

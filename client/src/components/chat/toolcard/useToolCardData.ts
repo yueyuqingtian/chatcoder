@@ -4,7 +4,7 @@
  *
  * 口径：
  *  · 进程 / 计划 / 子代理 / 工作流：本地派生（会话切片），切会话即随切片切换；
- *  · Git：**项目级**——分支、领先落后、未提交改动的文件数与增删行数，一次请求取齐
+ *  · Git：**会话工作树级**——分支、领先落后、未提交改动的文件数与增删行数，一次请求取齐
  *    （`/git/diff-stat`）。不再与「本会话改过的文件」取交集，也不再列文件：
  *    工具卡只给「更改 +N −M / 分支 / 提交或推送」三个入口，文件清单在右侧 Git 面板；
  *  · 计划标题：读计划文档首个一级标题（模块级缓存，切会话不重复请求）；
@@ -15,7 +15,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type GitCardRepoOut, type GitDiffStatOut, type GitStatusOut } from "../../../api/client";
-import { useChatStore } from "../../../store/chat";
+import { latestMemo } from "../../../../../frontend/src/core/latestMemo";
+import { findSession, useChatStore } from "../../../store/chat";
 import { usePanelStore, type PanelTabId } from "../../../store/panel";
 import { useWorkflowStore } from "../../../store/workflow";
 import { useBgTaskStore, type BgTask } from "../../../store/bgTasks";
@@ -25,7 +26,21 @@ import { foldProcessRows, type ProcessEntry } from "./processFold";
 import type { PlanCardInfo } from "../../../store/chat";
 import type { TurnOut } from "../../../api/client";
 
-/** Git 摘要缓存有效期（ms）：同一项目内切会话不重复请求；略短于 5s 轮询，保证轮询总能拿到新数据。 */
+// 单独打开会话工具时还未挂载右侧工作流面板。首次读取不污染详细页错误状态，
+// 也不能让它晚到的初始摘要盖掉已经从面板/事件获得的列表。失败后下次展开可再试。
+const priming = new Set<number>();
+export function primeCardWorkflows(sessionId: number) {
+  if (priming.has(sessionId) || useWorkflowStore.getState().bySession[sessionId] !== undefined) return;
+  priming.add(sessionId);
+  void api.listWorkflows(sessionId).then(list => {
+    if (!Array.isArray(list)) return;
+    useWorkflowStore.setState(state => state.bySession[sessionId] !== undefined ? state
+      : { bySession: { ...state.bySession, [sessionId]: list } });
+  }).catch(() => { /* 旧后端没有工作流，保留原来的其它卡片。 */ })
+    .finally(() => priming.delete(sessionId));
+}
+
+/** Git 摘要缓存有效期（ms）：同一工作区重复读取合并；略短于 5s 轮询，保证轮询总能拿到新数据。 */
 const GIT_CACHE_MS = 4000;
 /** 运行期间轮询 Git 摘要的间隔（ms）。 */
 const GIT_POLL_MS = 5000;
@@ -41,10 +56,12 @@ const WORKFLOW_OPEN_STATUS = new Set(["draft", "running", "waiting_human", "paus
 const TURN_ALIVE_STATUS = new Set(["running", "interrupted", "awaiting_confirmation"]);
 
 /** 与右侧 Git 面板共用的「当前仓库」记忆键（多仓库项目：卡片与面板默认作用于同一个仓库）。 */
-const gitRepoKey = (projectId: number) => `chatcoder.git.repo.${projectId}`;
+const gitRepoKey = (projectId: number, sid: number | null = null) =>
+  "chatcoder.git.repo." + projectId + (sid == null ? "" : ".s" + sid);
 
 export interface GitSectionData {
   projectId: number;
+  sessionId: number | null;
   /** 项目内全部仓库的摘要（根仓库在前；单仓库项目只有一个） */
   repos: GitCardRepoOut[];
   /** 当前作用的仓库（分支行显示它的分支，分支弹窗对它操作） */
@@ -125,10 +142,8 @@ export interface ToolCardData {
   actions: ToolCardActions;
 }
 
-/* ── 模块级缓存：跨会话复用（切会话不重复请求，直接复用同项目的结果） ── */
-
-const gitCache = new Map<number, { at: number; stat: GitDiffStatOut }>();
-const gitInflight = new Map<number, Promise<GitDiffStatOut>>();
+/* 项目、会话与实际工作树组合隔离；同一个项目下的 linked worktree 不共享摘要。 */
+const gitCache = latestMemo<GitDiffStatOut>(GIT_CACHE_MS, 64);
 const planTitleCache = new Map<string, string>();
 
 const normPath = (p: string): string => p.replace(/\\/g, "/").replace(/^\.\//, "");
@@ -139,13 +154,13 @@ const isMissingEndpoint = (e: unknown): boolean => e instanceof ApiError && (e.s
 /** 旧后端没有 `/git/diff-stat` 时的降级：退回 `/git/status-all`（再不行退回 `/git/status`），
  *  拿得到分支、领先落后、改动文件数，拿不到增删行数——用 -1 标记「未知」，界面只显示文件数。
  *  前端比后端新是常态（开发时前端热更新、后端是已安装的版本），不能因为少一个接口整栏消失。 */
-async function legacyGitStat(projectId: number): Promise<GitDiffStatOut> {
+async function legacyGitStat(projectId: number, scope: { sessionId: number | null; freshness?: "refresh" }): Promise<GitDiffStatOut> {
   let st: GitStatusOut;
   try {
-    st = await api.gitStatusAll(projectId);
+    st = await api.gitStatusAll(projectId, scope);
   } catch (e) {
     if (!isMissingEndpoint(e)) throw e;
-    st = await api.gitStatus(projectId);
+    st = await api.gitStatus(projectId, scope);
   }
   const single = !st.repos || st.repos.length <= 1;
   const rels = st.repos && st.repos.length > 0 ? st.repos.map((r) => r.rel) : [""];
@@ -185,26 +200,22 @@ async function legacyGitStat(projectId: number): Promise<GitDiffStatOut> {
   return { additions: -1, deletions: -1, files: all.size, repos };
 }
 
-/** 取项目 Git 摘要：缓存期内复用；并发请求合并为一个。 */
-async function fetchGitStat(projectId: number, force: boolean): Promise<GitDiffStatOut> {
-  const hit = gitCache.get(projectId);
-  if (!force && hit && Date.now() - hit.at < GIT_CACHE_MS) return hit.stat;
-  const flying = gitInflight.get(projectId);
-  if (flying) return flying;
-  const p = api.gitDiffStat(projectId)
-    .catch((e) => {
+function fetchGitStat(key: string, projectId: number, sessionId: number | null, force: boolean) {
+  const scope = { sessionId, freshness: force ? "refresh" as const : undefined };
+  return gitCache.read(key, force, async () => {
+    try { return await api.gitDiffStat(projectId, scope); }
+    catch (e) {
       if (!isMissingEndpoint(e)) throw e;
-      return legacyGitStat(projectId);
-    })
-    .then((stat) => { gitCache.set(projectId, { at: Date.now(), stat }); return stat; })
-    .finally(() => { gitInflight.delete(projectId); });
-  gitInflight.set(projectId, p);
-  return p;
+      return legacyGitStat(projectId, scope);
+    }
+  });
 }
 
-function readSavedRepo(projectId: number | null): string {
+function readSavedRepo(projectId: number | null, sessionId: number | null): string {
   if (projectId == null) return "";
-  try { return localStorage.getItem(gitRepoKey(projectId)) ?? ""; } catch { return ""; }
+  try {
+    return localStorage.getItem(gitRepoKey(projectId, sessionId)) ?? localStorage.getItem(gitRepoKey(projectId)) ?? "";
+  } catch { return ""; }
 }
 
 /** 取「最新的一份、仍未完成」的计划——用户口径：
@@ -255,7 +266,9 @@ function usePlanTitle(projectId: number | null, path: string | null): string {
 }
 
 export function useToolCardData(sessionId: number | null): ToolCardData {
-  const projectId = useChatStore((s) => s.currentProjectId);
+  const projectId = useChatStore(s => findSession(s, sessionId)?.project_id ?? s.currentProjectId);
+  const worktree = useChatStore(s => findSession(s, sessionId)?.worktree_path ?? null);
+  const key = JSON.stringify([projectId, sessionId, worktree]);
   const plansByTurn = useChatStore((s) => s.plansByTurn);
   const turns = useChatStore((s) => s.turns);
   const turnChanges = useChatStore((s) => s.turnChanges);
@@ -265,47 +278,57 @@ export function useToolCardData(sessionId: number | null): ToolCardData {
   const runs = useWorkflowStore((s) => (sessionId == null ? undefined : s.bySession[sessionId]));
   const progress = useProgressRows();
 
-  // ── Git：项目级摘要（跨会话缓存）──
-  const [stat, setStat] = useState<{ projectId: number; data: GitDiffStatOut } | null>(() => {
-    const hit = projectId != null ? gitCache.get(projectId) : undefined;
-    return hit && projectId != null ? { projectId, data: hit.stat } : null;
+  // ── Git：工作区摘要（跨会话隔离）──
+  const [stat, setStat] = useState<{ key: string; data: GitDiffStatOut } | null>(() => {
+    const hit = projectId != null ? gitCache.peek(key) : undefined;
+    return hit && projectId != null ? { key, data: hit } : null;
   });
-  const [savedRepo, setSavedRepo] = useState(() => readSavedRepo(projectId));
+  const [savedRepo, setSavedRepo] = useState(() => readSavedRepo(projectId, sessionId));
   /** 请求序号：只让最新一次响应落地（切项目 / 并发刷新时旧响应作废） */
   const seqRef = useRef(0);
 
   const refreshGit = useCallback((force = false) => {
     if (projectId == null) { setStat(null); return; }
     const mine = ++seqRef.current;
-    fetchGitStat(projectId, force)
+    fetchGitStat(key, projectId, sessionId, force)
       .then((data) => {
         if (mine !== seqRef.current) return;
         // 内容没变就保留原对象：运行期间每 5 秒轮询一次，不该每次都让整张卡片重渲染
         setStat((prev) => (
-          prev && prev.projectId === projectId && JSON.stringify(prev.data) === JSON.stringify(data)
+          prev && prev.key === key && JSON.stringify(prev.data) === JSON.stringify(data)
             ? prev
-            : { projectId, data }
+            : { key, data }
         ));
       })
       .catch(() => { if (mine === seqRef.current) setStat(null); }); // 非 Git 项目：整栏隐藏
-  }, [projectId]);
+  }, [projectId, sessionId, key]);
 
   const setGitRepo = useCallback((rel: string) => {
     if (projectId == null) return;
     setSavedRepo(rel);
     try {
-      if (rel) localStorage.setItem(gitRepoKey(projectId), rel);
+      if (rel || sessionId != null) localStorage.setItem(gitRepoKey(projectId, sessionId), rel);
       else localStorage.removeItem(gitRepoKey(projectId));
     } catch { /* 记忆失败不影响切换 */ }
-  }, [projectId]);
+  }, [projectId, sessionId]);
 
   // 切项目：换上该项目的缓存（没有就先清空），并重新读取
   useEffect(() => {
-    setSavedRepo(readSavedRepo(projectId));
-    const hit = projectId != null ? gitCache.get(projectId) : undefined;
-    setStat(hit && projectId != null ? { projectId, data: hit.stat } : null);
+    setSavedRepo(readSavedRepo(projectId, sessionId));
+    const hit = projectId != null ? gitCache.peek(key) : undefined;
+    setStat(hit && projectId != null ? { key, data: hit } : null);
     refreshGit(false);
-  }, [projectId, refreshGit]);
+    return () => { seqRef.current++; };
+  }, [key, projectId, sessionId, refreshGit]);
+
+  useEffect(() => {
+    function onReload(event: Event) {
+      const target = (event as CustomEvent<{ projectId: number; sessionId: number | null }>).detail;
+      if (target?.projectId === projectId && target.sessionId === sessionId) refreshGit(true);
+    }
+    window.addEventListener("chatcoder:git-reload", onReload);
+    return () => window.removeEventListener("chatcoder:git-reload", onReload);
+  }, [projectId, sessionId, refreshGit]);
 
   // 运行期间轮询；运行刚结束（文件已落盘）强制刷新一次
   const wasRunningRef = useRef(isRunning);
@@ -320,15 +343,20 @@ export function useToolCardData(sessionId: number | null): ToolCardData {
 
   // 本会话有新的写盘记录（file.change 事件会更新 turnChanges）：节流刷新，改动数字随写盘实时变化
   const eventTimerRef = useRef<number | null>(null);
-  const firstChangesRef = useRef(true);
+  const changesKey = useRef<string>();
   useEffect(() => {
-    if (firstChangesRef.current) { firstChangesRef.current = false; return; }
+    if (changesKey.current !== key) {
+      if (eventTimerRef.current != null) window.clearTimeout(eventTimerRef.current);
+      eventTimerRef.current = null;
+      changesKey.current = key;
+      return;
+    }
     if (eventTimerRef.current != null) return;
     eventTimerRef.current = window.setTimeout(() => {
       eventTimerRef.current = null;
       refreshGit(true);
     }, GIT_EVENT_THROTTLE_MS);
-  }, [turnChanges, refreshGit]);
+  }, [turnChanges, refreshGit, key]);
   useEffect(() => () => {
     if (eventTimerRef.current != null) window.clearTimeout(eventTimerRef.current);
   }, []);
@@ -341,11 +369,11 @@ export function useToolCardData(sessionId: number | null): ToolCardData {
   }, [refreshGit]);
 
   const git = useMemo<GitSectionData | null>(() => {
-    if (!stat || projectId == null || stat.projectId !== projectId || stat.data.repos.length === 0) return null;
+    if (!stat || projectId == null || stat.key !== key || stat.data.repos.length === 0) return null;
     const repos = stat.data.repos;
     const repo = repos.find((r) => r.rel === savedRepo) ?? repos.find((r) => r.rel === "") ?? repos[0];
     return {
-      projectId,
+      projectId, sessionId,
       repos,
       repo,
       files: stat.data.files,
@@ -353,7 +381,7 @@ export function useToolCardData(sessionId: number | null): ToolCardData {
       deletions: Math.max(0, stat.data.deletions),
       hasLineStats: stat.data.additions >= 0 && stat.data.deletions >= 0,
     };
-  }, [stat, projectId, savedRepo]);
+  }, [stat, projectId, sessionId, key, savedRepo]);
 
   const planBase = useMemo(
     () => pickPlan(plansByTurn || {}, turns || [], runningTurnId),

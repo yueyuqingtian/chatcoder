@@ -19,7 +19,7 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.orchestration.agent_loop import _fallback_after_text, _resolve_write_record
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models import Turn  # noqa: F401 注册全部模型到 Base.metadata
 from app.persistence.models.rollback import RollbackWrite
 from app.services import rollback_service
@@ -149,10 +149,8 @@ async def test_write_tools_return_new_content(workspace):
 
 @pytest.fixture
 async def db(tmp_path):
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/plan1085.db"
+    db_url = f"sqlite+aiosqlite:///{empty_database(tmp_path, 'plan1085.db')}"
     engine = create_async_engine(db_url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session:
         yield session

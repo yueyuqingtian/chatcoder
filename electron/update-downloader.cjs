@@ -53,10 +53,10 @@ function parseContentRange(value) {
 }
 
 /** 流式 sha512（base64，与 latest.yml 同格式） */
-function hashFileSha512(file) {
+function hashFileSha512(file, signal) {
   return new Promise((resolve, reject) => {
     const h = crypto.createHash("sha512");
-    fs.createReadStream(file, { highWaterMark: 1 * MiB })
+    fs.createReadStream(file, { highWaterMark: 1 * MiB, signal })
       .on("error", reject)
       .on("data", (d) => h.update(d))
       .on("end", () => resolve(h.digest("base64")));
@@ -551,6 +551,7 @@ async function downloadResumable(opts) {
   // ───────────── 4) 执行 → 校验 → 落地 ─────────────
   try {
     emitProgress(true);
+    throwIfAborted();
     if (done.size < nChunks) {
       try {
         await runChunked();
@@ -570,24 +571,31 @@ async function downloadResumable(opts) {
   }
   await fh.close().catch(() => {});
   emitProgress(true);
+  throwIfAborted();
 
   onPhase("verifying", srcInfo(phaseSource || controller.current()));
-  const actual = await hashFileSha512(partPath);
+  throwIfAborted();
+  const actual = await hashFileSha512(partPath, stopSignal).catch((e) => {
+    throwIfAborted();
+    throw e;
+  });
+  throwIfAborted();
   if (actual !== sha512) {
     await discardPartial(partPath);
     throw new DownloadError("checksum", "安装包校验失败（sha512 不一致），已清除，请重试");
   }
   // Windows 上杀毒软件可能短暂占用刚写完的文件：改名遇到 EBUSY / EPERM 时重试
   for (let i = 0; ; i++) {
+    // 同卷改名是发布点。取消或重试失败时不可先删掉已验证的旧版本。
+    throwIfAborted();
     try {
-      await fsp.rm(dest, { force: true });
       await fsp.rename(partPath, dest);
       break;
     } catch (e) {
       if (i >= 30 || !(e && (e.code === "EBUSY" || e.code === "EPERM" || e.code === "EACCES"))) {
         throw new DownloadError("disk", `无法写入安装包：${e.message}`);
       }
-      await sleep(500, stopSignal);
+      await sleep(500, stopSignal).catch((err) => { throwIfAborted(); throw err; });
     }
   }
   await fsp.unlink(metaPath).catch(() => {});

@@ -1,3 +1,5 @@
+import { mergeRoundFeed } from "../../../../frontend/src/core/roomFeed";
+
 export const agents = ["codex", "antigravity", "chatcoder"] as const;
 export type Agent = (typeof agents)[number];
 export type AccountProvider = "codex" | "antigravity";
@@ -374,16 +376,7 @@ export function recipients(raw: string, members: Member[]) {
 }
 
 export function mergeRounds(current: Round[], next: Round[]) {
-  const byId = new Map(current.map((row) => [row.id, row]));
-  for (const row of next) {
-    const prev = byId.get(row.id);
-    // plan-20261213-collab-flow-overhaul：同一运行中轮次若带单调版本号 rev，拒绝滞后的轮询快照覆盖新推送。
-    if (prev && prev.running && row.running && typeof prev.rev === "number" && typeof row.rev === "number" && row.rev < prev.rev) {
-      continue;
-    }
-    if (!prev || prev.running || !row.running) byId.set(row.id, row);
-  }
-  return [...byId.values()].sort((a, b) => a.id - b.id);
+  return mergeRoundFeed(current, next);
 }
 
 export function formatTokens(n?: number | null): string {

@@ -1,0 +1,522 @@
+/* 续跑前的漂移弹层：文件清单与差异 */
+.wf-drift {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.wf-drift-lead,
+.wf-drift-head {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.wf-drift-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-drift-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: 4px var(--sp-2);
+  border-radius: var(--r-ctl);
+}
+
+.wf-drift-file[data-open="true"] {
+  background: var(--surface-inset);
+}
+
+.wf-drift-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.wf-drift-more {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  padding: 0 var(--sp-2);
+}
+
+.wf-drift-state {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+.wf-drift-diff {
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  padding: var(--sp-2) 0;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--surface-inset-border);
+  background: var(--surface-inset);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+}
+
+.wf-diff-line {
+  display: block;
+  padding: 0 var(--sp-3);
+  white-space: pre;
+  color: var(--text-2);
+}
+
+.wf-diff-line[data-kind="add"] { color: var(--success); background: color-mix(in oklab, var(--success) 10%, transparent); }
+.wf-diff-line[data-kind="del"] { color: var(--danger); background: color-mix(in oklab, var(--danger) 10%, transparent); }
+.wf-diff-line[data-kind="hunk"] { color: var(--info); }
+.wf-diff-line[data-kind="meta"] { color: var(--text-3); }
+
+/* ─── 右侧面板：列表的空态入口、预设、进度环行、尝试记录、目标 ──────────────── */
+
+.wf-starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.wf-preset-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-preset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--surface-inset-border);
+  background: var(--surface-inset);
+}
+
+.wf-preset-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wf-preset-name {
+  color: var(--text-1);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.wf-preset-desc,
+.wf-preset-chain {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.wf-preset-chain { color: var(--text-3); font-size: var(--fs-xs); }
+
+.wf-preset-empty {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  padding: var(--sp-3);
+}
+
+/* 两行网格：第一行 进度 | 时间，第二行 标记（整行，窄宽时省略）；显式定位，避免时间被自动排到第三行 */
+.wf-run-progress { grid-column: 1; grid-row: 1; }
+.wf-run-time { grid-column: 2; grid-row: 1; }
+.wf-run-meta {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-detail-goal {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.wf-detail-goal summary {
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  list-style: none;
+}
+
+.wf-detail-goal summary::-webkit-details-marker { display: none; }
+
+.wf-detail-goal p {
+  margin: var(--sp-1) 0 0;
+  line-height: 1.6;
+}
+
+.wf-attempts-toggle {
+  align-self: flex-start;
+  padding: 3px 6px;
+  margin-inline: -6px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast), background-color var(--dur-fast);
+}
+
+.wf-attempts-toggle:hover { color: var(--text-1); background: var(--bg-hover); }
+
+.wf-attempts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: var(--sp-2) 0 0 var(--sp-3);
+  list-style: none;
+}
+
+.wf-attempt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--sp-2);
+  font-size: var(--fs-xs);
+}
+
+.wf-attempt-head { color: var(--text-1); }
+.wf-attempt-time { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.wf-attempt-reason { flex-basis: 100%; color: var(--text-2); }
+.wf-attempt[data-status="failed"] .wf-attempt-head { color: var(--danger); }
+
+.wf-attempts-state {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+/* 子代理面板的工作流节点头：产出分段与尝试记录 */
+.subagent-wf-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  /* 尝试记录的折叠容器（.in-gap）据此抵消 0 高度子项占的那一份 gap，见 motion.css */
+  --collapse-gap: var(--sp-1);
+  padding-top: var(--sp-2);
+}
+
+.subagent-wf-section-title {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.02em;
+}
+
+.subagent-wf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 1.2em;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+
+/* ─── 统一胶囊的工作流浮层：列表行与步骤行同一几何（图标 + 标题 + 状态 + 步数 + 继续） ─── */
+
+.wf-cap-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+  padding: 4px 6px 4px 10px;
+  border-radius: var(--r-ctl);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.wf-cap-row:hover { background: var(--bg-hover); }
+
+.wf-cap-row-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.wf-cap-row-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.wf-cap-row-count {
+  flex-shrink: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ─── 设置页：概览的单位、模板工具条；模板编辑器：迷你流程图与字段级错误 ───── */
+
+.wf-stat-unit {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+/* 模板编辑弹窗顶部：名称与说明两列（窄宽度下堆叠） */
+.wf-tpl-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+.wf-tpl-meta-error {
+  font-size: var(--fs-sm);
+  color: var(--error);
+}
+@media (max-width: 560px) {
+  .wf-tpl-meta { grid-template-columns: minmax(0, 1fr); }
+}
+
+.wf-tpl-flow-preview {
+  gap: var(--sp-2);
+}
+
+.wf-tpl-mini {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  list-style: none;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--surface-inset-border);
+  background: var(--surface-inset);
+}
+
+.wf-tpl-mini-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.wf-tpl-mini-arrow {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.wf-tpl-mini-step {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px var(--sp-2);
+  border: 1px solid var(--surface-inset-border);
+  border-radius: var(--r-ctl);
+  background: var(--bg-panel);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.wf-tpl-mini-step[aria-current="true"] {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.wf-tpl-mini-kind {
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+.wf-tpl-mini-rework {
+  color: var(--warning);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-tpl-field-errors {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2);
+  list-style: none;
+  border-radius: var(--r-ctl);
+  background: color-mix(in oklab, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-size: var(--fs-xs);
+}
+
+.wf-tpl-field-errors small {
+  color: var(--text-2);
+}
+
+/* 运行中节点的补充说明：面板底部的输入卡，与主代理输入框同一视觉（圆角卡 + 文本域 + 圆形发送），只保留输入与发送 */
+.subagent-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  flex-shrink: 0;
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+}
+
+.subagent-note-card {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--color-input);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, calc(0.03 * var(--shadow-strength, 1)));
+}
+
+:root[data-theme="dark"] .subagent-note-card {
+  background: color-mix(in oklab, var(--color-neutral-800) 70%, var(--color-background));
+}
+
+.subagent-note-input {
+  flex: 1;
+  min-width: 0;
+  max-height: 120px;
+  padding: 5px 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: none;
+  field-sizing: content;
+}
+
+.subagent-note-input::placeholder { color: var(--text-3); }
+.subagent-note-input:disabled { opacity: 0.6; }
+
+.subagent-note-card .cc-send { margin-left: 0; }
+
+.subagent-note-state {
+  padding-left: 12px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.subagent-note-state[data-tone="error"] { color: var(--error); }
+.subagent-note-state[data-tone="ok"] { color: var(--success); }
+
+/* ── 工作流通知（系统消息）：与工具调用行同一套样式，展开后显示完整通知 ── */
+.wf-notice {
+  margin: 4px 0;
+}
+
+.wf-notice-row {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wf-notice-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-notice-body {
+  max-height: 360px;
+  overflow: auto;
+  margin: 6px 0 2px 24px;
+  padding: 8px 10px;
+  border-radius: var(--r-ctl);
+  background: var(--surface-inset);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ── 评估记录（右侧面板的评估步骤下）：每轮结论、问题数与处理结果 ── */
+.wf-rounds {
+  padding: 0 var(--sp-2) var(--sp-2) 28px;
+}
+
+.wf-rounds-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-round {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.wf-round-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-round-outcome {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.wf-round-outcome[data-outcome="passed"] {
+  color: var(--success);
+}
+
+.wf-round-outcome[data-outcome="pending"] {
+  color: var(--warning);
+}
+
+.wf-round-summary,
+.wf-round-note {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}

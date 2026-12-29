@@ -1,33 +1,33 @@
 """plan-152-704：/api/usage/stats 统计端点单测。
 
 覆盖：供应商分组不合并、自定义区间过滤、逐日聚合、峰值/连续天数、旧数据供应商名回填。
-使用 sqlite 内存库 + 直接调用端点函数（绕过 FastAPI 依赖）。
+使用独立 sqlite 文件库 + 直接调用端点函数（绕过 FastAPI 依赖）。
 """
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
 from app.gateway.routers.usage import usage_stats
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models.model_reg import Model, Provider
 from app.persistence.models.usage_record import UsageRecord
 
 
 @pytest.fixture
 async def db(tmp_path):
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/usage.db"
+    path = empty_database(tmp_path, "usage.db")
+    db_url = f"sqlite+aiosqlite:///{path}"
     engine = create_async_engine(db_url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     from app.persistence import write_engine as _we
     _we.configure(db_url, foreign_keys=False)  # 写引擎（单写线程）与测试库同源
     factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with factory() as session:
-        yield session
-    await engine.dispose()
-    _we.configure(None)
+    try:
+        async with factory() as session:
+            yield session
+    finally:
+        _we.configure(None)
+        await engine.dispose()
 
 
 def _add(db, *, model_id, model_name, provider_name="", prompt=0, completion=0, created_at):

@@ -4,9 +4,103 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>chatcoder · 多 Agent 协同编码工作台</title>
+    <!-- 模块下载期间先画正确的底色。仅判断已支持的枚举，偏好迁移仍由 store/theme 负责。 -->
+    <script>
+      (() => {
+        const root = document.documentElement;
+        let mode, world;
+        try {
+          mode = localStorage.getItem("chatcoder.theme");
+          world = localStorage.getItem("chatcoder.world") || localStorage.getItem("chatcoder.tone");
+        } catch { /* 存储不可用时跟随系统 */ }
+        if (mode !== "light" && mode !== "dark") {
+          mode = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        }
+        const old = {mint:"forest", ocean:"tide", apricot:"campfire", lavender:"breeze", sakura:"sakura"};
+        if (Object.prototype.hasOwnProperty.call(old, world)) world = old[world];
+        root.dataset.theme = mode;
+        root.dataset.world = ["graphite","forest","campfire","breeze","tide","sakura"].includes(world) ? world : "graphite";
+        root.dataset.initialPaint = mode;
+      })();
+    </script>
+    <style>
+      html[data-initial-paint="dark"], html[data-initial-paint="dark"] body {
+        color-scheme: dark;
+        background-color: var(--night-window, #1e1e1e);
+      }
+      html[data-initial-paint="light"], html[data-initial-paint="light"] body {
+        color-scheme: light;
+        background-color: var(--color-background, #fbfcfd);
+      }
+      /* plan-20261216：即使首包不可达，等待提示和恢复按钮也能独立显示。 */
+      #boot-state:not([hidden]) {
+        position: fixed; inset: 0; z-index: 1000; overflow: auto;
+        display: grid; justify-items: center; align-content: center;
+        box-sizing: border-box; padding: 20px; background-color: Canvas; color: CanvasText;
+        font: 14px/1.65 system-ui, "Microsoft YaHei", sans-serif; text-align: center;
+      }
+      #boot-state p { margin: 0 0 10px; max-width: 24em; text-wrap: balance; }
+      #boot-state button {
+        color: inherit; background-color: transparent; border: 1px solid currentColor;
+        border-radius: 8px; font: inherit; padding: 6px 16px; margin: 4px; cursor: pointer;
+        -webkit-app-region: no-drag;
+      }
+      #boot-state button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root" aria-busy="true"></div>
+    <section id="boot-state" hidden aria-labelledby="boot-message">
+      <p id="boot-message" role="status">正在打开工作台…</p>
+      <div id="boot-actions" hidden>
+        <button type="button" id="boot-retry">重新加载</button>
+        <button type="button" id="boot-legacy">用兼容布局打开</button>
+      </div>
+    </section>
+    <script>
+      (() => {
+        const root = document.getElementById("root");
+        const panel = document.getElementById("boot-state");
+        const actions = document.getElementById("boot-actions");
+        const label = document.getElementById("boot-message");
+        const retry = document.getElementById("boot-retry");
+        const legacy = document.getElementById("boot-legacy");
+        const url = new URL(location.href);
+        legacy.hidden = url.searchParams.get("legacy") === "1";
+        legacy.onclick = () => {
+          url.searchParams.set("legacy", "1");
+          location.replace(url.href);
+        };
+        retry.onclick = () => location.reload();
+        let waiting = true;
+        const show = setTimeout(() => { panel.hidden = false; }, 900);
+        const slow = setTimeout(() => recover(false), 15000);
+        function recover(failed) {
+          if (!waiting) return;
+          clearTimeout(show);
+          clearTimeout(slow);
+          label.setAttribute("role", failed ? "alert" : "status");
+          label.textContent = failed ? "工作台未能打开，请重新加载。" : "启动比平常慢，可以继续等待或重新加载。";
+          panel.hidden = actions.hidden = false;
+        }
+        function failed(event) {
+          if (event instanceof ErrorEvent || (event.target instanceof HTMLScriptElement && event.target.type === "module")) {
+            recover(true);
+          }
+        }
+        window.addEventListener("error", failed, true);
+        const done = new MutationObserver(() => {
+          if (root.hasAttribute("aria-busy")) return;
+          waiting = false;
+          clearTimeout(show);
+          clearTimeout(slow);
+          window.removeEventListener("error", failed, true);
+          done.disconnect();
+          panel.remove();
+        });
+        done.observe(root, { attributes: true, attributeFilter: ["aria-busy"] });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

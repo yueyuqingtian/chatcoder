@@ -1,3 +1,4 @@
+import { oldWorkspace, ProjectFields, ProjectPicker, WorkspaceFooter } from "../../plugins/WorkspaceDialogProject";
 /** 新建 / 编辑项目弹窗（plan-20261009-ui U1，参考图1/图2）。
  *
  * 用户路径：点「新建项目」→ 第一眼就是「源文件夹」投放区——把文件夹拖进弹窗任意位置，或点击后选择；
@@ -8,7 +9,7 @@
  * 编辑模式：路径只读（后端 projects.path 创建后不可改），可改名称 / 图标 / 颜色 / 索引开关。
  *
  * 由 App 挂载单例，通过 store/projectDialog 打开（侧栏、输入框工作区选择器、项目菜单共用）。 */
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from "react";
 import { api, ApiError } from "../../api/client";
 import { useChatStore } from "../../store/chat";
 import { useProjectDialogStore } from "../../store/projectDialog";
@@ -28,7 +29,7 @@ function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-export function ProjectDialog() {
+export function ProjectDialog({returnFocusRef}:{returnFocusRef?: RefObject<HTMLElement|null>}={}) {
   const open = useProjectDialogStore((s) => s.open);
   const mode = useProjectDialogStore((s) => s.mode);
   const projectId = useProjectDialogStore((s) => s.projectId);
@@ -52,7 +53,10 @@ export function ProjectDialog() {
   const [notice, setNotice] = useState<string | null>(null);
   /** 名称是否由文件夹自动带出（用户手动改过名称后，换文件夹不再覆盖名称） */
   const autoNameRef = useRef(true);
-  const nameRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement|null>(null);
+  // 窗口代次与选目录代次分开，拒绝把关闭前的回执带给新窗口。
+  const visit=useRef(0);
+  const choosing=useRef(0);
   /** dragenter / dragleave 会在子元素间反复触发：用深度计数避免投放区高亮闪烁 */
   const dragDepth = useRef(0);
   const canPickNative = typeof window !== "undefined" && Boolean(window.chatcoderAPI?.selectDirectory);
@@ -64,6 +68,8 @@ export function ProjectDialog() {
     // plan-562-2318：异步回来的索引状态必须确认弹窗还停在同一个项目上，
     // 否则快速切项目时 A 的索引状态会写进 B 的表单（保存时按差异把 B 改错）
     let alive = true;
+    ++visit.current;
+    setPicking(false);
     setError(null);
     setNotice(null);
     setBusy(false);
@@ -92,7 +98,7 @@ export function ProjectDialog() {
           setIndex(false);
           setIndexInitial(false);
         });
-      window.setTimeout(() => nameRef.current?.focus(), 60);
+      window.setTimeout(() => {if(alive)nameRef.current?.focus();}, 60);
     } else {
       setName("");
       setPath("");
@@ -102,11 +108,14 @@ export function ProjectDialog() {
       setIndexInitial(null);
       autoNameRef.current = true;
     }
-    return () => { alive = false; };
+    return () => { alive = false; ++visit.current; ++choosing.current; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, mode, projectId]);
 
   const applyPath = (dir: string) => {
+    choosing.current++;
+    setPicking(false);
+    setResolving(false);
     const clean = dir.trim();
     if (!clean) return;
     setPath(clean);
@@ -123,24 +132,27 @@ export function ProjectDialog() {
    *  浏览器里页面自己弹不出带绝对路径的选择器，于是请本机后端代为弹出。
    *  只有后端也弹不出时（后端不在本机 / 无桌面会话）才回落到自绘的目录浏览器。 */
   const pickFolder = async () => {
-    if (picking || resolving) return;
+    if (picking || resolving || busy) return;
+    const ticket=++choosing.current;
     setNotice(null);
     setError(null);
     setPicking(true);
     try {
       if (canPickNative) {
         const dir = await window.chatcoderAPI?.selectDirectory?.();
-        if (dir) applyPath(dir);
+        if (ticket===choosing.current && dir) applyPath(dir);
         return;
       }
       const res = await api.pickDirectory();
+      if(ticket!==choosing.current)return;
       if (res.path) applyPath(res.path);
       else if (res.unsupported) setBrowsing(true);
     } catch (e) {
+      if(ticket!==choosing.current)return;
       if (e instanceof ApiError && e.status === 409) setError(e.message);
       else setBrowsing(true); // 旧版后端没有该接口 / 请求失败：给用户一个能继续的办法
     } finally {
-      setPicking(false);
+      if(ticket===choosing.current)setPicking(false);
     }
   };
 
@@ -149,7 +161,9 @@ export function ProjectDialog() {
     e.preventDefault();
     dragDepth.current = 0;
     setOver(false);
-    if (!canDrop || busy) return;
+    if (!canDrop || busy || picking) return;
+    const ticket=++choosing.current;
+    setResolving(false);
     const picked = Array.from(e.dataTransfer.items ?? [])
       .filter((it) => it.kind === "file")
       .map((it) => ({ entry: it.webkitGetAsEntry?.() ?? null, file: it.getAsFile() }));
@@ -174,14 +188,17 @@ export function ProjectDialog() {
     void (async () => {
       try {
         const kids = await readChildNames(entry);
+        if(ticket!==choosing.current)return;
         const res = await api.resolveDir(entry.name, kids);
+        if(ticket!==choosing.current)return;
         if (res.candidates.length === 1) applyPath(res.candidates[0].path);
         else if (res.candidates.length > 1) setCandidates(res.candidates);
         else setError(`没能在本机找到「${entry.name}」，请点击这里选择它`);
       } catch {
+        if(ticket!==choosing.current)return;
         setError("定位文件夹失败，请点击这里选择它");
       } finally {
-        setResolving(false);
+        if(ticket===choosing.current)setResolving(false);
       }
     })();
   };
@@ -197,7 +214,8 @@ export function ProjectDialog() {
     : {};
 
   const submit = async () => {
-    if (busy) return;
+    if (busy||picking||browsing||resolving) return;
+    const session=visit.current;
     const finalName = name.trim();
     if (mode === "edit") {
       if (!editing) return;
@@ -212,6 +230,7 @@ export function ProjectDialog() {
           useChatStore.setState({ error: "索引设置未能保存，可在「设置 → 索引库」中重试" });
         });
       }
+      if(session!==visit.current)return;
       setBusy(false);
       if (ok) hide();
       return;
@@ -224,6 +243,7 @@ export function ProjectDialog() {
     setError(null);
     const project = await useChatStore.getState().createProject(path, finalName || undefined, { icon, color });
     if (!project) {
+      if(session!==visit.current)return;
       setBusy(false);
       // 同路径项目已归档：由「恢复并打开」提示接管，本弹窗让位
       if (useChatStore.getState().archivedProjectPrompt) { hide(); return; }
@@ -237,6 +257,7 @@ export function ProjectDialog() {
         useChatStore.setState({ error: "项目已创建，但索引未能开启，可在「设置 → 索引库」中重试" });
       });
     }
+    if(session!==visit.current)return;
     setBusy(false);
     hide();
   };
@@ -248,12 +269,14 @@ export function ProjectDialog() {
   return (
     <Dialog
       open={open}
+      returnFocusRef={returnFocusRef}
       onClose={hide}
       width={600}
       title={title}
       className="pd-dialog"
-      footer={
-        <>
+      footer={!oldWorkspace() ? <WorkspaceFooter cancel={hide} submit={()=>void submit()} busy={busy}
+        disabled={picking||resolving||browsing||(mode==="create"?!path:!editing)}
+        label={mode==="edit"?"保存":"创建"}/> : <>
           <Button variant="secondary" onClick={hide}>取消</Button>
           <Button variant="primary" onClick={() => void submit()} loading={busy} disabled={mode === "create" && !path}>
             {mode === "edit" ? "保存" : "创建"}
@@ -266,6 +289,11 @@ export function ProjectDialog() {
         <DialogSection title="源文件夹" className="pd-sec">
           {browsing ? (
             <FolderBrowser onPick={applyPath} onCancel={() => setBrowsing(false)} />
+          ) : !oldWorkspace() ? (
+            <ProjectPicker path={path} label={path?baseName(path):""} edit={mode==="edit"} over={over}
+              invalid={!!error&&!candidates.length} picking={picking} resolving={resolving}
+              disabled={busy||picking||resolving} browse={()=>void pickFolder()}
+              clear={()=>{setPath("");if(autoNameRef.current)setName("");}}/>
           ) : path ? (
             <InsetCard className="pd-folder-card">
               <div className="pd-folder">
@@ -320,6 +348,10 @@ export function ProjectDialog() {
           {error && <div className="pd-error" role="alert">{error}</div>}
         </DialogSection>
 
+        {!oldWorkspace() ? <ProjectFields name={name} icon={icon} color={color} iconLabel={iconLabel}
+          colorLabel={colorLabel} index={index} locked={mode==="edit"&&indexInitial===null} busy={busy}
+          changeName={value=>{setName(value);autoNameRef.current=value.trim()==="";}} input={node=>{nameRef.current=node;}}
+          submit={()=>void submit()} pickIcon={setIcon} pickColor={setColor} toggle={setIndex}/> : <>
         <DialogSection title="项目名称" className="pd-sec">
           {/* 标准输入框外观（与 .ui-input 同高同圆角），左侧内嵌图标实时预览：选图标 / 颜色时这里同步变化 */}
           <div className="pd-name">
@@ -393,6 +425,7 @@ export function ProjectDialog() {
           </div>
           <Switch checked={index} onChange={setIndex} disabled={mode === "edit" && indexInitial === null} aria-label="建立项目索引" />
         </div>
+        </>}
       </div>
     </Dialog>
   );

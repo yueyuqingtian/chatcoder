@@ -61,6 +61,9 @@ class _FakeManager:
     def pending_count(self):
         return 0
 
+    def drain_completions(self):
+        return []
+
 
 async def _seed(db, workspace, approval_mode: str):
     project = Project(name="p", path=str(workspace))
@@ -86,7 +89,7 @@ def _patch_engine(monkeypatch, captured: dict, loop_result=None):
     async def fake_build(*_a, **_kw):
         return SimpleNamespace(
             reply_language="zh", reply_language_source="session",
-            developer_parts=[], rules_anchor="", instruction="",
+            developer_parts=[], rules_anchor="", instruction="", merge_developer_into_system=False,
             to_messages=lambda: [],
         )
 
@@ -107,8 +110,15 @@ def _patch_engine(monkeypatch, captured: dict, loop_result=None):
     monkeypatch.setattr(engine_mod, "_flush_turn_buffer", _noop)
     monkeypatch.setattr(engine_mod, "_spawn_memory_extract", _noop)
     monkeypatch.setattr(engine_mod, "_maybe_run_checkpoint_gc", _noop)
-    monkeypatch.setattr(engine_mod, "get_subagent_manager", lambda _sid: _FakeManager())
-    # peek_subagent_manager 在 finally 里是函数内 import，需 patch 源模块属性
+    # 确认执行会从源模块局部导入；只替换引擎别名会泄漏真实会话管理器到下一轮测试。
+    manager = _FakeManager()
+
+    def get_manager(_sid):
+        return manager
+
+    monkeypatch.setattr(engine_mod, "get_subagent_manager", get_manager)
+    monkeypatch.setattr("app.orchestration.subagent.get_subagent_manager", get_manager)
+    monkeypatch.setattr("app.orchestration.context_manager.build_main_context", fake_build)
     monkeypatch.setattr("app.orchestration.subagent.peek_subagent_manager", lambda _sid: None)
 
 
@@ -125,6 +135,9 @@ async def test_confirm_plan_runs_and_passes_approval_mode(db_env, monkeypatch, t
     res = await engine_mod.execute_confirmed_plan(db, turn_id=turn_id)
 
     assert res["ok"] is True, res
+    assert isinstance(captured["manager"], _FakeManager)
+    assert captured["manager"].leader_notify is not None
+    assert captured["manager"].finish_notify is not None
     assert captured["approval_mode"] == approval_mode, captured
     # 确认执行阶段主代理即智能体语义（执行模式锁定 agent）
     assert captured["permission_mode"] == "agent"

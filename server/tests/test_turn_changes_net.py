@@ -11,7 +11,7 @@
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models.message import Message, Session
 from app.persistence.models.rollback import TurnSnapshot
 from app.persistence.models.turn import Turn
@@ -89,12 +89,22 @@ def test_resolve_delete_outside_workspace_rejected(workspace):
 
 
 def test_expand_directory_targets(workspace):
+    (workspace / "source" / "deep").mkdir(parents=True)
+    (workspace / "source" / "a.txt").write_text("a", encoding="utf-8")
+    (workspace / "source" / "deep" / "b.txt").write_text("b", encoding="utf-8")
+    (workspace / "keep.txt").write_text("k", encoding="utf-8")
+    got = rs.expand_directory_targets(str(workspace), ["source", "keep.txt", "missing.txt"])
+    assert got == ["source/a.txt", "source/deep/b.txt", "keep.txt", "missing.txt"]
+
+
+def test_expand_directory_excludes_build_output(workspace):
+    # 与 plan-20261121 构建产物统一过滤保持一致。普通目录仍需逐文件展开。
     (workspace / "out" / "deep").mkdir(parents=True)
     (workspace / "out" / "a.txt").write_text("a", encoding="utf-8")
     (workspace / "out" / "deep" / "b.txt").write_text("b", encoding="utf-8")
     (workspace / "keep.txt").write_text("k", encoding="utf-8")
     got = rs.expand_directory_targets(str(workspace), ["out", "keep.txt", "missing.txt"])
-    assert got == ["out/a.txt", "out/deep/b.txt", "keep.txt", "missing.txt"]
+    assert got == ["keep.txt", "missing.txt"]
 
 
 def test_expand_directory_skips_huge_and_excluded(workspace):
@@ -112,10 +122,9 @@ def test_expand_directory_skips_huge_and_excluded(workspace):
 
 @pytest.fixture
 async def db(monkeypatch, tmp_path):
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/rb_net.db"
+    db_path = empty_database(tmp_path, "rb_net.db")
+    db_url = f"sqlite+aiosqlite:///{db_path}"
     engine = create_async_engine(db_url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr("app.persistence.database.async_session_factory", factory)
     from app.persistence import write_engine as _we

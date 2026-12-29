@@ -1,12 +1,16 @@
 /** plan-20261213-collab-overhaul：协作右侧五标签工作台（成员与上下文 / 工具与活动 / 文件 / Git / 记录）。
  *  遵循 AGENTS §2.1：吸顶头纯色不透明、按钮间距清晰、危险操作收进更多菜单、会话级视图按 room.id 重建。 */
-import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { RoomActivityFilters, RoomNavigation, RoomRecords } from "../../plugins/RoomWorkbench";
+import { useRoomPage } from "../../plugins/RoomPager";
 import { WorkbenchFiles } from "./WorkbenchFiles";
 import { useChatStore } from "../../store/chat";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { IconChevronDown } from "../icons";
 import { MemberUsage } from "./WorkbenchParts";
-import { groupActivity, memberUsage, orderedActivity, roundSummary } from "./workbenchData";
+import { earlierRounds } from "../../../../frontend/src/core/roomFeed";
+import { groupActivity, historyTarget, memberUsage, orderedActivity, roundSummary, runningActivities, withCurrentActivity } from "./workbenchData";
+import { useMemberActions } from "./useMemberActions";
 import { Changes, useWorkspaceChanges } from "./Changes";
 import { operationKind, projectFile, type PreviewRequest, type FileChange } from "./operations";
 import { Badge, Button, Collapse, Input, Menu, Tooltip } from "../ui";
@@ -32,7 +36,10 @@ import { ToolRow } from "./Progress";
 import { RoleBadge } from "./RoleManagerPanel";
 import { botApi, useBot } from "./store";
 
-const GitPanel = lazy(() => import("../panel/GitPanel").then((m) => ({ default: m.GitPanel })));
+const legacy = typeof location === "undefined" || new URLSearchParams(location.search).get("legacy") === "1";
+const GitPanel = lazy(() => legacy
+  ? import("../panel/GitPanel").then((m) => ({ default: m.GitPanel }))
+  : import("../../plugins/panels/Git").then((m) => ({ default: m.GitPanel })));
 
 export type WorkbenchTab = "overview" | "activity" | "files" | "git" | "history";
 
@@ -44,6 +51,8 @@ type Props = {
   more: boolean;
   running: boolean;
   visible: boolean;
+  wideFiles: boolean;
+  setWideFiles: (wide: boolean) => void;
   tab: WorkbenchTab;
   onTabChange: (tab: WorkbenchTab) => void;
   previewRequest?: PreviewRequest;
@@ -62,8 +71,6 @@ type Props = {
   onError: (msg: string) => void;
 };
 
-type MemberAction = { kind: "remove"; agent: Agent } | { kind: "reset"; agent?: Agent };
-
 const TABS: Array<{ id: WorkbenchTab; label: string; glyph: "team" | "terminal" | "fileText" | "branches" | "history" }> = [
   { id: "overview", label: "成员", glyph: "team" },
   { id: "activity", label: "活动", glyph: "terminal" },
@@ -80,6 +87,8 @@ export function RightWorkbench({
   more,
   running,
   visible,
+  wideFiles,
+  setWideFiles,
   tab,
   onTabChange,
   previewRequest,
@@ -101,9 +110,9 @@ export function RightWorkbench({
   const accounts = useBot((s) => s.accounts);
   const roles = useBot((s) => s.roles);
   const panelId = useId();
-  const [wideFiles, setWideFiles] = useState(false);
-  const [pending, setPending] = useState<MemberAction | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { pending, setPending, saving, moveMember, confirmMemberAction, memberIssue, reread } =
+    useMemberActions(room, running, onError);
+  const memberBusy = saving || Boolean(memberIssue);
   const single = members.length === 1;
   const root = useChatStore((s) => s.projects.find((p) => p.id === room.project)?.path ?? "");
   // plan-20261213-files-unified：由消息、Git、文件树共享房间内同一份选择，跨标签切换不丢当前文件。
@@ -137,7 +146,7 @@ export function RightWorkbench({
   // ── 活动筛选状态 ──
   const [agentFilter, setAgentFilter] = useState<Agent | "all">("all");
   const [kindFilter, setKindFilter] = useState<"all" | "running" | "write" | "failed">("all");
-  const [activityLimit, setActivityLimit] = useState(60);
+  const scroll = useRef<HTMLDivElement>(null);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoff, setHandoff] = useState<HandoffInfo | null>(null);
   const [handoffFailed, setHandoffFailed] = useState(false);
@@ -147,13 +156,22 @@ export function RightWorkbench({
   const [histQuery, setHistQuery] = useState("");
 
   // 工具活动全局列表（按时间倒序，实时进行中的置顶）
-  const { items: activities, byAgent } = useMemo(() => orderedActivity(rows), [rows]);
+  const showActivity = visible && tab === "activity";
+  const history = earlierRounds(rows);
+  const current = rows.at(-1);
+  const pastActivity = useMemo(() => orderedActivity(showActivity ? history : []), [history, showActivity]);
+  const { items: activities, byAgent } = useMemo(() =>
+    withCurrentActivity(pastActivity, showActivity ? current : undefined), [pastActivity, current, showActivity]);
   // 已移出成员的工具仍属于历史记录；只有在筛选列表确实消失时才重置。
   const filterAgents = useMemo(() => [...new Set([...members.map((m) => m.agent), ...byAgent])], [members, byAgent]);
   const selectedAgent = agentFilter !== "all" && !filterAgents.includes(agentFilter) ? "all" : agentFilter;
-  const runningToolsCount = useMemo(() => activities.filter((a) => a.tool.state === "running").length, [activities]);
+  // 仅角标可见时不为整份历史分配条目、再对全部已完成的工具做排序。
+  const previousRunning = useMemo(() => visible ? runningActivities(history) : 0, [history, visible]);
+  const runningToolsCount = useMemo(() => previousRunning + (
+    visible && current ? runningActivities([current]) : 0), [visible, current, previousRunning]);
 
   const filteredActivities = useMemo(() => {
+    if (selectedAgent === "all" && kindFilter === "all") return activities;
     return activities.filter((entry) => {
       if (selectedAgent !== "all" && entry.agent !== selectedAgent) return false;
       if (kindFilter === "running" && entry.tool.state !== "running") return false;
@@ -182,45 +200,11 @@ export function RightWorkbench({
     };
   }, [handoffOpen, tab, id, rows.length, last?.running, handoffTry, visible]);
 
-  async function moveMember(index: number, delta: -1 | 1) {
-    const target = index + delta;
-    if (target < 0 || target >= members.length) return;
-    const order = members.map((m) => m.agent);
-    [order[index], order[target]] = [order[target], order[index]];
-    try {
-      const updated = await botApi.edit(id, { order });
-      useBot.getState().patchLocalRoom(updated);
-      onError("");
-    } catch (e) {
-      onError(String(e));
-    }
-  }
-
-  async function confirmMemberAction() {
-    if (!pending || saving) return;
-    if (running) {
-      setPending(null);
-      onError("请在本轮任务结束后再调整成员或重置上下文。");
-      return;
-    }
-    setSaving(true);
-    try {
-      const body = pending.kind === "remove"
-        ? { remove: [pending.agent] }
-        : { reset_contexts: [pending.agent ?? "*"] };
-      const updated = await botApi.edit(id, body);
-      useBot.getState().patchLocalRoom(updated);
-      onError("");
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      setSaving(false);
-      setPending(null);
-    }
-  }
   const pendingLabel = pending?.agent ? names[pending.agent] : "全部成员";
 
+  const showHistory = visible && tab === "history";
   const filteredRounds = useMemo(() => {
+    if (!showHistory) return [];
     const q = histQuery.trim().toLowerCase();
     const list = rows.slice().reverse();
     if (!q) return list;
@@ -229,7 +213,9 @@ export function RightWorkbench({
         r.prompt.toLowerCase().includes(q) ||
         r.jobs.some((j) => names[j.agent].toLowerCase().includes(q) || j.text.toLowerCase().includes(q)),
     );
-  }, [rows, histQuery]);
+  }, [rows, histQuery, showHistory]);
+  const activityPage = useRoomPage("活动", filteredActivities, 60, selectedAgent + ":" + kindFilter, scroll, showActivity);
+  const historyPage = useRoomPage("记录", filteredRounds, 24, histQuery, scroll, showHistory);
 
   return (
     <div className="co-wb" data-tab={tab}>
@@ -240,49 +226,57 @@ export function RightWorkbench({
           : "下次任务将从新上下文开始，无法恢复当前关联。已有对话记录会保留。"}
         confirmLabel={pending?.kind === "remove" ? "移出成员" : "重置上下文"}
         onConfirm={() => void confirmMemberAction()} onCancel={() => setPending(null)} />
-      <div className="co-wb-tabs" role="tablist" aria-label="协作工作台">
-        {TABS.map((item) => {
-          const active = tab === item.id;
-          return (
-            <Button
-              key={item.id}
-              type="button"
-              role="tab"
-              id={panelId + "-" + item.id}
-              aria-controls={panelId}
-              aria-selected={active}
-              size="sm"
-              variant={active ? "subtle" : "ghost"}
-              className={"co-wb-tab" + (active ? " is-active" : "")}
-              aria-label={item.label}
-              tabIndex={active ? 0 : -1}
-              onKeyDown={(e) => {
-                if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
-                e.preventDefault();
-                const next = e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1
-                  : (TABS.indexOf(item) + (e.key === "ArrowLeft" ? -1 : 1) + TABS.length) % TABS.length;
-                onTabChange(TABS[next].id);
-                e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-              }}
-              onClick={() => {
-                if (item.id === "files" && tab === "files") preview(null);
-                onTabChange(item.id);
-              }}
-            >
-              {icon(item.glyph, 14)}
-              <span>{item.label}</span>
-              {item.id === "files" && workspace.changes.length > 0 && (
-                <Badge size="xs">{workspace.changes.length}</Badge>
-              )}
-              {item.id === "activity" && runningToolsCount > 0 && (
-                <Badge size="xs" tone="info">
-                  {runningToolsCount}
-                </Badge>
-              )}
-            </Button>
-          );
-        })}
-      </div>
+      {!legacy ? (
+        <RoomNavigation tabs={TABS} current={tab} panel={panelId} files={workspace.changes.length}
+          running={runningToolsCount} select={(next, reselect) => {
+            if (next === "files" && reselect) preview(null);
+            onTabChange(next);
+          }} />
+      ) : (
+        <div className="co-wb-tabs" role="tablist" aria-label="协作工作台">
+          {TABS.map((item) => {
+            const active = tab === item.id;
+            return (
+              <Button
+                key={item.id}
+                type="button"
+                role="tab"
+                id={panelId + "-" + item.id}
+                aria-controls={panelId}
+                aria-selected={active}
+                size="sm"
+                variant={active ? "subtle" : "ghost"}
+                className={"co-wb-tab" + (active ? " is-active" : "")}
+                aria-label={item.label}
+                tabIndex={active ? 0 : -1}
+                onKeyDown={(e) => {
+                  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+                  e.preventDefault();
+                  const next = e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1
+                    : (TABS.indexOf(item) + (e.key === "ArrowLeft" ? -1 : 1) + TABS.length) % TABS.length;
+                  onTabChange(TABS[next].id);
+                  e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+                }}
+                onClick={() => {
+                  if (item.id === "files" && tab === "files") preview(null);
+                  onTabChange(item.id);
+                }}
+              >
+                {icon(item.glyph, 14)}
+                <span>{item.label}</span>
+                {item.id === "files" && workspace.changes.length > 0 && (
+                  <Badge size="xs">{workspace.changes.length}</Badge>
+                )}
+                {item.id === "activity" && runningToolsCount > 0 && (
+                  <Badge size="xs" tone="info">
+                    {runningToolsCount}
+                  </Badge>
+                )}
+              </Button>
+            );
+          })}
+        </div>
+      )}
 
       <div key={tab} id={panelId} role="tabpanel" aria-labelledby={panelId + "-" + tab} className="co-wb-body">
         {tab === "overview" && (
@@ -290,9 +284,9 @@ export function RightWorkbench({
             <div className="co-wb-sec-head co-row co-between">
               <strong>协作成员 <span className="co-wb-count">{members.length}</span></strong>
               <div className="co-row co-wb-head-actions">
-                {members.length < 3 && action("添加成员", icon("plus", 15), onAddMember, running)}
+                {members.length < 3 && action("添加成员", icon("plus", 15), onAddMember, running || memberBusy)}
                 <Menu
-                  trigger={<Button size="xs" iconOnly icon={icon("more", 15)} aria-label="成员与上下文管理" />}
+                  trigger={<Button size="xs" iconOnly icon={icon("more", 15)} disabled={memberBusy} aria-label="成员与上下文管理" />}
                   entries={[
                     ...(onEditRoles
                       ? [{ label: "角色与分工配置", icon: icon("team", 14), onSelect: onEditRoles }]
@@ -320,6 +314,10 @@ export function RightWorkbench({
               </div>
             </div>
 
+            {memberIssue && <div className="co-handoff-body" role="alert">
+              <small>{memberIssue}</small>
+              <Button size="sm" variant="subtle" disabled={saving} onClick={() => void reread()}>重新读取成员</Button>
+            </div>}
             <div className="co-member-cards">
               {members.map((m, idx) => {
                 const { job, context: ctxId } = memberUsage(room.contexts, m.agent, latestByAgent[m.agent]);
@@ -346,7 +344,7 @@ export function RightWorkbench({
                       <div className="co-row co-mcard-ops">
                         {!single && action("指派给 " + names[m.agent], <b>@</b>, () => onAssign(m.agent))}
                         <Menu
-                          trigger={<Button size="xs" iconOnly icon={icon("more", 14)} aria-label={"操作 " + names[m.agent]} />}
+                          trigger={<Button size="xs" iconOnly icon={icon("more", 14)} disabled={memberBusy} aria-label={"操作 " + names[m.agent]} />}
                           entries={[
                             {
                               label: "查看任务与回复",
@@ -413,7 +411,7 @@ export function RightWorkbench({
                     <div className="co-mcard-model">
                       <ModelSwitcher
                         room={room}
-                        disabled={running}
+                        disabled={running || memberBusy}
                         focusAgent={m.agent}
                         onSettings={onSettings}
                         onError={onError}
@@ -506,36 +504,42 @@ export function RightWorkbench({
         )}
 
         {tab === "activity" && (
-          <div className="co-wb-scroll">
+          <div ref={scroll} className="co-wb-scroll">
             <div className="co-wb-sticky">
-              {filterAgents.length > 1 && <div className="co-filter-row co-filter-agents" role="group" aria-label="按成员筛选">
-                <Button size="xs" aria-pressed={selectedAgent === "all"} onClick={() => setAgentFilter("all")}>
-                  全部成员
-                </Button>
-                {filterAgents.map((agent) => (
-                  <Tooltip key={agent} content={names[agent]}>
-                    <Button size="xs" aria-label={names[agent]} aria-pressed={selectedAgent === agent}
-                      onClick={() => setAgentFilter(agent)}>
-                      <Avatar agent={agent} size={16} />
-                      <span>{names[agent]}</span>
-                    </Button>
-                  </Tooltip>
-                ))}
-              </div>}
-              <div className="co-filter-row co-filter-states" role="group" aria-label="按工具状态筛选">
-                {(
-                  [
-                    ["all", "全部"],
-                    ["running", "进行中"],
-                    ["write", "写入"],
-                    ["failed", "失败"],
-                  ] as const
-                ).map(([k, label]) => (
-                  <Button key={k} size="xs" aria-pressed={kindFilter === k} onClick={() => setKindFilter(k)}>
-                    {label}
+              {!legacy ? (
+                <RoomActivityFilters members={filterAgents} member={selectedAgent} kind={kindFilter}
+                  pick={setAgentFilter} choose={setKindFilter} />
+              ) : <>
+                {filterAgents.length > 1 && <div className="co-filter-row co-filter-agents" role="group" aria-label="按成员筛选">
+                  <Button size="xs" aria-pressed={selectedAgent === "all"} onClick={() => setAgentFilter("all")}>
+                    全部成员
                   </Button>
-                ))}
-              </div>
+                  {filterAgents.map((agent) => (
+                    <Tooltip key={agent} content={names[agent]}>
+                      <Button size="xs" aria-label={names[agent]} aria-pressed={selectedAgent === agent}
+                        onClick={() => setAgentFilter(agent)}>
+                        <Avatar agent={agent} size={16} />
+                        <span>{names[agent]}</span>
+                      </Button>
+                    </Tooltip>
+                  ))}
+                </div>}
+                <div className="co-filter-row co-filter-states" role="group" aria-label="按工具状态筛选">
+                  {(
+                    [
+                      ["all", "全部"],
+                      ["running", "进行中"],
+                      ["write", "写入"],
+                      ["failed", "失败"],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <Button key={k} size="xs" aria-pressed={kindFilter === k} onClick={() => setKindFilter(k)}>
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </>}
+              {activityPage.pager}
             </div>
 
             <div className="co-handoff-box">
@@ -589,13 +593,13 @@ export function RightWorkbench({
               {filteredActivities.length === 0 ? (
                 <p className="co-wb-empty">{activities.length ? "没有符合筛选条件的活动" : "工具调用将在这里显示"}</p>
               ) : (
-                groupActivity(filteredActivities.slice(0, activityLimit)).map((group) => {
+                groupActivity(activityPage.items).map((group) => {
                   const first = group[0];
                   return (
                     <div className="co-act-item" key={group[group.length - 1].id}>
                       <div className="co-row co-between co-act-meta">
                         <Tooltip content={"定位回复：" + first.round.prompt}>
-                          <Button size="xs" variant="ghost" aria-label={"定位 " + names[first.agent] + " 的当轮回复"} onClick={() => onLocate(first.round, first.agent)}>
+                          <Button size="xs" variant="ghost" aria-label={"定位 " + names[first.agent] + " 的当轮回复"} onClick={() => onLocate(first.round, first.target)}>
                             <Avatar agent={first.agent} size={15} />
                             <b>{names[first.agent]}</b>
                             {group.length > 1 && <small>{group.length} 次</small>}
@@ -611,9 +615,6 @@ export function RightWorkbench({
                 })
               )}
             </div>
-            {filteredActivities.length > activityLimit && <Button block size="sm" variant="subtle" onClick={() => setActivityLimit((n) => n + 60)}>
-              更多活动（剩余 {filteredActivities.length - activityLimit} 条）
-            </Button>}
           </div>
         )}
 
@@ -633,56 +634,64 @@ export function RightWorkbench({
         )}
 
         {tab === "history" && (
-          <div className="co-wb-scroll">
-            <div className="co-wb-sticky co-row">
-              <Input
-                size="sm"
-                prefix={icon("search", 14)} aria-label="筛选协作轮次或回复"
-                placeholder="筛选协作轮次或回复…"
-                value={histQuery}
-                onChange={(e) => setHistQuery(e.target.value)}
-                clearable
-              />
-              {action("导出 Markdown 报告", icon("download", 14), onExport, rows.length === 0)}
-            </div>
-            <div className="co-tasks">
-              {filteredRounds.length === 0 && <p className="co-wb-empty">{histQuery.trim() ? "没有匹配的协作记录" : "暂无协作记录"}</p>}
-              {filteredRounds.map((r) => {
-                const toolTotal = r.jobs.reduce((n, j) => n + j.tools.length, 0);
-                const modeLabel = r.mode === "parallel" && r.jobs.length > 1 ? "并行" : r.jobs.length > 1 ? "接力" : "定向";
-                return (
-                  <Button
-                    key={r.id}
-                    block
-                    size="lg"
-                    variant="ghost"
-                    className="co-hist-row"
-                    disabled={!r.jobs.length}
-                    onClick={() => onLocate(r, r.jobs[0].agent)}
-                  >
-                    <span className="co-grow">
-                      <span className="co-row co-between">
-                        <b className="co-hist-title">{r.prompt}</b>
-                        <small className="co-time">{relativeTime(r.started)}</small>
+          <div ref={scroll} className="co-wb-scroll">
+            {!legacy ? (
+              <RoomRecords page={historyPage.items} nav={historyPage.nav} query={histQuery} change={setHistQuery}
+                download={rows.length ? onExport : undefined} earlier={more ? onEarlier : undefined} locate={onLocate} />
+            ) : <>
+              <div className="co-wb-sticky">
+                <div className="co-row co-wb-query">
+                  <Input
+                    size="sm"
+                    prefix={icon("search", 14)} aria-label="筛选协作轮次或回复"
+                    placeholder="筛选协作轮次或回复…"
+                    value={histQuery}
+                    onChange={(e) => setHistQuery(e.target.value)}
+                    clearable
+                  />
+                  {action("导出 Markdown 报告", icon("download", 14), onExport, rows.length === 0)}
+                </div>
+                {historyPage.pager}
+              </div>
+              <div className="co-tasks">
+                {filteredRounds.length === 0 && <p className="co-wb-empty">{histQuery.trim() ? "没有匹配的协作记录" : "暂无协作记录"}</p>}
+                {historyPage.items.map((r) => {
+                  const toolTotal = r.jobs.reduce((n, j) => n + j.tools.length, 0);
+                  const modeLabel = r.mode === "parallel" && r.jobs.length > 1 ? "并行" : r.jobs.length > 1 ? "接力" : "定向";
+                  return (
+                    <Button
+                      key={r.id}
+                      block
+                      size="lg"
+                      variant="ghost"
+                      className="co-hist-row"
+                      disabled={!r.jobs.length}
+                      onClick={() => onLocate(r, historyTarget(r, histQuery))}
+                    >
+                      <span className="co-grow">
+                        <span className="co-row co-between">
+                          <b className="co-hist-title">{r.prompt}</b>
+                          <small className="co-time">{relativeTime(r.started)}</small>
+                        </span>
+                        <span className="co-row co-hist-meta">
+                          <AvatarStack members={[...new Set(r.jobs.map(j => j.agent))].map(agent => ({ agent }))} size={14} />
+                          <Badge size="xs">{modeLabel}</Badge>
+                          {toolTotal > 0 && <small>{toolTotal} 工具</small>}
+                          <Tooltip content={r.jobs.map((j) => names[j.agent] + "：" + statusLabel[j.state]).join(" · ")}>
+                            <small className="co-hist-status">{roundSummary(r)}</small>
+                          </Tooltip>
+                        </span>
                       </span>
-                      <span className="co-row co-hist-meta">
-                        <AvatarStack members={r.jobs.map((j) => ({ agent: j.agent }))} size={14} />
-                        <Badge size="xs">{modeLabel}</Badge>
-                        {toolTotal > 0 && <small>{toolTotal} 工具</small>}
-                        <Tooltip content={r.jobs.map((j) => names[j.agent] + "：" + statusLabel[j.state]).join(" · ")}>
-                          <small className="co-hist-status">{roundSummary(r)}</small>
-                        </Tooltip>
-                      </span>
-                    </span>
+                    </Button>
+                  );
+                })}
+                {more && (
+                  <Button size="sm" variant="subtle" onClick={onEarlier}>
+                    加载更早记录
                   </Button>
-                );
-              })}
-              {more && (
-                <Button size="sm" variant="subtle" onClick={onEarlier}>
-                  加载更早记录
-                </Button>
-              )}
-            </div>
+                )}
+              </div>
+            </>}
           </div>
         )}
       </div>

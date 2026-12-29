@@ -20,6 +20,15 @@ def _mk_ws(tmp_path: Path) -> Path:
     return ws
 
 
+async def _enable_ready(ws: Path):
+    """等待实际 worker，避免冷启动超过固定的 400ms 或上个用例遗留任务。"""
+    await sim.enable(str(ws))
+    task = sim._index_tasks.get(str(ws.resolve()))
+    if task is not None:
+        await asyncio.wait_for(task, timeout=30)
+    assert sim.get_state(ws)["status"] == "ready"
+
+
 def test_workspace_default_disabled(tmp_path):
     ws = _mk_ws(tmp_path)
     st = sim.get_state(ws)
@@ -31,14 +40,12 @@ def test_enable_indexes_and_reports_ready(tmp_path):
     ws = _mk_ws(tmp_path)
 
     async def _run():
-        await sim.enable(str(ws))
-        # enable 内部 create_task；等待完成
-        await asyncio.sleep(0.4)
+        await _enable_ready(ws)
         return sim.get_state(ws)
 
     st = asyncio.get_event_loop().run_until_complete(_run())
     assert st["enabled"] is True
-    assert st["status"] in ("ready", "indexing")
+    assert st["status"] == "ready"
     # 索引数据已建
     stats = sis.index_stats(ws)
     assert stats["available"] is True
@@ -54,8 +61,7 @@ def test_disable_keeps_data_but_marks_off(tmp_path):
     ws = _mk_ws(tmp_path)
 
     async def _run():
-        await sim.enable(str(ws))
-        await asyncio.sleep(0.4)
+        await _enable_ready(ws)
         await sim.disable(str(ws))
         return sim.get_state(ws)
 
@@ -71,8 +77,7 @@ def test_notify_file_changed_marks_dirty_only_when_enabled(tmp_path):
     assert not sim._dirty
 
     async def _run():
-        await sim.enable(str(ws))
-        await asyncio.sleep(0.4)
+        await _enable_ready(ws)
 
     asyncio.get_event_loop().run_until_complete(_run())
     sim.notify_file_changed(ws, "a.py")
@@ -84,8 +89,7 @@ def test_incremental_scan_updates_new_symbol(tmp_path):
     ws = _mk_ws(tmp_path)
 
     async def _run():
-        await sim.enable(str(ws))
-        await asyncio.sleep(0.4)
+        await _enable_ready(ws)
         # 追加新函数
         (ws / "a.py").write_text(
             (ws / "a.py").read_text(encoding="utf-8") + "\n\ndef epsilon():\n    return 5\n",
@@ -211,8 +215,7 @@ def test_symbol_index_hint_ready(tmp_path):
     from app.orchestration.context_manager import _symbol_index_hint
 
     async def _run():
-        await sim.enable(str(ws))
-        await asyncio.sleep(0.4)
+        await _enable_ready(ws)
         return await _symbol_index_hint(str(ws))
 
     got = asyncio.get_event_loop().run_until_complete(_run())

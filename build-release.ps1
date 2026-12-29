@@ -7,82 +7,63 @@
 # 正式发布推荐走 tag：git tag v<version> && git push origin v<version>，由 .github/workflows/release.yml 自动打包发布。
 param(
     [switch]$Publish,
-    [switch]$CI
+    [switch]$CI,
+    [switch]$DirectoryOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($DirectoryOnly -and ($Publish -or $CI)) { throw 'DirectoryOnly 仅供本地目录包，不能发布或作为 CI 安装包。' }
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
 $pkg = Get-Content "$root\package.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $version = $pkg.version
 $outDir = Join-Path $root $pkg.build.directories.output
+# 目录包与正式安装包三件套分开，避免新 win-unpacked 和旧安装器混在一起。
+if ($DirectoryOnly) { $outDir += "-dir" }
 $exeName = "chatcoder-Setup-$version.exe"
 Write-Host ("版本 v{0}，产物目录 {1}" -f $version, $outDir) -ForegroundColor Cyan
 
-Write-Host "=== [1/7] 内置能力预检（Chromium / 桌面操控内核 / ripgrep）===" -ForegroundColor Cyan
-# 幂等：已准备好则跳过下载；浏览器由 chatcoder-server.spec 打进 _internal/ms-playwright
-& "$root\server\prepare-playwright-browsers.ps1"
-
-# 桌面操控内核：用系统自带 csc.exe 编译，产物落到 server/vendor/desktop-core，
-# 由 chatcoder-server.spec 打进 _internal/desktop-core。
-& "$root\tools\desktop-core\build.ps1" -OutDir "$root\server\vendor\desktop-core"
-
-# 增强搜索的 ripgrep：复制本机 rg.exe 到 server/vendor/ripgrep，由 chatcoder-server.spec 打进 _internal/ripgrep。
-# 找不到时只警告（运行时回退纯 Python 搜索），不阻塞发布。
+Write-Host "=== [1/6] 内置能力预检（桌面操控内核 / ripgrep / 厂商运行时）===" -ForegroundColor Cyan
+# 桌面操控内核：用系统自带 csc.exe 编译到 tools/desktop-core/bin
+& "$root\tools\desktop-core\build.ps1" -OutDir "$root\tools\desktop-core\bin"
+# 增强搜索的 ripgrep（可选，不阻塞发布）
 & "$root\server\prepare-ripgrep.ps1"
+& node "$root\tools\cordis-runtime.cjs" --prepare
+if ($LASTEXITCODE -ne 0) { throw "Cordis 厂商运行时准备失败" }
 
-Write-Host "=== [2/7] 构建前端 ===" -ForegroundColor Cyan
-Push-Location "$root\client"
+Write-Host "=== [2/6] 构建新版前端（纯 Vue 3 + 零 React 审计）===" -ForegroundColor Cyan
+Push-Location "$root\frontend"
 npm run build
-if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
+if ($LASTEXITCODE -ne 0) { throw "Vue 前端构建失败" }
 Pop-Location
 
-Write-Host "=== [3/7] 打包后端(PyInstaller, --clean 全量重建) ===" -ForegroundColor Cyan
-Push-Location "$root\server"
-$pyi = ".venv\Scripts\pyinstaller.exe"
-if (-not (Test-Path $pyi)) { throw "未找到 PyInstaller,请先 .venv\Scripts\pip install -r requirements-build.txt" }
-# --clean 必须保留：增量构建在模块列表不变时不会重建 PYZ，会把旧字节码打进 exe
-& $pyi chatcoder-server.spec --noconfirm --clean
-if ($LASTEXITCODE -ne 0) { throw "后端打包失败" }
-& $pyi chatcoder-index-worker.spec --noconfirm --clean
-if ($LASTEXITCODE -ne 0) { throw "索引 worker 打包失败" }
-Pop-Location
-
-# 产物守门：dist 里必须存在刚生成的主后端与索引 worker
-$serverExe = "$root\server\dist\chatcoder-server\chatcoder-server.exe"
-$workerExe = "$root\server\dist\chatcoder-index-worker\chatcoder-index-worker.exe"
-if (-not (Test-Path $serverExe)) { throw "打包产物缺失: $serverExe" }
-if (-not (Test-Path $workerExe)) { throw "索引 worker 产物缺失: $workerExe" }
-$serverExeItem = Get-Item $serverExe
-Write-Host ("后端产物: {0} ({1:N1} MB, {2})" -f $serverExe, ($serverExeItem.Length/1MB), $serverExeItem.LastWriteTime) -ForegroundColor Yellow
-
-# 产物守门：内置 Chromium 必须随包分发，否则用户端浏览器工具会报"未安装"
-$bundledRoot = "$root\server\dist\chatcoder-server\_internal\ms-playwright"
-$bundled = Get-ChildItem $bundledRoot -Directory -Filter "chromium-*" -ErrorAction SilentlyContinue |
-    Where-Object { Test-Path (Join-Path $_.FullName "INSTALLATION_COMPLETE") } |
-    Select-Object -First 1
-if (-not $bundled) { throw "后端产物缺少内置 Chromium（$bundledRoot），用户端浏览器工具将不可用" }
-if (-not (Test-Path (Join-Path $bundled.FullName "chrome-win64\chrome.exe"))) {
-    throw "内置 Chromium 缺少 chrome.exe: $($bundled.FullName)"
+Write-Host "=== [3/6] 构建 Rust 后端（release --locked）===" -ForegroundColor Cyan
+$localTc = Join-Path $root "tmp_kernel_1217\toolchain"
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $localTc "cargo\bin\cargo.exe"))) {
+    $env:RUSTUP_HOME = Join-Path $localTc "rustup"
+    $env:CARGO_HOME = Join-Path $localTc "cargo"
+    $env:CARGO_TARGET_DIR = Join-Path $localTc "target"
+    $env:PATH = "$(Join-Path $localTc 'cargo\bin');$env:PATH"
 }
-Write-Host ("内置浏览器: {0}" -f $bundled.Name) -ForegroundColor Yellow
+$cargoTarget = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "server-rs\target" }
+$cargoArgs = @("build", "--manifest-path", "$root\server-rs\Cargo.toml", "--release", "--locked")
+if (Test-Path (Join-Path $localTc "cargo\registry\cache")) {
+    if (-not $CI) { $cargoArgs += "--offline" }
+}
+& cargo @cargoArgs
+if ($LASTEXITCODE -ne 0) { throw "Rust 后端编译失败" }
+$serverExe = Join-Path $cargoTarget "release\chatcoder-server-rs.exe"
+if (-not (Test-Path $serverExe)) { throw "Rust 后端产物缺失: $serverExe" }
+$serverExeItem = Get-Item $serverExe
+Write-Host ("Rust 后端产物: {0} ({1:N1} MB, {2})" -f $serverExe, ($serverExeItem.Length/1MB), $serverExeItem.LastWriteTime) -ForegroundColor Yellow
 
-# 产物守门：桌面操控内核必须随包分发，否则用户端「电脑操控」会报"内核未找到"
-$coreExe = "$root\server\dist\chatcoder-server\_internal\desktop-core\desktop-core.exe"
+$coreExe = "$root\tools\desktop-core\bin\desktop-core.exe"
 if (-not (Test-Path $coreExe)) {
-    throw "后端产物缺少桌面操控内核（$coreExe），用户端电脑操控将不可用"
+    throw "缺少桌面操控内核（$coreExe），用户端电脑操控将不可用"
 }
 Write-Host ("桌面操控内核: {0} ({1:N0} KB)" -f (Split-Path $coreExe -Leaf), ((Get-Item $coreExe).Length/1KB)) -ForegroundColor Yellow
 
-if ($CI) {
-    Write-Host "=== [4/7] 部署后端到本地运行目录（CI 跳过）===" -ForegroundColor DarkGray
-} else {
-    Write-Host "=== [4/7] 部署后端到本地运行目录 ===" -ForegroundColor Cyan
-    # 同步产物到目标目录，不重启任何正在运行的进程
-    & "$root\deploy-server.ps1" -TargetDir (Join-Path $outDir "win-unpacked\resources\server\chatcoder-server")
-}
-
-Write-Host "=== [5/7] 生成更新说明（CHANGELOG 当前版本区块）===" -ForegroundColor Cyan
+Write-Host "=== [4/6] 生成更新说明（CHANGELOG 当前版本区块）===" -ForegroundColor Cyan
 # 更新说明与 CHANGELOG 同源：同一份文本既是 GitHub Release 正文，也由 electron-builder 写进 latest.yml 的
 # releaseNotes——三条更新线路（自建源 / 镜像 / GitHub）的客户端都能直接看到「更新了什么」。
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
@@ -100,14 +81,20 @@ if (-not $notesText) {
 [IO.File]::WriteAllText($notesFile, ($notesText -replace "`r`n", "`n"), (New-Object Text.UTF8Encoding $false))
 Write-Host ("更新说明: {0}（{1} 字）" -f $notesFile, $notesText.Length) -ForegroundColor Yellow
 
-Write-Host "=== [6/7] 打包桌面应用(electron-builder) ===" -ForegroundColor Cyan
-# --publish never：上传统一由下方 -Publish 或 GitHub Actions 负责，避免 electron-builder 隐式发布
-& npx electron-builder --win --publish never "--config.releaseInfo.releaseNotesFile=$notesFile"
-if ($LASTEXITCODE -ne 0) { throw "electron-builder 打包失败" }
+Write-Host "=== [5/6] 打包纯 Vue + Rust 正式版桌面安装包（继承安装目录与自动更新通道）===" -ForegroundColor Cyan
+$env:CHATCODER_NATIVE_EXE = $serverExe
+$nativeArgs = @("--release", "--output-dir=$outDir", "--release-notes=$notesFile")
+if ($DirectoryOnly) { $nativeArgs += "--dir-only" }
+& node "$root\tools\build-native-installer.cjs" @nativeArgs
+if ($LASTEXITCODE -ne 0) { throw "正式版桌面安装包打包失败" }
 
-Write-Host "=== [7/7] 安装包自检 ===" -ForegroundColor Cyan
-& node "$root\tools\verify-package.cjs" (Join-Path $outDir "win-unpacked")
+Write-Host "=== [6/6] 安装包自检 ===" -ForegroundColor Cyan
+& node "$root\tools\verify-package.cjs" --release (Join-Path $outDir "win-unpacked")
 if ($LASTEXITCODE -ne 0) { throw "安装包自检未通过" }
+if ($DirectoryOnly) {
+    Write-Host "仅目录包: $outDir\win-unpacked（正式版身份，不含 NSIS 或自动更新三件套）" -ForegroundColor Green
+    return
+}
 $assets = @(
     (Join-Path $outDir $exeName),
     (Join-Path $outDir "$exeName.blockmap"),
@@ -137,11 +124,23 @@ if ($Publish) {
     Write-Host "=== 发布 $tag 到 GitHub Releases ===" -ForegroundColor Cyan
     # 先建草稿、传完三件套再公开：公开的瞬间资产就是齐的，
     # 自建源的定时同步不会抓到「有 release 没安装包」的半成品。
-    gh release create $tag @assets --title $tag --notes-file $notesFile --draft
+    # Never promote a prerelease tag to the stable mirror.
+    $isPrerelease = ($version -split '\+', 2)[0].Contains('-')
+    if ($isPrerelease) {
+        gh release create $tag @assets --title $tag --notes-file $notesFile --draft --prerelease
+    } else {
+        gh release create $tag @assets --title $tag --notes-file $notesFile --draft
+    }
     if ($LASTEXITCODE -ne 0) { throw "gh release create 失败" }
-    gh release edit $tag --draft=false --latest
+    if ($isPrerelease) {
+        gh release edit $tag --draft=false --prerelease
+    } else {
+        gh release edit $tag --draft=false --latest
+    }
     if ($LASTEXITCODE -ne 0) { throw "gh release edit（公开草稿）失败" }
     Write-Host "发布完成: https://github.com/yueyuqingtian/chatcoder/releases/tag/$tag" -ForegroundColor Green
+
+    if ($isPrerelease) { return } # This mirror serves stable releases only.
 
     # 自建更新源已改为服务器定时从 GitHub 拉取（tools/server-sync-updates.sh，见 docs/release.md），
     # 这里只是立即触发一次，省去最多 5 分钟的等待；失败不影响已完成的发布。

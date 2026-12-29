@@ -4,126 +4,32 @@
  * 启停：停用的插件保留安装目录，重新启用时重新加载；卸载会删除安装目录，先确认。
  * 插件集合变化时主进程广播 `cordis:changed`，本页订阅后即时刷新（无需重开页面）。
  * 含 dsh 客户端模块（dsh.client）的插件只运行宿主半，界面上会明确标注。 */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
+import "../../../../frontend/src/installed/cordis.css";
+import type { useCordisDesk, DesktopPlugin } from "../../plugins/settings/useCordisDesk";
 import { Button, Dialog, Switch, Tooltip } from "../ui";
 import { IconBox, IconInfo, IconRefresh, IconTrash } from "../icons";
 import { ConfirmDialog } from "../ConfirmDialog";
 
-interface CordisStatus {
-  id: string;
-  dir: string;
-  name: string;
-  version: string | null;
-  description: string;
-  status: "loading" | "loaded" | "failed" | "disabled";
-  error: string | null;
-  /** 加载成功但有提示（如缺少依赖的服务），不影响其它功能 */
-  warnings?: string[];
-  /** 是否携带 dsh 客户端模块（含界面扩展；本软件只运行宿主半） */
-  hasClient?: boolean;
-  clientPlatform?: string | null;
-}
-interface CordisNote { plugin: string; level: string; message: string; at: number }
-interface CordisResult { ok: boolean; canceled?: boolean; error?: string; plugins?: CordisStatus[] }
-
-type Bridge = {
-  cordisStatus?: () => Promise<CordisStatus[]>;
-  cordisReload?: () => Promise<CordisStatus[]>;
-  cordisInstall?: () => Promise<CordisResult>;
-  cordisUninstall?: (name: string) => Promise<CordisResult>;
-  cordisSetEnabled?: (name: string, enabled: boolean) => Promise<CordisResult>;
-  onCordisNotify?: (cb: (payload: { plugin: string; level: string; message: string }) => void) => () => void;
-  /** 插件集合变化推送（安装 / 启停 / 卸载）：参数是最新的完整列表 */
-  onCordisChanged?: (cb: (plugins: CordisStatus[]) => void) => () => void;
-};
-
-/** 模块级缓存：插件消息在页面未打开时也会到达，打开页面即可回看 */
-const notes: CordisNote[] = [];
-const MAX_NOTES = 30;
-let listening = false;
-
-function ensureListening() {
-  if (listening) return;
-  const bridge = (window as unknown as { chatcoderAPI?: Bridge }).chatcoderAPI;
-  if (!bridge?.onCordisNotify) return;
-  listening = true;
-  bridge.onCordisNotify((p) => {
-    notes.unshift({ plugin: p.plugin, level: p.level, message: p.message, at: Date.now() });
-    if (notes.length > MAX_NOTES) notes.length = MAX_NOTES;
-  });
-}
-
-const BADGE: Record<CordisStatus["status"], string> = {
+const BADGE: Record<DesktopPlugin["status"], string> = {
   loaded: "已启用",
   disabled: "已停用",
   failed: "加载失败",
   loading: "加载中",
 };
 
-export function CordisPluginsSection({ embedded = false, query = "", onCountChange }: {
-  /** 嵌入「设置 → 拓展」已安装页时：标题对齐 .inst-group-title、列表对齐 .inst-list，去掉外层间距 */
+export function CordisPluginsSection({ embedded = false, query = "", source }: {
   embedded?: boolean;
-  /** 搜索词（嵌入时由宿主页面传入）：按名称 / 说明过滤 */
   query?: string;
-  /** 上报插件总数：宿主页面据此判断是否还有已安装内容，避免与整页空态重复 */
-  onCountChange?: (n: number) => void;
-} = {}) {
-  const bridge = (window as unknown as { chatcoderAPI?: Bridge }).chatcoderAPI;
-  const supported = Boolean(bridge?.cordisStatus);
-  const [list, setList] = useState<CordisStatus[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-  const [pendingUninstall, setPendingUninstall] = useState<CordisStatus | null>(null);
-  /** 嵌入页的条目详情：与「已安装」行同样支持点开查看来源与安装目录 */
-  const [detail, setDetail] = useState<CordisStatus | null>(null);
-
-  /** 嵌入宿主页时按搜索词过滤（与页面顶部搜索框同一语义，避免"搜了但列表不变"） */
+  source:ReturnType<typeof useCordisDesk>;
+}) {
+  const { desk, list, action: busy, detail, pending: pendingUninstall } = source;
+  const supported = desk.stage !== "desktop";
+  const { notice, notifications: notes } = desk;
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter((s) => `${s.name} ${s.description || ""}`.toLowerCase().includes(q));
-  }, [list, query]);
-
-  useEffect(() => { onCountChange?.(list.length); }, [list, onCountChange]);
-
-  useEffect(() => {
-    ensureListening();
-    if (!supported) return;
-    void bridge!.cordisStatus!().then(setList).catch(() => setList([]));
-    // 安装 / 启停 / 卸载后由主进程推送最新列表：即使操作发生在另一个窗口或页面，这里也会同步
-    const off = bridge?.onCordisChanged?.((plugins) => setList(plugins));
-    return () => off?.();
-  }, [supported]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /** 写操作统一入口：成功刷新列表，失败在页内给出原因（不打断列表浏览）。 */
-  const run = async (label: string, fn: () => Promise<CordisResult>, okText?: string) => {
-    setBusy(label);
-    setNotice(null);
-    try {
-      const res = await fn();
-      if (res.canceled) return;
-      if (!res.ok) {
-        setNotice({ kind: "error", text: res.error || "操作失败" });
-        return;
-      }
-      if (res.plugins) setList(res.plugins);
-      if (okText) setNotice({ kind: "ok", text: okText });
-    } catch (e) {
-      setNotice({ kind: "error", text: e instanceof Error ? e.message : String(e) });
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const reload = async () => {
-    if (!bridge?.cordisReload) return;
-    setBusy("reload");
-    try {
-      setList(await bridge.cordisReload());
-    } finally {
-      setBusy(null);
-    }
-  };
+    const ids = new Set(desk.matches.map(item => item.id));
+    return list.filter(item => ids.has(item.id));
+  }, [list, desk.matches]);
 
   const loadedCount = list.filter((s) => s.status === "loaded").length;
   const failedCount = list.filter((s) => s.status === "failed").length;
@@ -132,11 +38,11 @@ export function CordisPluginsSection({ embedded = false, query = "", onCountChan
   const actions = supported ? (
     <div className="cx-plugins-actions">
       <Button variant="ghost" size="sm" icon={<IconRefresh size={13} />} loading={busy === "reload"}
-        disabled={busy != null} onClick={() => void reload()}>
+        disabled={busy != null || !desk.canReload || desk.stage === "loading"} onClick={desk.reload}>
         重新加载
       </Button>
-      <Button variant="secondary" size="sm" loading={busy === "install"} disabled={busy != null}
-        onClick={() => void run("install", () => bridge!.cordisInstall!(), "插件已安装")}>
+      <Button variant="secondary" size="sm" loading={busy === "install"} disabled={busy != null || !desk.canInstall}
+        onClick={desk.install}>
         安装插件
       </Button>
     </div>
@@ -162,13 +68,30 @@ export function CordisPluginsSection({ embedded = false, query = "", onCountChan
       )}
 
       {notice && (
-        <div className={`cx-plugins-notice is-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
+        <div className={`cx-plugins-notice is-${notice.error ? "error" : "ok"}`} role={notice.error ? "alert" : "status"}>
           {notice.text}
         </div>
       )}
 
+      {desk.connector && (
+        <div className="cc-dsh-connector" data-state={desk.connector.phase}>
+          <div role="status">
+            <strong>{desk.connector.title}</strong>
+            {desk.connector.note && <small>{desk.connector.note}</small>}
+          </div>
+          <Button variant="secondary" size="sm" onClick={desk.connector.run} disabled={desk.connector.disabled}>
+            {desk.connector.action}
+          </Button>
+        </div>
+      )}
       {!supported ? (
         <div className={embedded ? "cx-plugins-blank" : "cx-plugins-empty"}>仅桌面版支持安装第三方插件。</div>
+      ) : desk.stage === "error" ? (
+        <div className="cx-plugins-empty" role="alert">未能读取插件列表。
+          <Button variant="ghost" size="sm" disabled={!!busy} onClick={desk.retry}>重新读取</Button>
+        </div>
+      ) : desk.stage === "loading" ? (
+        <div className="cx-plugins-blank" role="status">读取中…</div>
       ) : list.length === 0 ? (
         embedded ? (
           <div className="cx-plugins-blank">
@@ -204,9 +127,9 @@ export function CordisPluginsSection({ embedded = false, query = "", onCountChan
                     className="inst-hit"
                     role="button"
                     tabIndex={0}
-                    onClick={() => setDetail(s)}
+                    onClick={() => desk.details(s.id)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetail(s); }
+                      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); desk.details(s.id); }
                     }}
                   >
                     <span className="inst-tile" data-kind="plugin"><IconBox size={16} /></span>
@@ -232,21 +155,21 @@ export function CordisPluginsSection({ embedded = false, query = "", onCountChan
                     <span className="sb-hover-actions">
                       <Tooltip title="查看详情">
                         <button type="button" className="ui-icon-btn size-xs" aria-label="查看详情"
-                          onClick={() => setDetail(s)}>
+                          onClick={() => desk.details(s.id)}>
                           <IconInfo size={14} />
                         </button>
                       </Tooltip>
                       <Tooltip title="卸载">
                         <button type="button" className="ui-icon-btn size-xs tone-danger" aria-label={`卸载 ${s.name}`}
-                          disabled={busy != null} onClick={() => setPendingUninstall(s)}>
+                          disabled={!source.canRemoveRow(s.id)} onClick={() => source.askRemoveRow(s.id)}>
                           <IconTrash size={14} />
                         </button>
                       </Tooltip>
                     </span>
                     <Switch
                       checked={s.status !== "disabled"}
-                      disabled={busy != null}
-                      onChange={(v) => void run(`toggle-${s.name}`, () => bridge!.cordisSetEnabled!(s.name, v))}
+                      disabled={busy != null || !desk.canSwitch(s.id)}
+                      onChange={(v) => desk.change(s.id, v)}
                       aria-label={`${s.name} 启用状态`}
                     />
                   </div>
@@ -275,11 +198,12 @@ export function CordisPluginsSection({ embedded = false, query = "", onCountChan
                   <div className="cx-plugin-actions">
                     <Switch
                       checked={s.status !== "disabled"}
-                      disabled={busy != null}
-                      onChange={(v) => void run(`toggle-${s.name}`, () => bridge!.cordisSetEnabled!(s.name, v))}
+                      disabled={busy != null || !desk.canSwitch(s.id)}
+                      onChange={(v) => desk.change(s.id, v)}
+                      aria-label={`${s.name} 启用状态`}
                     />
-                    <Button variant="danger-ghost" size="sm" disabled={busy != null}
-                      onClick={() => setPendingUninstall(s)}>
+                    <Button variant="danger-ghost" size="sm" disabled={!source.canRemoveRow(s.id)}
+                      onClick={() => source.askRemoveRow(s.id)}>
                       卸载
                     </Button>
                   </div>
@@ -294,7 +218,7 @@ export function CordisPluginsSection({ embedded = false, query = "", onCountChan
         <div className="cx-plugin-notes">
           <div className="cx-plugins-summary">插件消息</div>
           {notes.slice(0, 8).map((n, i) => (
-            <div key={`${n.at}-${i}`} className="cx-plugin-note">
+            <div key={`${n.plugin}-${i}`} className="cx-plugin-note">
               <span className="cx-plugin-note-who">{n.plugin}</span>
               <span className="cx-plugin-note-text">{n.message}</span>
             </div>
@@ -305,7 +229,7 @@ export function CordisPluginsSection({ embedded = false, query = "", onCountChan
       {/* 条目详情：与「已安装」行同一套浮层与字段，第三方插件也能查看版本与安装目录 */}
       <Dialog
         open={detail != null}
-        onClose={() => setDetail(null)}
+        onClose={source.close}
         title={
           detail ? (
             <span className="inst-detail-title">
@@ -321,16 +245,13 @@ export function CordisPluginsSection({ embedded = false, query = "", onCountChan
           <>
             <button
               className="btn btn-ghost btn-sm"
-              disabled={busy != null}
-              onClick={() => {
-                const enable = detail.status === "disabled";
-                void run(`toggle-${detail.name}`, () => bridge!.cordisSetEnabled!(detail.name, enable));
-              }}
+              disabled={busy != null || !desk.canSwitch(detail.id)}
+              onClick={() => desk.change(detail.id, detail.status === "disabled")}
             >
               {detail.status === "disabled" ? "启用" : "停用"}
             </button>
             <button className="btn btn-danger-ghost btn-sm"
-              onClick={() => { setPendingUninstall(detail); setDetail(null); }}>
+              disabled={!source.canRemove} onClick={source.askRemove}>
               <IconTrash size={12} /> 卸载
             </button>
           </>
@@ -367,6 +288,7 @@ export function CordisPluginsSection({ embedded = false, query = "", onCountChan
             </div>
             {detail.error && <div className="cx-plugin-error">{detail.error}</div>}
             {detail.warnings?.map((w) => <div key={w} className="cx-plugin-warn">{w}</div>)}
+            {notice?.error && <p role="alert">{notice.text}</p>}
           </div>
         )}
       </Dialog>
@@ -377,14 +299,9 @@ export function CordisPluginsSection({ embedded = false, query = "", onCountChan
         message={pendingUninstall ? `将删除插件「${pendingUninstall.name}」的安装目录，之后需要重新安装才能使用。确定卸载吗？` : ""}
         confirmLabel="卸载"
         danger
-        busy={busy === "uninstall"}
-        onCancel={() => setPendingUninstall(null)}
-        onConfirm={() => {
-          const target = pendingUninstall;
-          if (!target) return;
-          void run("uninstall", () => bridge!.cordisUninstall!(target.name), `已卸载 ${target.name}`)
-            .finally(() => setPendingUninstall(null));
-        }}
+        busy={busy === "remove"}
+        onCancel={source.cancel}
+        onConfirm={source.remove}
       />
     </div>
   );

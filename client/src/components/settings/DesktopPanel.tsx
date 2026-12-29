@@ -46,70 +46,9 @@ export function DesktopPanel() {
 
 /* ── 基础配置 ── */
 
-type CoordMode = "auto" | "pixel" | "norm1000";
-
-type DesktopCfg = {
-  desktop_enabled: boolean;
-  desktop_plain_ops_enabled: boolean;
-  /** 内置浏览器：AI 在右侧浏览器面板中操作网页（浏览器工具的唯一开关） */
-  browser_enabled: boolean;
-  /** 后台无头浏览器：仅未连接桌面端时的兜底浏览器生效 */
-  browser_headless: boolean;
-  desktop_require_foreground: boolean;
-  desktop_screenshot_quality: number;
-  desktop_screenshot_max_dim: number;
-  desktop_recipe_enabled: boolean;
-  desktop_coord_mode: CoordMode;
-};
-
-// plan-20261018-operator-boost：默认开启电脑操控；截图自动适配模型可见尺寸、画质 100（与后端 config.py 一致）。
-// plan-20261019-desktop-precision：截图元素编号、点击前校验、破坏性操作词表随 OCR 一并移除。
-// plan-20261019-desktop-targeting：新增「坐标口径」，模型总点偏时可手动换口径。
-const DEFAULTS: DesktopCfg = {
-  desktop_enabled: true,
-  desktop_plain_ops_enabled: true,
-  browser_enabled: true,
-  browser_headless: true,
-  desktop_require_foreground: true,
-  desktop_screenshot_quality: 100,
-  desktop_screenshot_max_dim: 0,
-  desktop_recipe_enabled: true,
-  desktop_coord_mode: "auto",
-};
-
-function toCoordMode(v: unknown): CoordMode {
-  return v === "pixel" || v === "norm1000" ? v : "auto";
-}
-
-type Translate = (key: string, params?: Record<string, string | number>) => string;
-
-/** 「检测」结果的一句话：分辨率、各显示器缩放、DPI 感知级别（不是 PerMonitorV2 时明确提示会偏移）、落点自检。
- *  plan-537-2251：改由 i18n 键拼装（原先硬编码中文，英文界面不生效），拼接格式保持不变。 */
-function describeProbe(t: Translate, info: Record<string, unknown>, calib?: Record<string, unknown>): string {
-  const screen = (info.screen as number[] | undefined) ?? [];
-  const monitors = (info.monitors as Array<{ w?: number; h?: number; scale?: number }> | undefined) ?? [];
-  const aware = typeof info.dpiAwareness === "string" ? info.dpiAwareness : "";
-  const parts = [
-    t("dp.probe.core", { version: String(info.version ?? "?") }),
-    monitors.length > 0
-      ? t("dp.probe.monitors", {
-        list: monitors.map((m) => t("dp.probe.monitor_item", { w: String(m.w ?? "?"), h: String(m.h ?? "?"), scale: String(m.scale ?? 100) })).join("、"),
-      })
-      : t("dp.probe.screen", { w: String(screen[0] ?? "?"), h: String(screen[1] ?? "?") }),
-  ];
-  if (aware) {
-    parts.push(aware === "PerMonitorV2"
-      ? t("dp.probe.dpi_ok")
-      : t("dp.probe.dpi_warn", { level: aware }));
-  }
-  if (calib && typeof calib.finalMax === "number") {
-    parts.push(calib.finalMax === 0
-      ? t("dp.probe.calib_ok")
-      : t("dp.probe.calib_warn", { px: String(calib.finalMax) }));
-  }
-  parts.push(t("dp.probe.pid", { pid: String(info.pid ?? "?") }));
-  return parts.join("，") + "。";
-}
+import {
+ DEFAULTS,toCoordMode,describeProbe,type DesktopCfg,
+} from "../../../../frontend/src/core/desktop";
 
 function DesktopBasicSection() {
   const { t } = useI18n();

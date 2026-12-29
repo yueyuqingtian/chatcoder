@@ -1,3 +1,4 @@
+import { oldWorkspace, WorkspaceFolders } from "../../plugins/WorkspaceDialogProject";
 /** 自绘的目录浏览器（plan-20261009-ui U1）——系统选择器弹不出来时的兜底。
  *
  * 点击选择文件夹永远优先走系统自带的选择窗口（桌面版由 Electron 弹出，浏览器环境由本机后端弹出）；
@@ -47,13 +48,15 @@ export function FolderBrowser({ initial, onPick, onCancel }: {
     }
   }, []);
 
-  useEffect(() => { void go(initial ?? ""); }, [go, initial]);
+  useEffect(() => { void go(initial ?? ""); return ()=>{seq.current++;}; }, [go, initial]);
 
   const atRoot = !data || data.path === "";
   const entries = data?.entries ?? [];
 
   return (
     <div className="pd-fb" role="group" aria-label="选择文件夹">
+      {!oldWorkspace() ? <WorkspaceFolders listing={data} error={error} loading={loading}
+        enter={path=>void go(path)} choose={onPick} cancel={onCancel}/> : <>
       <div className="pd-fb-crumbs" role="navigation" aria-label="当前位置">
         <button type="button" className={"pd-fb-crumb" + (atRoot ? " is-current" : "")} onClick={() => void go("")}>
           <IconMonitor size={13} />
@@ -111,6 +114,7 @@ export function FolderBrowser({ initial, onPick, onCancel }: {
           选择此文件夹
         </Button>
       </div>
+      </>}
     </div>
   );
 }

@@ -289,18 +289,9 @@ def main() -> None:
         # 关键:打包后必须直接导入 app 对象,不能用字符串
         from app.main import app as fastapi_app
         from app.gateway.routers.settings import load_persisted_workspace
-        from app.persistence.database import init_db, async_session_factory
-        from app.persistence.migrations import run_migrations
-        from app.persistence.seed import seed
+        from app.persistence.desktop_boot import serve_after_preflight
 
         load_persisted_workspace()
-        asyncio.run(init_db())
-        # v0.9 迁移:幂等补列
-        async def _migrate() -> None:
-            async with async_session_factory() as db:
-                await run_migrations(db)
-        asyncio.run(_migrate())
-        asyncio.run(seed())
 
         config = uvicorn.Config(
             fastapi_app,
@@ -314,7 +305,7 @@ def main() -> None:
         )
         server = uvicorn.Server(config)
         print(f"[chatcoder-server] listening on {settings.server_host}:{settings.server_port}")
-        asyncio.run(server.serve())
+        asyncio.run(serve_after_preflight(fastapi_app, server.serve))
     except Exception as exc:
         _write_crash_log(exc)
         # 也打印到 stderr(Electron 可以捕获)

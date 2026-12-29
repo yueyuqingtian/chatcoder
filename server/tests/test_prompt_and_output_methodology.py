@@ -100,6 +100,10 @@ def _anthropic():
     return AnthropicProvider(api_key="k", base_url="https://api.anthropic.com/v1", model="claude-sonnet-4-6")
 
 
+def _cached_text(text):
+    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+
+
 def test_mid_dialogue_system_message_stays_in_place_as_user_reminder():
     req = ChatRequest(model="claude-sonnet-4-6", messages=[
         ChatMessage(role="system", content="SYSTEM-HEAD"),
@@ -109,11 +113,11 @@ def test_mid_dialogue_system_message_stays_in_place_as_user_reminder():
         ChatMessage(role="system", content="LANG-REMINDER"),
     ])
     payload = _anthropic()._build_payload(req, stream=False)
-    assert "SYSTEM-HEAD" in payload["system"] and "DEV-CTX" in payload["system"]
-    assert "LANG-REMINDER" not in payload["system"]
+    assert payload["system"] == _cached_text("SYSTEM-HEAD\n\nDEV-CTX")
+    assert [m["role"] for m in payload["messages"]] == ["user", "assistant", "user"]
     last = payload["messages"][-1]
     assert last["role"] == "user"
-    assert "<system-reminder>" in last["content"] and "LANG-REMINDER" in last["content"]
+    assert last["content"] == _cached_text("<system-reminder>\nLANG-REMINDER\n</system-reminder>")
 
 
 def test_leading_system_messages_still_merge_to_top_level():
@@ -123,7 +127,7 @@ def test_leading_system_messages_still_merge_to_top_level():
         ChatMessage(role="user", content="hi"),
     ])
     payload = _anthropic()._build_payload(req, stream=False)
-    assert payload["system"] == "A\n\nB"
+    assert payload["system"] == _cached_text("A\n\nB")
     assert [m["role"] for m in payload["messages"]] == ["user"]
 
 
@@ -217,15 +221,16 @@ def test_system_prompt_is_deterministic_for_same_inputs():
 
 
 def test_compaction_boundary_never_splits_a_tool_pair():
-    from app.core.enums import MsgType
+    from app.core.enums import MsgType, SenderType
     from app.orchestration.context_compressor import _is_pairing_balanced
 
-    def m(msg_type, call_key=""):
-        return SimpleNamespace(msg_type=msg_type.value, content={"call_key": call_key})
+    def m(msg_type, call_key="", sender=SenderType.AGENT):
+        return SimpleNamespace(msg_type=msg_type.value, sender_type=sender.value, turn_id=1,
+                               content={"call_key": call_key})
 
     # 序列：text, tool_call(c1), tool_result(c1), text
     msgs = [
-        m(MsgType.TEXT),
+        m(MsgType.TEXT, sender=SenderType.USER),
         m(MsgType.TOOL_CALL, "c1"),
         m(MsgType.TOOL_RESULT, "c1"),
         m(MsgType.TEXT),
@@ -236,3 +241,6 @@ def test_compaction_boundary_never_splits_a_tool_pair():
     assert _is_pairing_balanced(msgs, 3) is True
     # 切点 1：tool_call 与 tool_result 都在保留区，配对完整 → 合法（切点不切断配对即可）
     assert _is_pairing_balanced(msgs, 1) is True
+    # 即使配对本身闭合，也不能把同轮助理正文与紧随其后的调用拆成两段。
+    msgs[0] = m(MsgType.TEXT)
+    assert _is_pairing_balanced(msgs, 1) is False

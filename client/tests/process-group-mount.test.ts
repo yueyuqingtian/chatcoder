@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { createElement, type ComponentProps } from "react";
+import * as cadence from "../../frontend/src/core/processCadence";
+import { createContext, createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { MsgType, type MessageOut } from "@chatcoder/shared";
@@ -18,12 +19,16 @@ let results: Readonly<Record<string, unknown>> = {};
 const emptyView = () => null;
 // plan-20261114-message-flow：Node 不原生解析 TSX，转译实际组件并隔离重型视图，保留真实 React hooks 和分组计算。
 const dependencies: Record<string, unknown> = {
+  "../../plugins/ProcessPort":{nativeProcess:false},
+  "../../../../frontend/src/core/processCadence":cadence,
+  "../../store/liveFeed":{scopedLiveFeed:()=>({subscribe:()=>()=>{},read:()=>({thinking:""})})},
+  "./convoScope":{ConvoScopeContext:createContext<number|null>(null)},
   "../../store/chat": { useChatStore: (selector: (state: unknown) => unknown) => selector({ runningToolResults: results, subagentThinking: {} }) },
   "../../store/streamMerged": { useMergedThinkingText: () => "" },
   "../../store/flowExpand": flowExpand,
   "../icons": { IconChevronRight: emptyView },
   "../iconkit/ToolGlyphs": { ToolGlyph: emptyView },
-  "./ChatCollapse": { ChatCollapse: ({ open, children }: { open: boolean; children: React.ReactNode }) => open ? children : null },
+  "./ChatCollapse": { ChatCollapse: ({ open, children }: { open: boolean; children: React.ReactNode | (()=>React.ReactNode) }) => open ? typeof children==="function"?children():children : null },
   "./ThinkingBlock": { ThinkingBlock: emptyView },
   "./ThinkingTicker": { ThinkingTicker: emptyView },
   "./ThinkingExpanded": { ThinkingExpanded: emptyView },
@@ -77,7 +82,9 @@ for (const flow of ["main", "subagent"] as const) {
   for (const result of [runDone, runFailed]) {
     const props = propsOf([read, readDone, run, result], flow);
     const label = `${flow} ${result.content.ok ? "成功" : "失败"}历史组`;
-    const initial = render(props);
+    let built=0;
+    const initial = render({...props,renderItem:()=>{built++;return null;}});
+    assert.equal(built,0,"未展开不应构造明细子树");
     assertSettled(initial, label);
     assert.equal(render(props), initial, `${label}：同一组卸载后重新挂载应保持静态摘要`);
   }

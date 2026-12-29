@@ -232,7 +232,8 @@
     transition-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* 0.01ms 仍会把继承色逐级延后；禁用转场，不为整个子树制造过渡。 */
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }
@@ -307,7 +308,7 @@
   transition-delay: 0s !important;
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
+  transition-duration: 0s !important;
   scroll-behavior: auto !important;
 }
 

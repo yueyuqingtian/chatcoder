@@ -526,6 +526,11 @@ async def _register_contributed_mcp(db: AsyncSession, plugin_name: str, dir_path
         return 0
 
 
+def _initially_enabled(manifest: dict) -> bool:
+    """兼容旧清单的缺省启用；显式关闭或格式异常不能自动激活贡献项。"""
+    return manifest.get("defaultEnabled", True) is True
+
+
 async def _register_contributed_skills(db: AsyncSession, plugin_name: str, dir_path: Path,
                                        manifest: dict) -> int:
     """把插件 skills/ 下的技能注册进技能表（source="plugin"）。
@@ -582,7 +587,7 @@ async def _register_contributed_skills(db: AsyncSession, plugin_name: str, dir_p
                 db, name=full_name, display_name=skill_name,
                 description=str(md_meta.get("description") or "")[:200],
                 content=content, source="plugin",
-                path=src, is_active=True, auto_load=True,
+                path=src, is_active=_initially_enabled(manifest), auto_load=True,
                 trigger=str(md_meta.get("trigger") or "") or None,
                 meta=meta,
             )
@@ -621,7 +626,7 @@ def _record_install(name: str, market: str, dest: Path, manifest: dict, source: 
     reg = _read_registry()
     plugins = reg.setdefault("plugins", {})
     plugins[_key(name, market)] = [{
-        "enabled": bool(manifest.get("defaultEnabled", True)),
+        "enabled": _initially_enabled(manifest),
         "installPath": str(dest),
         "version": str(manifest.get("version") or ""),
         "source": source,
@@ -653,11 +658,13 @@ async def install_from_dir(db: AsyncSession, src: str) -> dict:
 
 async def install_from_git(db: AsyncSession, repo_url: str, *, market: str = "local") -> dict:
     """从 Git 仓库安装（浅克隆到临时目录后走本地安装流程）。"""
-    tmp = _root() / ".tmp" / f"clone-{int(time.time())}"
+    import asyncio
+    from uuid import uuid4
+    tmp = _root() / ".tmp" / f"clone-{uuid4().hex}"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     try:
-        proc = subprocess.run(
-            ["git", "clone", "--depth", "1", repo_url, str(tmp)],
+        proc = await asyncio.to_thread(
+            subprocess.run, ["git", "clone", "--depth", "1", "--", repo_url, str(tmp)],
             capture_output=True, text=True, timeout=_GIT_TIMEOUT,
             encoding="utf-8", errors="replace",
         )

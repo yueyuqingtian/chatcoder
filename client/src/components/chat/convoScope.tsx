@@ -3,7 +3,7 @@
  * - 没有作用域（主对话）：读取主聊天仓库（chat.ts），行为与改造前完全一致；
  * - 处于 ConvoScopeProvider（侧边会话）：会话相关字段读取侧边仓库（sideChat.ts），动作绑定到该子会话。
  * 与会话无关的全局字段（模型、项目、会话列表等）两种情况都读取主仓库。 */
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 import type { QuestionAttachments } from "../../store/questionDrafts";
 import { useChatStore } from "../../store/chat";
 import { useSideChatStore, type SideConvo } from "../../store/sideChat";
@@ -23,7 +23,7 @@ const SCOPED_KEYS = new Set<string>([
   "messages", "turns", "streamingBuffers", "thinkingBuffers", "runningTurnId", "isRunning", "runtimeHintTurnId", "turnStatus",
   "pendingApproval", "approvalQueue", "respondApproval",
   "flowError", "clearFlowError", "isCompacting", "subagentMeta", "pendingSubagents", "pendingPlan",
-  "plansByTurn", "hiddenTurnErrors", "dismissTurnError", "debugState",
+  "plansByTurn", "hiddenTurnErrors", "dismissTurnError",
   "sendTurn", "stopSessionExecution", "cancelTurn",
   "queuedInputs", "updateQueuedInput", "flushQueuedInput", "usage",
   "composerBrowserRefs", "removeComposerBrowserRef", "clearComposerBrowserRefs", "refreshMessages",
@@ -70,6 +70,18 @@ function sideActions(sid: number): Record<string, unknown> {
   return cached;
 }
 
+// 侧会话只给出原因字符串，不能冒充带失败轮 ID 的主会话错误。保持 selector 引用稳定。
+const errors = new WeakMap<SideConvo, NonNullable<MainState["flowError"]>>();
+function sideError(c?: SideConvo) {
+  if (!c?.error) return null;
+  let result = errors.get(c);
+  if (!result || result.text !== c.error) {
+    result = { text:c.error, at:0, turnId:null };
+    errors.set(c, result);
+  }
+  return result;
+}
+
 function sideField(c: SideConvo | undefined, sid: number, key: string): unknown {
   switch (key) {
     case "currentSessionId": return sid;
@@ -84,14 +96,13 @@ function sideField(c: SideConvo | undefined, sid: number, key: string): unknown 
     case "turnStatus": return c?.turnStatus ?? null;
     case "pendingApproval": return c?.pendingApproval ?? null;
     case "approvalQueue": return c?.approvalQueue ?? EMPTY_ARR;
-    case "flowError": return c?.error ?? null;
+    case "flowError": return sideError(c);
     case "isCompacting": return false;
     case "subagentMeta": return EMPTY_OBJ;
     case "pendingSubagents": return EMPTY_ARR;
     case "pendingPlan": return null;
     case "plansByTurn": return EMPTY_OBJ;
     case "hiddenTurnErrors": return EMPTY_ARR;
-    case "debugState": return null;
     case "queuedInputs": return EMPTY_ARR;
     case "usage": return null;
     case "composerBrowserRefs": return EMPTY_ARR;
@@ -107,6 +118,18 @@ export function useScoped<K extends keyof MainState & string>(key: K): MainState
   if (sid != null && SCOPED_KEYS.has(key)) return sideVal as MainState[K];
   return mainVal;
 }
+/** 每个计时条/思考标记只订阅所属仓库的标量。不能因已隐藏的另一会话产生更新。 */
+type TimerSource=Pick<MainState,"turns"|"thinkingBuffers"|"subagentMeta"|"subagentThinking">;
+export function useFlowValue<T extends string|number|boolean|null|undefined>(read:(source:TimerSource)=>T):T{
+  const sid=useContext(ConvoScopeContext);
+  return useSyncExternalStore(sid==null?useChatStore.subscribe:useSideChatStore.subscribe,()=>{
+    if(sid==null)return read(useChatStore.getState());
+    const item=useSideChatStore.getState().convos[sid];
+    return read({turns:item?.turns??EMPTY_TURNS,thinkingBuffers:item?.thinkingBuffers??EMPTY_OBJ,
+      subagentMeta:EMPTY_OBJ,subagentThinking:EMPTY_OBJ});
+  });
+}
+
 /** 在事件回调里读取当前作用域的完整视图（替代 useChatStore.getState()）。 */
 export function useScopedGetter(): () => MainState {
   const sid = useContext(ConvoScopeContext);

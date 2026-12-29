@@ -1,0 +1,473 @@
+/* ── 折叠手柄：只控制「上面的浮窗」显隐；**居中于宠物正下方** ── */
+.pet-handle {
+  position: absolute;
+  /* 宠物中心相对窗口右边缘 = edge + pet-w/2；手柄居中即右偏 pet-w/2 - handle-w/2 */
+  right: calc(var(--edge) + var(--pet-w) / 2 - var(--handle-w) / 2);
+  bottom: var(--edge);
+  width: var(--handle-w);
+  height: var(--handle-h);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  /* 浅色胶囊（对齐参考图）：半透明白底 + 淡描边 + 投影，
+     既贴近参考图观感，又保证在任意浅/深壁纸上都能辨认 */
+  background: rgba(255, 255, 255, 0.9);
+  color: #525252;
+  /* 只用 inset 描边（外部阴影会变成色块，见 .pet-block 说明） */
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  /* 与缩放手柄一致：默认隐藏，鼠标聚焦宠物时才显示 */
+  opacity: 0;
+  pointer-events: none;
+  transition: background var(--dur-fast, 120ms) var(--pet-ease), opacity 160ms var(--pet-ease);
+}
+
+.pet-root.is-pet-hover .pet-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pet-handle:hover {
+  background: #ffffff;
+  color: #171717;
+}
+
+/* 箭头默认朝下（浮窗展开中，点击收起）；隐藏浮窗后旋转朝上 */
+.pet-handle svg {
+  transition: transform 180ms var(--pet-ease);
+}
+
+.pet-handle.is-collapsed svg {
+  transform: rotate(180deg);
+}
+
+/* ── 宠物右键菜单 ── */
+.pet-menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 108px;
+  padding: 4px;
+  border-radius: var(--r-lg, 12px);
+  background: var(--color-neutral-900);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: pet-menu-in 140ms var(--pet-ease) both;
+}
+
+@keyframes pet-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.pet-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--r-md, 8px);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--color-neutral-100, #f3f4f6);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pet-menu-item:hover {
+  background: var(--color-neutral-700);
+}
+
+/* ── 展开面板（窗口内区域，带淡入位移；窗口尺寸不变） ── */
+.pet-panel-wrap {
+  position: absolute;
+  left: var(--edge);
+  right: var(--edge);
+  top: var(--edge);
+  bottom: calc(var(--edge) + var(--handle-h) + var(--pet-h) + var(--block-zone-gap));
+  pointer-events: none;
+}
+
+.pet-panel-wrap.is-open {
+  pointer-events: auto;
+  animation: pet-zone-in var(--pet-anim) var(--pet-ease) both;
+}
+
+.pet-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-radius: var(--r-pop, 14px);
+  background: var(--color-popover);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  overflow: hidden;
+}
+
+.pet-panel-head {
+  flex: none;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--color-divider, var(--color-border));
+}
+
+.pet-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pet-panel-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.pet-chip {
+  padding: 1px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--color-foreground-subtle);
+}
+
+.pet-chip.is-waiting {
+  color: var(--color-green-700, #15803d);
+  border-color: color-mix(in oklab, var(--color-green-500) 45%, transparent);
+}
+
+.pet-chip.is-failed {
+  color: var(--color-destructive, #dc2626);
+  border-color: color-mix(in oklab, var(--color-destructive, #ef4444) 45%, transparent);
+}
+
+.pet-panel-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pet-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-lg, 12px);
+  background: var(--color-card);
+  overflow: hidden;
+}
+
+.pet-card.is-selected {
+  border-color: color-mix(in oklab, var(--color-sky-500) 55%, transparent);
+}
+
+.pet-card.is-failed {
+  border-color: color-mix(in oklab, var(--color-destructive, #ef4444) 45%, transparent);
+}
+
+.pet-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 8px 5px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pet-card-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  background: color-mix(in oklab, var(--color-sky-500) 18%, transparent);
+  color: var(--color-sky-700);
+}
+
+.pet-card-badge.is-waiting {
+  background: color-mix(in oklab, var(--color-green-500) 20%, transparent);
+  color: var(--color-green-700, #15803d);
+}
+
+.pet-card-badge.is-failed {
+  background: color-mix(in oklab, var(--color-destructive, #ef4444) 18%, transparent);
+  color: var(--color-destructive, #b91c1c);
+}
+
+.pet-card-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.pet-card-sub {
+  flex: none;
+  font-size: 11px;
+  color: var(--color-foreground-subtle);
+}
+
+.pet-card-time {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-foreground-subtlest, rgba(0, 0, 0, 0.4));
+}
+
+.pet-card-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 7px;
+}
+
+.pet-card-step {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--color-foreground-subtle);
+}
+
+.pet-card-bar {
+  flex: none;
+  width: 76px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-surface, rgba(0, 0, 0, 0.08));
+  overflow: hidden;
+}
+
+.pet-card-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-sky-500);
+  transition: width var(--dur-base, 200ms) var(--pet-ease);
+}
+
+.pet-card-detail {
+  padding: 6px 8px 9px;
+  border-top: 1px solid var(--color-divider, var(--color-border));
+}
+
+/* ── 步骤清单 ── */
+.pet-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.pet-step {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.pet-step-icon {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 1px;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-foreground-subtlest, rgba(0, 0, 0, 0.3));
+}
+
+.pet-step-icon.is-done {
+  border-color: var(--color-success, #16a34a);
+  background: var(--color-success, #16a34a);
+}
+
+.pet-step-icon.is-running {
+  border-color: var(--color-sky-500);
+  border-top-color: transparent;
+  animation: pet-spin 900ms linear infinite;
+}
+
+.pet-step-icon.is-interrupted {
+  border-color: var(--color-green-500);
+  background: color-mix(in oklab, var(--color-green-500) 45%, transparent);
+}
+
+.pet-step-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pet-step.is-done .pet-step-text {
+  color: var(--color-foreground-subtle);
+}
+
+.pet-step-note {
+  flex: none;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-sky-700);
+}
+
+@keyframes pet-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ── 键值行 / 空态 / 底部 ── */
+.pet-kv {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.pet-kv-key {
+  flex: none;
+  width: 52px;
+  color: var(--color-foreground-subtle);
+}
+
+.pet-kv-ok { color: var(--color-success, #16a34a); }
+.pet-kv-fail { color: var(--color-destructive, #dc2626); }
+
+.pet-empty-line {
+  font-size: 11px;
+  color: var(--color-foreground-subtle);
+}
+
+.pet-panel-empty {
+  padding: 10px 4px;
+}
+
+.pet-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.pet-recent-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-md, 8px);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.pet-recent-row:hover {
+  background: var(--bg-hover, rgba(0, 0, 0, 0.05));
+}
+
+.pet-recent-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pet-recent-time {
+  flex: none;
+  font-size: 11px;
+  color: var(--color-foreground-subtle);
+}
+
+.pet-btn-primary {
+  margin-top: 8px;
+  width: 100%;
+  height: 28px;
+  border: 0;
+  border-radius: var(--r-md, 8px);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity var(--dur-fast, 120ms) var(--pet-ease);
+}
+
+.pet-btn-primary:hover {
+  opacity: 0.88;
+}
+
+.pet-panel-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--color-divider, var(--color-border));
+}
+
+.pet-foot-count {
+  flex: 1;
+  font-size: 11px;
+  color: var(--color-foreground-subtle);
+}
+
+.pet-foot-btn {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-md, 8px);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  color: var(--color-foreground-subtle);
+  cursor: pointer;
+}
+
+.pet-foot-btn:hover {
+  background: var(--bg-hover, rgba(0, 0, 0, 0.05));
+  color: var(--color-foreground);
+}
+
+/* 动效降级：系统要求减少动态效果时不做过渡与动画 */
+@media (prefers-reduced-motion: reduce) {
+  .pet-block,
+  .pet-block.is-reordering,
+  .pet-zone-in,
+  .pet-blocks-wrap,
+  .pet-panel-wrap.is-open,
+  .pet-menu,
+  .pet-card-bar-fill,
+  .pet-block-ask,
+  .pet-block-btn,
+  .pet-block-grip,
+  .pet-btn-primary,
+  .pet-handle,
+  .pet-handle svg,
+  .pet-resize,
+  .pet-anchor.is-dragging .pet-sprite {
+    animation: none;
+    transition: none;
+  }
+  .pet-step-icon.is-running,
+  .pet-block-dot::after {
+    animation: none;
+  }
+}

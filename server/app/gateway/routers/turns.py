@@ -3,20 +3,34 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import MsgType, SenderType
-from app.gateway.schemas import (ArtifactOut, FileChangeOut, FileDiffOut, MessageOut, ReviewBatchBody,
-                                 RevertFilesResult, RevertLockOut,
+from app.gateway.schemas import (FileChangeOut, FileDiffOut, ReviewBatchBody,
+                                 RevertFilesResult,
                                  RollbackConflict, RollbackPreviewFile, RollbackPreviewOut,
-                                 RollbackResult, TaskConfirmBody, TaskOut, TurnCreate, TurnInjectBody, TurnOut, TurnSnapshotOut)
+                                 RollbackResult, TurnCreate, TurnInjectBody, TurnOut, TurnSnapshotOut)
 from app.orchestration import engine
-from app.persistence.database import commit_with_retry, get_db
-from app.services import audit_service, message_service, project_service, rollback_service, session_service, task_service, turn_service
+from app.persistence.database import get_db
+from app.services import audit_service, message_service, project_service, rollback_service, session_service, turn_service
 from app.services.attachment_service import checked_uploads
 from app.services.session_context_service import ContextReadError, validate_refs
+
+# 保留旧模块供测试、插件和内部直接调用的导出；子路由仍只注册一次。
+from . import turn_activity, turn_history
+from .turn_activity import (
+    _require_live_turn, get_session_usage as get_session_usage, list_tasks as list_tasks,
+    retry_task_step as retry_task_step, confirm_plan_turn as confirm_plan_turn,
+    list_session_artifacts as list_session_artifacts, list_session_products as list_session_products,
+    list_snapshots as list_snapshots, get_revert_lock as get_revert_lock, list_audit as list_audit,
+)
+from .turn_history import (
+    message_page as message_page, search_messages as search_messages, message_outline as message_outline,
+    list_messages as list_messages, list_session_subagents as list_session_subagents,
+    _subagent_display_status as _subagent_display_status, _settle_stale_subagent as _settle_stale_subagent,
+    cancel_session_subagent as cancel_session_subagent,
+)
 
 router = APIRouter(prefix="/turns", tags=["turns"])
 
@@ -257,8 +271,15 @@ async def create_turn(body: TurnCreate, db: AsyncSession = Depends(get_db)):
     )
 
 
-@router.get("/sessions/{session_id}", response_model=list[TurnOut])
-async def list_turns(session_id: int, db: AsyncSession = Depends(get_db)):
+class TurnSummaryOut(TurnOut):
+    # 仅显式请求，保留旧接口的字段集。None 代表尚不能排除变更。
+    has_write_records: bool | None = None
+
+
+@router.get("/sessions/{session_id}", response_model=list[TurnSummaryOut], response_model_exclude_unset=True)
+async def list_turns(session_id: int, db: AsyncSession = Depends(get_db), with_change_hint: bool = False):
+    if with_change_hint:
+        return await turn_service.list_turns_with_change_hint(db, session_id)
     return await turn_service.list_turns(db, session_id)
 
 
@@ -419,13 +440,6 @@ async def resume_turn(turn_id: int, db: AsyncSession = Depends(get_db)):
     )
 
 
-async def _require_live_turn(db: AsyncSession, turn_id: int):
-    # plan-20261103-fork：服务端保护继承历史，不能仅隐藏客户端按钮。
-    turn = await turn_service.get_turn(db, turn_id)
-    if turn is not None and turn.inherited:
-        raise HTTPException(409, "继承的历史记录仅供查看，请发送新消息继续")
-
-
 @router.post("/{turn_id}/rollback", response_model=RollbackResult)
 async def rollback(turn_id: int, restore_to_composer: bool = True, allow_partial: bool = False,
                    db: AsyncSession = Depends(get_db)):
@@ -574,7 +588,8 @@ async def list_turn_changes(turn_id: int, turn_ids: str | None = Query(None),
                             db: AsyncSession = Depends(get_db)):
     """变更审核清单：聚合该轮（含并入的续跑轮）的写盘记录（含审核状态），不含文件全文。"""
     try:
-        session_id, workspace = await rollback_service.resolve_turn_workspace(db, turn_id)
+        from app.services.rollback_view_target import resolve_review_workspace
+        session_id, workspace = await resolve_review_workspace(db, turn_id)
         if session_id is None or not workspace:
             logger.info("[review] changes 跳过(无快照/工作区): turn=%s", turn_id)
             return []
@@ -676,524 +691,13 @@ async def set_reviews(turn_id: int, body: ReviewBatchBody, db: AsyncSession = De
 
 @router.get("/{turn_id}/snapshot", response_model=TurnSnapshotOut)
 async def get_snapshot(turn_id: int, db: AsyncSession = Depends(get_db)):
-    snap = await rollback_service._snapshot_for_turn(db, turn_id)
+    from .snapshot_views import snapshot_for_panel
+
+    snap = await snapshot_for_panel(db, turn_id)
     if snap is None:
         raise HTTPException(404, "该 turn 无快照")
     return snap
 
 
-# ── 会话数据查询（挂 turns 下便于前端一次获取）──
-
-@router.get("/sessions/{session_id}/messages/page")
-async def message_page(session_id: int, thread_id: int | None = None,
-                       before_id: int | None = Query(None, gt=0),
-                       after_id: int | None = Query(None, ge=0),
-                       around_id: int | None = Query(None, gt=0),
-                       turn_id: int | None = Query(None, gt=0),
-                       limit: int = Query(100, ge=1, le=200), db: AsyncSession = Depends(get_db)):
-    from app.services.message_window import page
-    try:
-        if turn_id is not None:
-            if around_id is not None or before_id is not None or after_id is not None:
-                raise ValueError("turn_id 不能与消息游标同时提供")
-            from app.persistence.models.message import Message
-            from app.services.message_window import scope
-            around_id = (await db.execute(select(Message.id).where(*scope(session_id, thread_id), Message.turn_id == turn_id).order_by(Message.id.asc()).limit(1))).scalar_one_or_none()
-            if around_id is None:
-                raise LookupError("轮次消息不存在")
-        import time
-        from app.services.message_window import stats
-        result = await page(db, session_id, thread_id, before_id, after_id, around_id, limit)
-        started = time.monotonic()
-        response = JSONResponse(result)
-        stats["last_serialize_ms"] = round((time.monotonic() - started) * 1000, 2)
-        stats["last_response_bytes"] = len(response.body)
-        return response
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except LookupError as exc:
-        raise HTTPException(404, str(exc)) from exc
-
-
-@router.get("/sessions/{session_id}/messages/search")
-async def search_messages(session_id: int, q: str = Query(..., min_length=1, max_length=200),
-                          thread_id: int | None = None, before_id: int | None = Query(None, gt=0),
-                          limit: int = Query(100, ge=1, le=200), db: AsyncSession = Depends(get_db)):
-    from app.services.message_window import search
-    return await search(db, session_id, q, thread_id, before_id, limit)
-
-
-@router.get("/sessions/{session_id}/outline")
-async def message_outline(session_id: int, thread_id: int | None = None, db: AsyncSession = Depends(get_db)):
-    from app.services.message_window import outline
-    try:
-        return await outline(db, session_id, thread_id)
-    except LookupError as exc:
-        raise HTTPException(404, str(exc)) from exc
-
-@router.get("/sessions/{session_id}/messages", response_model=list[MessageOut])
-async def list_messages(session_id: int, thread_id: int | None = None,
-                        db: AsyncSession = Depends(get_db)):
-    # v2.2 (对齐 zcode 3.13): thread_id 过滤——子代理详情面板数据源
-    # v19: 主消息流（thread_id 缺省）仅返回主线程消息，子代理线程消息不再混入主时间线
-    if thread_id is None:
-        from app.persistence.models.message import Message
-        res = await db.execute(
-            select(Message).where(
-                Message.session_id == session_id,
-                Message.thread_id.is_(None),
-                Message.deleted == False,  # noqa: E712
-            ).order_by(Message.id.asc())
-        )
-        msgs = list(res.scalars().all())
-    else:
-        msgs = await message_service.list_messages(db, session_id, thread_id=thread_id)
-    return [
-        MessageOut(
-            id=m.id, session_id=m.session_id, turn_id=m.turn_id, thread_id=m.thread_id,
-            sender_type=m.sender_type, sender_id=m.sender_id, msg_type=m.msg_type,
-            content=message_service.enrich_content_abs_path(m.content), token_usage=m.token_usage,
-            created_at=str(m.created_at) if m.created_at else None,
-        ) for m in msgs
-    ]
-
-
-# agents.status → 展示状态（tasks 表没有 paused，只能落 failed，需要单独翻译）
-_AGENT_STATUS_LABEL = {
-    "running": "running", "done": "done", "failed": "failed",
-    "terminated": "terminated", "paused": "paused", "idle": "terminated",
-}
-
-
-def _subagent_display_status(agent_status: str | None, task_status: str | None, handle) -> str:
-    """子代理的展示状态（plan-20261030-subagent-resume-status）。
-
-    权威顺序：内存 handle（真正在跑的那个）→ tasks 行 → agents 行。
-
-    为什么不能让任务行一票决定：tasks 表没有 paused 态，暂停时只能写 failed；续跑虽然会把
-    任务拉回 in_progress，但事件错过、进程重启或续跑发生在列表请求之后时，任务行仍是 failed，
-    界面就把正在续跑的子代理继续画成红色失败（用户反馈「消息流在更新、状态还是失败」）。
-    仅在任务行报 failed、而 agents.status 已明确是 running / paused 时才改以 agents 为准；
-    反过来，库里残留的 agents.status=running 绝不能覆盖已结束的任务行。
-    """
-    if handle is not None:
-        live = str(getattr(handle, "status", "") or "")
-        if live == "running":
-            return "running"
-        if live == "paused" and task_status in (None, "failed"):
-            return "paused"
-    if task_status:
-        agent_label = _AGENT_STATUS_LABEL.get(str(agent_status or ""), str(agent_status or ""))
-        if task_status == "failed" and agent_label in ("running", "paused"):
-            return agent_label
-        return task_status
-    return _AGENT_STATUS_LABEL.get(str(agent_status or ""), str(agent_status or "") or "terminated")
-
-
-@router.get("/sessions/{session_id}/subagents", response_model=list[dict])
-async def list_session_subagents(session_id: int, turn_id: int | None = None,
-                                 db: AsyncSession = Depends(get_db)):
-    """v19: 会话子代理列表（kind=sub），左联 Task 取状态——前端消息流子代理卡片重建数据源。"""
-    from app.persistence.models.agent import Agent
-    from app.persistence.models.task import Task
-    stmt = select(Agent, Task).outerjoin(
-        Task, Task.agent_id == Agent.id
-    ).where(Agent.session_id == session_id, Agent.kind == "sub")
-    if turn_id is not None:
-        stmt = stmt.where(Agent.turn_id == turn_id)
-    stmt = stmt.order_by(Agent.id.asc())
-    res = await db.execute(stmt)
-    # v36 (plan-321-1600 M2): 右面板头部需要“用时 + 文件数”——文件清单只存于运行期
-    # handle（内存），任务行无此列，故从会话管理器只读取用（不创建）。
-    from app.orchestration.subagent import peek_subagent_manager
-    from app.orchestration.workflow import store as workflow_store
-
-    _mgr = peek_subagent_manager(session_id)
-    rows = res.all()
-    # 工作流节点的子代理：附带节点信息，面板据此显示“工作流节点”头（普通子代理为 None）
-    briefs = await workflow_store.node_briefs(
-        [agent.workflow_node_id for agent, _task in rows if agent.workflow_node_id]
-    )
-    # 工作流节点的派发时刻 = 线程首条消息的 id（与实时事件 agent.started 的 spawn_message_id 同口径）
-    from app.persistence.models.message import Message as _Message
-    from sqlalchemy import func as _func
-
-    # plan-20261019-subagent-ghost: 一次查出所有子代理线程的派发锚点（首条消息 id）与消息数。
-    # message_count 供前端识别「没有任何输出、也没有关联任务」的幽灵条目——它们点开是空面板。
-    thread_ids = [agent.id for agent, _task in rows]
-    spawn_ids: dict[int, int] = {}
-    message_counts: dict[int, int] = {}
-    if thread_ids:
-        stat_rows = await db.execute(
-            select(_Message.thread_id, _func.min(_Message.id), _func.count())
-            .where(_Message.thread_id.in_(thread_ids))
-            .group_by(_Message.thread_id)
-        )
-        for tid, first_id, count in stat_rows.all():
-            if tid is None:
-                continue
-            spawn_ids[int(tid)] = int(first_id)
-            message_counts[int(tid)] = int(count)
-    # plan-565-2323 G11：附带所属轮次状态。turn 已终态时，其下残留的 task.status 不可信
-    # （历史上终态路径漏写子任务终态，重启后重启修复也扫不到）——前端据此不再计入「运行中」，
-    # 避免一条残留行把整个会话锁成 busy（本次事故的直接表现）。
-    turn_ids = {agent.turn_id for agent, _task in rows if agent.turn_id}
-    turn_status_map: dict[int, str] = {}
-    if turn_ids:
-        from app.persistence.models.turn import Turn as _Turn
-
-        trows = await db.execute(select(_Turn.id, _Turn.status).where(_Turn.id.in_(turn_ids)))
-        turn_status_map = {int(i): str(s or "") for i, s in trows.all()}
-    out: list[dict] = []
-    for agent, task in rows:
-        _h = _mgr.get(agent.id) if _mgr is not None else None
-        _spec = (_h.run_spec if _h is not None and _h.run_spec else None) or (
-            (agent.checkpoint_json or {}).get("spec") if isinstance(agent.checkpoint_json, dict) else None
-        ) or {}
-        _wf = briefs.get(agent.workflow_node_id) if agent.workflow_node_id else None
-        _wf_kind = str((_wf or {}).get("kind") or "").strip().lower()
-        _sub_mode = getattr(agent, "subagent_mode", None) or _spec.get("subagent_mode") or (
-            "readonly" if _wf_kind in ("explore", "review") else None
-        )
-        _sub_role = getattr(agent, "subagent_role", None) or _spec.get("subagent_role")
-        if not _sub_role:
-            if _wf_kind in ("check", "review"):
-                _sub_role = "verifier"
-            elif _wf_kind == "explore" or _sub_mode == "readonly":
-                _sub_role = "explore"
-        out.append({
-            "workflow": _wf,
-            "spawn_message_id": spawn_ids.get(agent.id),
-            "agent_id": agent.id,
-            "name": agent.name or f"子代理 #{agent.id}",
-            "turn_id": agent.turn_id,
-            "turn_status": turn_status_map.get(int(agent.turn_id)) if agent.turn_id else None,
-            "task_id": task.id if task else None,
-            "task_title": task.title if task else None,
-            "subagent_mode": _sub_mode,
-            "subagent_role": _sub_role,
-            "subagent_profile_name": agent.subagent_profile_name or _spec.get("subagent_profile_name"),
-            # plan-20261030-subagent-resume-status：tasks 表没有 paused 态——暂停时任务行
-            # 只能落 failed，续跑后也不保证立即回写。因此「任务行报失败、但 agents.status
-            # 已是 running/paused」时以 agents.status 为准，否则界面会把正在续跑的子代理
-            # 继续画成红色失败（用户看到的正是「消息流在更新、状态还是失败」）。
-            # 其余情况仍以任务行为准：重启后残留的 agents.status=running 不能覆盖已结束的任务。
-            "status": _subagent_display_status(agent.status, task.status if task else None, _h),
-            # v36: 头部展示字段（created_at→updated_at 即任务起止，前端据此算用时）
-            # plan-156-624：没有关联任务行时回退子代理自身的创建时刻——否则面板完全没有用时
-            # 数据。结束时刻仍只认 task.updated_at（终态才由前端采用），不拿 agents.created_at 冒充。
-            "created_at": (
-                str(task.created_at) if task and task.created_at
-                else (str(agent.created_at) if agent.created_at else None)
-            ),
-            "updated_at": str(task.updated_at) if task and task.updated_at else None,
-            "token_usage": (task.token_usage or 0) if task else 0,
-            "files_count": len(_h.files_touched) if _h is not None else 0,
-            # plan-20261019-subagent-ghost: 线程消息数——0 且无任务、非运行中的条目
-            # 属于没有产出也无法定位的幽灵记录，前端不展示。
-            "message_count": message_counts.get(agent.id, 0),
-        })
-    snapshot_session = await session_service.get_session(db, session_id)
-    if snapshot_session and snapshot_session.fork_snapshot:
-        out.extend(a for a in snapshot_session.fork_snapshot.get("agents", [])
-                   if turn_id is None or a.get("turn_id") == turn_id)
-    return out
-
-
-# 子代理 / 子任务「仍在进行中」的状态集合：收尾时只动这些，已终态的行不重复写。
-_SUBAGENT_OPEN_TASK = ("proposed", "pending", "running", "in_progress")
-_SUBAGENT_DONE_AGENT = ("done", "failed", "terminated", "cancelled", "paused")
-
-
-async def _settle_stale_subagent(session_id: int, agent_id: int) -> bool:
-    """plan-565-2323 G8：把「内存里已无、库里仍非终态」的子代理收尾。
-
-    为什么要这一步而不是只调内存 cancel：本次事故里应用重启后内存管理器已不存在，
-    但 tasks.status 仍是 in_progress，前端据此一直显示「执行中」、输入框永远停在停止态，
-    会话彻底不可用。取消入口必须能自愈这种残留，否则用户没有任何手段把会话救回来。
-    """
-    from app.persistence.models.agent import Agent
-    from app.persistence.models.task import Task
-    from app.persistence.database import run_write_locked
-
-    def _patch(s):
-        agent = s.get(Agent, agent_id)
-        if agent is None or int(agent.session_id or 0) != session_id:
-            return False
-        changed = False
-        if (agent.status or "") not in _SUBAGENT_DONE_AGENT:
-            agent.status = "terminated"
-            changed = True
-        rows = s.execute(select(Task).where(Task.agent_id == agent_id)).scalars().all()
-        for task in rows:
-            if (task.status or "") in _SUBAGENT_OPEN_TASK:
-                task.status = "cancelled"
-                task.note = task.note or "已手动终止子代理"
-                changed = True
-        if changed:
-            s.commit()
-        return changed
-
-    return bool(await run_write_locked(_patch, label=f"subagent.cancel_stale.{agent_id}"))
-
-
-@router.post("/sessions/{session_id}/subagents/{agent_id}/cancel")
-async def cancel_session_subagent(session_id: int, agent_id: int):
-    """plan-565-2323 G8：取消单个子代理（右面板终止按钮的入口，与模型侧 cancel_subagent 同源）。
-
-    返回 result = cancelled / not_running / not_found，均为正常业务结果（前端不弹错误）。
-    内存里已无该子代理（应用重启 / 会话已收尾）时，额外把库里残留的非终态行收尾——
-    healed=true 表示这次点击确实救回了一条卡住的记录。
-    """
-    from app.orchestration.subagent import peek_subagent_manager
-
-    mgr = peek_subagent_manager(session_id)
-    result = "not_found"
-    if mgr is not None and agent_id in mgr.agent_ids():
-        result = await mgr.cancel(agent_id)
-    if result == "cancelled":
-        return {"result": "cancelled", "healed": False}
-    healed = await _settle_stale_subagent(session_id, agent_id)
-    return {"result": result, "healed": healed}
-
-
-@router.get("/sessions/{session_id}/usage")
-async def get_session_usage(session_id: int, db: AsyncSession = Depends(get_db)):
-    """返回当前会话的 token 占用估算 + context_window。
-
-    前端 switchSession 后调用此接口，解决重启后 usage 为 null、占用显示 0% 的问题。
-    仅统计主线程（thread_id IS NULL）消息，子代理线程不计入主会话占用。
-    """
-    from app.orchestration.token_counter import messages_token_total, get_agent_context_window
-    from app.services import session_service
-    from sqlalchemy import select
-    from app.persistence.models.message import Message
-
-    session = await session_service.get_session(db, session_id)
-    if session is None:
-        raise HTTPException(404, "会话不存在")
-
-    # 仅主线程消息
-    res = await db.execute(
-        select(Message).where(
-            Message.session_id == session_id,
-            Message.deleted == False,  # noqa: E712
-            Message.thread_id.is_(None),
-        ).order_by(Message.id.asc())
-    )
-    # v6.5: 过滤 thinking 消息（思考块不发给AI，与 build_main_context 保持一致），
-    # 使初始估算值与 API 真实 prompt_tokens 接近，避免进入会话显示 145k、
-    # 发消息后骤降到 18.7k 的不一致问题。
-    # v9: 与 build_main_context 的 _keep_types 对齐，统计 text + tool_call + tool_result。
-    # 旧版仅统计 TEXT，重启后 usage 严重低估（如运行时 120k、重启后只剩 20k），
-    # 因为工具调用与结果是会话占用的大头。
-    from app.core.enums import MsgType
-    _keep = {MsgType.TEXT.value, MsgType.TOOL_CALL.value, MsgType.TOOL_RESULT.value}
-    msgs = [m for m in res.scalars().all() if m.msg_type in _keep]
-
-    # v1.1: 优先用最后一次 API 真实占用（与运行时圆环同口径），无则本地估算兜底
-    if getattr(session, "last_prompt_tokens", 0) and session.last_prompt_tokens > 0:
-        total_tokens = session.last_prompt_tokens
-        _source = "api_last"
-    else:
-        total_tokens = messages_token_total(msgs)
-        _source = "est"
-
-    # 获取 context_window：优先 session.model_id，否则用默认
-    context_window = 0
-    if session.model_id:
-        from app.persistence.models.model_reg import Model
-        model = await db.get(Model, session.model_id)
-        if model and model.context_window:
-            context_window = model.context_window
-    if context_window == 0:
-        from app.core.config import settings
-        context_window = settings.default_context_window
-
-    return {
-        "total": total_tokens,
-        "context_window": context_window,
-        "message_count": len(msgs),
-        "input": total_tokens,
-        "cached_input": 0,
-        "output": 0,
-        "reasoning_output": 0,
-        "agent_name": "main",
-        "source": _source,  # v1.1: api_last=最后一次 API 真实占用 / est=本地估算
-    }
-
-
-@router.get("/sessions/{session_id}/tasks", response_model=list[TaskOut])
-async def list_tasks(session_id: int, db: AsyncSession = Depends(get_db)):
-    return await task_service.list_tasks(db, session_id)
-
-
-@router.post("/{turn_id}/tasks/{task_id}/retry", response_model=dict)
-async def retry_task_step(turn_id: int, task_id: int, db: AsyncSession = Depends(get_db)):
-    """重试失败/已取消的步骤：后台重新执行该步的子代理。"""
-    from app.persistence.models.task import Task
-    step = await db.get(Task, task_id)
-    if step is None or step.turn_id != turn_id or step.kind != "step":
-        raise HTTPException(404, "步骤不存在")
-    if step.status not in ("failed", "cancelled"):
-        raise HTTPException(409, "仅失败或已取消的步骤可重试")
-
-    async def _run_retry():
-        from app.persistence.database import async_session_factory
-        async with async_session_factory() as session_db:
-            try:
-                result = await engine.retry_failed_step(session_db, turn_id=turn_id, task_id=task_id)
-                if result.get("error"):
-                    from app.gateway.ws import manager as ws_manager
-
-                    row = await session_db.get(Task, task_id, populate_existing=True)
-                    if row is not None and row.status in ("failed", "cancelled"):
-                        row.note = str(result["error"])
-                        await session_db.commit()
-                        await ws_manager.broadcast(row.session_id, {
-                            "event": "task.updated",
-                            "payload": {"task_id": task_id, "status": row.status, "note": row.note},
-                        })
-            except Exception:
-                await session_db.rollback()
-                logger.exception("步骤重试失败 turn=%s task=%s", turn_id, task_id)
-                # v1.1: 重试异常兜底：把 step 标 failed 并广播 task.updated，避免永久 running
-                try:
-                    from app.gateway.ws import manager as ws_manager
-                    step_row = await session_db.get(Task, task_id)
-                    if step_row is not None:
-                        step_row.status = "failed"
-                        step_row.note = "执行异常"
-                        await session_db.commit()
-                        await ws_manager.broadcast(step_row.session_id, {
-                            "event": "task.updated",
-                            "payload": {"task_id": task_id, "status": "failed", "note": "执行异常"},
-                        })
-                except Exception:
-                    logger.debug("步骤异常态落库失败", exc_info=True)
-
-    asyncio.get_event_loop().create_task(_run_retry())
-    return {"ok": True}
-
-
-@router.post("/{turn_id}/plan/confirm", response_model=dict)
-async def confirm_plan_turn(turn_id: int, body: TaskConfirmBody,
-                            db: AsyncSession = Depends(get_db)):
-    """v38 (plan-482): 确认/取消方案文档；不再涉及任何 group/steps。
-
-    步骤由主代理在确认后用 todo_write 自主重建（见 engine.execute_confirmed_plan），
-    系统不再预生成待确认的步骤列表。
-    """
-    await _require_live_turn(db, turn_id)
-    turn = await turn_service.get_turn(db, turn_id)
-    if turn is None:
-        raise HTTPException(404, "turn 不存在")
-    if turn.status != "awaiting_confirmation":
-        raise HTTPException(409, "该方案已处理或不在待确认状态")
-
-    # 确认执行 = 用户授权执行：计划模式会话切换为 agent（智能体模式，
-    # plan-75-332：原 accept_edits 已取消，它的能力与 agent 完全相同），
-    # 使后续执行 turn 不再被 plan 写盘拦截。
-    # v26: 仅「接受」时切换权限；「取消」= 停止任务，会话保持 plan 模式。
-    # plan_restore_after_turn 粘性机制已移除：确认后的 agent 保持到手动切换。
-    _session = await session_service.get_session(db, turn.session_id)
-    _permission_mode = None
-    if body.accepted and _session is not None and _session.permission_mode == "plan":
-        await session_service.patch_session(_session.id, permission_mode="agent")
-        _permission_mode = "agent"
-
-    # plan-644: 计划生命周期流转（数据库为真值源，文档头元数据行冗余标注）
-    _workspace = ""
-    try:
-        _ws = _session.worktree_path if _session else ""
-        if not _ws and _session is not None and _session.project_id:
-            _project = await project_service.get_project(db, _session.project_id)
-            _ws = _project.path if _project else ""
-        _workspace = _ws or ""
-    except Exception:
-        _workspace = ""
-    await turn_service.patch_turn(turn_id, plan_status="confirmed" if body.accepted else "cancelled")
-    _plan_status = "confirmed" if body.accepted else "cancelled"
-    if _workspace and turn.plan_doc_path:
-        engine._stamp_plan_doc(_workspace, turn.plan_doc_path, _plan_status)
-
-    # plan-865: 计划确认/取消消息落库——数据库时间线的"确认"位置，前端计划卡原位更新状态
-    try:
-        await message_service.create_message(
-            db, session_id=turn.session_id, turn_id=turn_id,
-            sender_type=SenderType.SYSTEM.value, msg_type=MsgType.PLAN.value,
-            content={
-                "plan_doc_path": turn.plan_doc_path or "",
-                "plan_status": _plan_status,
-                "text": "方案已确认，开始执行" if body.accepted else "方案已取消，任务停止",
-            },
-        )
-    except Exception:
-        logger.debug("[confirm] PLAN 确认消息落库失败(非阻塞)", exc_info=True)
-
-    if not body.accepted:
-        # 取消 = 停止任务：turn 置 cancelled，不启动任何执行。
-        await turn_service.update_turn_status(
-            db, turn_id, "cancelled", summary="方案已取消，任务停止", completed=True,
-        )
-        await task_service.cancel_turn_tasks(db, turn.session_id, turn_id)
-        from app.orchestration.agent_events import broadcast, broadcast_turn_updated
-        await broadcast_turn_updated(turn.session_id, turn_id, "cancelled")
-        return {"ok": True, "mode": "cancelled", "permission_mode": _permission_mode}
-
-    await turn_service.update_turn_status(db, turn_id, "running")
-    # plan-282-1422: 确认执行复用规划 turn（execute_confirmed_plan 不新建 turn）——
-    # 必须广播本 turn 已回到 running，否则前端 turns 列表里该行仍是
-    # awaiting_confirmation（终态），计划轮的首条用户消息操作行会被判为"已结束"
-    # 而在执行期间常驻复制/回滚按钮。
-    from app.orchestration.agent_events import broadcast_turn_updated
-    await broadcast_turn_updated(turn.session_id, turn_id, "running")
-
-    async def _run_plan():
-        from app.persistence.database import async_session_factory
-        async with async_session_factory() as session_db:
-            try:
-                await engine.execute_confirmed_plan(session_db, turn_id=turn_id)
-            except Exception:
-                await session_db.rollback()
-                logger.exception("确认方案执行失败 turn=%s", turn_id)
-
-    from app.orchestration.engine import _turn_tasks
-    _turn_tasks[turn_id] = asyncio.get_event_loop().create_task(_run_plan())
-    return {"ok": True, "mode": "confirmed", "permission_mode": _permission_mode}
-
-
-@router.get("/sessions/{session_id}/artifacts", response_model=list[ArtifactOut])
-async def list_session_artifacts(session_id: int, db: AsyncSession = Depends(get_db)):
-    """产物聚合（v12）：Artifact 表全量（含 title/summary/files），前端按任务分组展示。"""
-    return await task_service.list_artifacts(db, session_id)
-
-
-@router.get("/sessions/{session_id}/products")
-async def list_session_products(session_id: int, db: AsyncSession = Depends(get_db)):
-    """摘要面板「产物」：本会话写过且现在仍存在的文件（删除的、本轮新建又删除的不算）。"""
-    workspace = await rollback_service._workspace_for_session(db, session_id)
-    if not workspace:
-        return {"files": []}
-    return {"files": await rollback_service.session_product_paths(db, session_id, workspace)}
-
-
-@router.get("/sessions/{session_id}/snapshots", response_model=list[TurnSnapshotOut])
-async def list_snapshots(session_id: int, db: AsyncSession = Depends(get_db)):
-    return await rollback_service.list_snapshots(db, session_id)
-
-
-@router.get("/sessions/{session_id}/revert_lock", response_model=RevertLockOut)
-async def get_revert_lock(session_id: int, db: AsyncSession = Depends(get_db)):
-    """撤销顺序锁（plan-20261018-turn-changes）：只有最新有写盘记录的 turn 可撤销。"""
-    try:
-        return RevertLockOut(**await rollback_service.revert_lock(db, session_id))
-    except Exception as e:
-        logger.warning("[revert] 查询撤销锁失败: session=%s err=%s", session_id, e, exc_info=True)
-        raise HTTPException(500, str(e))
-
-
-@router.get("/sessions/{session_id}/audit", response_model=list)
-async def list_audit(session_id: int, db: AsyncSession = Depends(get_db)):
-    from app.services import audit_service
-    return await audit_service.list_logs(db, session_id)
+turn_history.register(router)
+turn_activity.register(router)

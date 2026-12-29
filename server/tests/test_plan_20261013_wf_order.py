@@ -175,7 +175,8 @@ async def test_agent_started_extra_without_thread_messages_has_no_watermark(monk
 async def test_subagent_listing_carries_spawn_watermark_for_reload(monkeypatch):
     """刷新后普通子代理和工作流子代理都保留创建时序锚点。"""
 
-    async def fake_briefs(node_ids):
+    async def fake_briefs(node_ids, *, session):
+        assert session.in_transaction()
         return {nid: {"node_id": nid, "program_id": 9} for nid in node_ids}
 
     monkeypatch.setattr(workflow_store, "node_briefs", fake_briefs)

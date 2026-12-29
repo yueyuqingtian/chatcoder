@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { dropRoomHistory, roomEditor } from "./roomEditReceipt";
+import { directoryReader, patchDirectory, reconcileDirectory } from "../../../../frontend/src/core/roomDirectorySync";
 import { api, collaborationHttp as http } from "../../api/client";
 import {
   agents,
@@ -36,6 +38,7 @@ export type RoomEditPayload = {
   pinned?: boolean;
   default_mode?: CollabMode;
   roles_config?: RolesConfig;
+  replace_role_owners?: boolean;
   add?: Choice[];
   update?: Choice[];
   order?: Agent[];
@@ -53,6 +56,10 @@ export type RoleInput = {
   can_plan?: boolean;
 };
 
+function currentRoom(id: number): Room | undefined {
+  return useBot.getState().rooms.find(room => room.id === id);
+}
+
 export const botApi = {
   rooms: () => http.get<Room[]>(roomsPath),
   create: (
@@ -69,7 +76,10 @@ export const botApi = {
       ...(default_mode ? { default_mode } : {}),
       ...(roles_config ? { roles_config } : {}),
     }),
-  edit: (id: number, changes: RoomEditPayload) => http.patch<Room>(path(id), changes),
+  edit: roomEditor(
+    currentRoom,
+    (id, changes) => http.patch<Room>(path(id), changes),
+  ),
   remove: (id: number) => http.del<boolean>(path(id)),
   handoff: (id: number) => http.get<HandoffInfo>(path(id) + "/handoff"),
   page: (id: number, query = "") => http.get<Page>(path(id) + query),
@@ -82,7 +92,7 @@ export const botApi = {
     query?: string;
     include_archived?: boolean;
     limit?: number;
-  }) => {
+  }, signal?: AbortSignal) => {
     const q = new URLSearchParams();
     if (params.room_id != null) q.set("room_id", String(params.room_id));
     if (params.project_id != null) q.set("project_id", String(params.project_id));
@@ -90,15 +100,15 @@ export const botApi = {
     if (params.query) q.set("query", params.query);
     if (params.include_archived) q.set("include_archived", "true");
     if (params.limit != null) q.set("limit", String(params.limit));
-    return http.get<CollabSessionCandidate[]>(base + "/session-candidates?" + q.toString());
+    return http.get<CollabSessionCandidate[]>(base + "/session-candidates?" + q.toString(), signal);
   },
   // ── 多账号额度、登录与一键切号续接 ──
   accounts: (provider?: AccountProvider, refresh = false) => {
     const q = new URLSearchParams();
     if (provider) q.set("provider", provider);
-    if (refresh) q.set("refresh", "true");
-    const qs = q.toString();
-    return http.get<CollabAccount[]>(base + "/accounts" + (qs ? "?" + qs : ""));
+    // plan-20261216-quota：进入协作只读已登记快照；只有明确刷新时同步本地账号和额度。
+    q.set(refresh ? "refresh" : "snapshot", "1");
+    return http.get<CollabAccount[]>(base + "/accounts?" + q.toString());
   },
   startAccountLogin: (payload: {
     provider: AccountProvider;
@@ -249,6 +259,19 @@ const DEFAULT_PREFS: CollabPrefs = {
   showContextBar: true,
 };
 
+type RoleChange = { saved: CollabRole } | { removed: CollabRole };
+
+// 写回执已在服务端提交。列表复核失败时，保留已知行和这次更改，不用旧缓存复活已删除的角色。
+function mergeRole(rows: CollabRole[], change: RoleChange): CollabRole[] {
+  if ("removed" in change) {
+    return rows.filter((row) => row.id !== change.removed.id || row.key !== change.removed.key);
+  }
+  const { saved } = change;
+  return rows.some((row) => row.key === saved.key)
+    ? rows.map((row) => row.key === saved.key ? saved : row)
+    : [...rows, saved];
+}
+
 type State = {
   enabled: boolean;
   rooms: Room[];
@@ -259,6 +282,7 @@ type State = {
   history: (number | null)[];
   index: number;
   drafts: Record<number, string>;
+  queueEdits: Record<number, { item: QueuedRound; project: number }>;
   quotes: Record<number, { source: Agent; target: Agent; text: string } | null>;
   resources: Record<number, ResourceDraft>;
   updateResources: (id: number, update: (value: ResourceDraft) => ResourceDraft) => void;
@@ -267,17 +291,20 @@ type State = {
   prefs: CollabPrefs;
   accounts: CollabAccount[];
   accountsLoading: boolean;
+  accountsIssue: string;
   refreshingAccountIds: number[];
   roles: CollabRole[];
   rolesLoading: boolean;
+  rolesIssue: string;
   issue: string;
   toggle: (value: boolean) => void;
-  reload: () => Promise<void>;
+  // plan-20261216-launch：核对回执须区分已接收的列表与被后续刷新抢先的旧请求。
+  reload: () => Promise<boolean>;
   loadPrefs: () => Promise<void>;
   applyPrefs: (next: Partial<CollabPrefs>) => void;
   loadAccounts: (refresh?: boolean) => Promise<CollabAccount[]>;
   refreshAccount: (accountId: number) => Promise<CollabAccount>;
-  loadRoles: () => Promise<CollabRole[]>;
+  loadRoles: (change?: RoleChange, force?: boolean) => Promise<CollabRole[]>;
   scan: (refresh?: boolean) => void;
   go: (id: number | null, project?: number) => void;
   step: (dir: number) => void;
@@ -285,12 +312,14 @@ type State = {
   setRefs: (id: number, refs: AttachedFileRef[]) => void;
   setRoomMode: (id: number, mode: CollabMode) => void;
   patchLocalRoom: (room: Room) => void;
+  forgetRoom: (id: number, project: number) => void;
 };
 
 const initialId = Number(localStorage.getItem("cc.collaboration.room")) || null;
 const saveId = (id: number | null) => localStorage.setItem("cc.collaboration.room", String(id ?? ""));
 let revision = 0;
 let accountsRevision = 0;
+let rolesRequest: Promise<CollabRole[]> | null = null;
 let latestForcedLoadSeq = 0;
 let inFlightForcedLoads = 0;
 let latestLoadSeq = 0;
@@ -308,6 +337,7 @@ export const useBot = create<State>((set, get) => ({
   sources: {},
   rooms: [],
   drafts: {},
+  queueEdits: {},
   quotes: {},
   refs: {},
   resources: {},
@@ -318,30 +348,36 @@ export const useBot = create<State>((set, get) => ({
   prefs: DEFAULT_PREFS,
   accounts: [],
   accountsLoading: false,
+  accountsIssue: "",
   refreshingAccountIds: [],
   roles: [],
   rolesLoading: false,
+  rolesIssue: "",
   issue: "",
   scanning: false,
   toggle: (enabled) => {
     localStorage.setItem("cc.collaboration.mode", String(enabled));
     set({ enabled });
   },
-  reload: async () => {
+  reload: directoryReader(async superseded => {
     const seq = ++revision;
+    const opened = get().rooms;
     try {
-      const rooms = await botApi.rooms();
-      if (seq !== revision) return;
-      const { id } = get();
+      const incoming = await botApi.rooms();
+      if (seq !== revision || superseded()) return false;
+      const { id, rooms: current } = get();
+      const rooms = reconcileDirectory(opened, current, incoming);
       if (id && !rooms.some((r) => r.id === id && !r.archived)) {
         saveId(null);
         set({ id: null, index: 0, history: [null] });
       }
       set({ rooms, issue: "" });
+      return true;
     } catch (e) {
-      if (seq === revision) set({ issue: String(e) });
+      if (seq === revision && !superseded()) set({ issue: String(e) });
+      return false;
     }
-  },
+  }),
   loadPrefs: async () => {
     try {
       const g = await api.getGlobalSettings();
@@ -366,17 +402,14 @@ export const useBot = create<State>((set, get) => ({
       inFlightForcedLoads += 1;
     }
     activeAccountsLoads += 1;
-    set({ accountsLoading: true });
+    const eligible = () => refresh ? batchSeq === latestForcedLoadSeq :
+      inFlightForcedLoads === 0 && latestForcedLoadSeq < batchSeq && loadSeq === latestLoadSeq;
+    set({ accountsLoading: true, accountsIssue: "" });
     try {
       const list = await botApi.accounts(undefined, refresh);
-      const currentAccounts = get().accounts;
-      if (!refresh && currentAccounts.length > 0) {
-        if (inFlightForcedLoads > 0 || latestForcedLoadSeq > batchSeq || loadSeq < latestLoadSeq) {
-          return currentAccounts;
-        }
-      } else if (refresh && batchSeq < latestForcedLoadSeq && currentAccounts.length > 0) {
-        return currentAccounts;
-      }
+      // 合法空列表也代表最新状态，不能让慢查询重新填回已经移除的账号。
+      if (!eligible()) return get().accounts;
+      if (!Array.isArray(list)) throw new Error("账号列表无效");
       lastCompletedLoadSeq = Math.max(lastCompletedLoadSeq, batchSeq);
       set((s) => {
         const currentById = new Map(s.accounts.map((a) => [a.id, a]));
@@ -393,6 +426,7 @@ export const useBot = create<State>((set, get) => ({
       });
       return get().accounts;
     } catch {
+      if (eligible()) set({ accountsIssue: refresh ? "刷新额度失败，请稍后重试。" : "暂时无法读取已保存的账号快照。" });
       return get().accounts;
     } finally {
       if (refresh) inFlightForcedLoads = Math.max(0, inFlightForcedLoads - 1);
@@ -414,6 +448,7 @@ export const useBot = create<State>((set, get) => ({
     const req = botApi
       .refreshAccount(accountId)
       .then((updated) => {
+        if (updated?.id !== accountId) throw new Error("未收到该账号的额度，请重新核对。");
         const knownSeq = accountLatestSeq[updated.id] ?? 0;
         if (knownSeq > reqSeq) {
           return get().accounts.find((a) => a.id === updated.id) ?? updated;
@@ -443,17 +478,32 @@ export const useBot = create<State>((set, get) => ({
     pendingAccountRefreshes.set(accountId, req);
     return req;
   },
-  loadRoles: async () => {
-    set({ rolesLoading: true });
-    try {
-      const list = await botApi.roles();
-      set({ roles: list });
-      return list;
-    } catch {
-      return get().roles;
-    } finally {
-      set({ rolesLoading: false });
-    }
+  loadRoles: (change, force = false) => {
+    // 首次进入时，设置页、分工编辑器和时间线共享请求。写入后的复核不复用写入前的读取。
+    if (!change && !force && rolesRequest) return rolesRequest;
+    const request: Promise<CollabRole[]> = Promise.resolve()
+      .then(() => botApi.roles())
+      .then((list) => {
+        if (rolesRequest !== request) return get().roles;
+        if (!Array.isArray(list)) throw new Error("角色列表不可用");
+        rolesRequest = null;
+        set({ roles: list, rolesLoading: false, rolesIssue: "" });
+        return list;
+      })
+      .catch(() => {
+        if (rolesRequest === request) {
+          rolesRequest = null;
+          set({ rolesLoading: false, rolesIssue: "未能同步角色列表，当前显示的是本地已知信息。" });
+        }
+        return get().roles;
+      });
+    rolesRequest = request;
+    set((s) => ({
+      roles: change ? mergeRole(s.roles, change) : s.roles,
+      rolesLoading: true,
+      rolesIssue: "",
+    }));
+    return request;
   },
   scan: (refresh = false) => {
     if (get().scanning) return;
@@ -498,8 +548,25 @@ export const useBot = create<State>((set, get) => ({
   draft: (id, value) => set((s) => ({ drafts: { ...s.drafts, [id]: value } })),
   setRefs: (id, refs) => set((s) => ({ refs: { ...s.refs, [id]: refs } })),
   setRoomMode: (id, mode) => set((s) => ({ modeDrafts: { ...s.modeDrafts, [id]: mode } })),
+  forgetRoom: (id, project) => {
+    revision++;
+    if (get().id === id) get().go(null, project);
+    const without = <T,>(rows: Record<number, T>) => {
+      if (!Object.hasOwn(rows, id)) return rows;
+      const next = { ...rows };
+      delete next[id];
+      return next;
+    };
+    set(s => ({
+      rooms: s.rooms.filter(room => room.id !== id),
+      ...dropRoomHistory(s.history, s.index, id),
+      drafts: without(s.drafts), quotes: without(s.quotes), refs: without(s.refs),
+      resources: without(s.resources), modeDrafts: without(s.modeDrafts), queueEdits: without(s.queueEdits),
+    }));
+  },
   patchLocalRoom: (room) =>
-    set((s) => ({
-      rooms: s.rooms.map((r) => (r.id === room.id ? room : r)),
-    })),
+    set((s) => {
+      const rooms = patchDirectory(s.rooms, room);
+      return rooms === s.rooms ? s : { rooms };
+    }),
 }));

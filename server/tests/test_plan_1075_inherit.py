@@ -18,7 +18,7 @@ from app.orchestration.context_manager import (
     _PLAN_HISTORY_RULE_HEADER,
     _collect_plan_history,
 )
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models import Turn  # noqa: F401 注册全部模型到 Base.metadata
 from app.persistence.models.task import Task
 from app.persistence.models.turn import Turn as TurnModel
@@ -26,10 +26,9 @@ from app.persistence.models.turn import Turn as TurnModel
 
 @pytest.fixture
 async def db(tmp_path):
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/plan1075.db"
+    db_path = empty_database(tmp_path, "plan1075.db")
+    db_url = f"sqlite+aiosqlite:///{db_path}"
     engine = create_async_engine(db_url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session:
         yield session

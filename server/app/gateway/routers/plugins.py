@@ -35,7 +35,7 @@ class EnabledBody(BaseModel):
 
 
 @router.get("/marketplace", response_model=dict)
-async def plugin_marketplace():
+def plugin_marketplace():
     """插件市场视图：内置精选目录 + 已安装/已启用标注。"""
     return plugin_service.list_marketplace()
 

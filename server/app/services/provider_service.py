@@ -276,6 +276,7 @@ async def scan_models(db: AsyncSession, provider_id: int) -> list[dict]:
 
     _client_opts: dict = {"timeout": SCAN_TIMEOUT, "headers": {"Accept-Encoding": "gzip, deflate"}}
     _client_opts.update(provider_client_kwargs(provider))
+    await db.close()  # plan-20261216：网络等待与数据库生命周期分离
     async with httpx.AsyncClient(**_client_opts) as client:
         resp = await client.get(url, headers=headers)
         resp.raise_for_status()
@@ -562,6 +563,7 @@ async def test_connectivity(db: AsyncSession, provider_id: int) -> dict:
 
     _client_opts: dict = {"timeout": 15.0}
     _client_opts.update(provider_client_kwargs(provider))
+    await db.close()  # plan-20261216：网络等待与数据库生命周期分离
 
     try:
         t0 = time.monotonic()

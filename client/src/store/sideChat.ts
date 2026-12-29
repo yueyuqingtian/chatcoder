@@ -1,3 +1,5 @@
+import { appendDeltas, closedSide, resultRefresh, restoreTail, sideDeltas } from "../../../frontend/src/core/sideRead";
+import {draftOwner} from "./drafts";
 /** 侧边会话状态仓库（plan-20261017-side-session P2）。
  *
  * 侧边会话是主会话的子会话：它是一个完整会话，turn 流水线与工具调用和主会话一致。
@@ -19,6 +21,8 @@ export interface SideApproval { approvalId: string; detail: Record<string, unkno
 export interface SideConvo {
   sessionId: number;
   loaded: boolean;
+  /** 仅含本桶已由服务明确确认切回 agent 的轮次，不记录计划正文，不广播。 */
+  modeReceipt?:{turnId:number};
   messages: MessageOut[];
   turns: TurnOut[];
   streamingBuffers: Record<number, string>;
@@ -40,12 +44,16 @@ export interface SendSidePayload {
   mode?: string | null;
   modelId?: number | null;
   refs?: ComposerRefOut[];
+  /** 仅控制本地侧栏草稿消费，不传给服务端。 */
+  fromHistory?: boolean;
 }
 
 interface SideChatState {
   convos: Record<number, SideConvo>;
   openSide: (sessionId: number) => Promise<void>;
   closeSide: (sessionId: number) => void;
+  forgetSide: (sessionId:number)=>void;
+  confirmSideMode:(sessionId:number,turnId:number)=>void;
   refreshSide: (sessionId: number) => Promise<void>;
   sendSide: (sessionId: number, payload: SendSidePayload) => Promise<number | null>;
   stopSide: (sessionId: number) => Promise<void>;
@@ -110,20 +118,41 @@ export const useSideChatStore = create<SideChatState>((set, get) => {
     }));
   };
 
+  // 同一个 socket 内 turn.updated 和确认后的读取可能乱序；只让最后一代更新。
+  const lastTurns=new WeakMap<WsClient,object>(),lastMessages=new WeakMap<WsClient,object>();
+  function readLease(sessionId:number,bucket:WeakMap<WsClient,object>){
+    const socket=sockets.get(sessionId);
+    if(!socket)return;
+    const ticket={};
+    bucket.set(socket,ticket);
+    return ()=>sockets.get(sessionId)===socket&&bucket.get(socket)===ticket;
+  }
   const refreshTurns = async (sessionId: number) => {
+    const current=readLease(sessionId,lastTurns);
+    if(!current)return;
     try {
-      applyTurns(sessionId, await api.listTurns(sessionId));
+      const turns=await api.listTurns(sessionId);
+      if(current())applyTurns(sessionId,turns);
     } catch (e) {
-      patch(sessionId, () => ({ error: e instanceof Error ? e.message : String(e) }));
+      if(current())patch(sessionId, () => ({ error: e instanceof Error ? e.message : String(e) }));
     }
   };
 
+  const resultJobs=new WeakMap<WsClient,ReturnType<typeof resultRefresh>>();
+  const streamJobs = new WeakMap<WsClient, ReturnType<typeof sideDeltas>>();
   const refreshMessages = async (sessionId: number) => {
+    const socket=sockets.get(sessionId);
+    if(!socket)return;
+    // 显式刷新/回合结束会立即拉全量，无需再跑尚未开始的工具回读。
+    resultJobs.get(socket)?.cancel();
+    const initial=get().convos[sessionId]?.messages??[];
+    const current=readLease(sessionId,lastMessages);
+    if(!current)return;
     try {
       const messages = await api.listSessionMessages(sessionId);
-      patch(sessionId, () => ({ messages }));
+      if(current())patch(sessionId,c=>({messages:restoreTail(sessionId,initial,c.messages,messages)}));
     } catch (e) {
-      patch(sessionId, () => ({ error: e instanceof Error ? e.message : String(e) }));
+      if(current())patch(sessionId, () => ({ error: e instanceof Error ? e.message : String(e) }));
     }
   };
 
@@ -148,18 +177,6 @@ export const useSideChatStore = create<SideChatState>((set, get) => {
           const messages = [...c.messages.filter((m) => !(isOwnUser && m.id < 0)), msg];
           return { messages, streamingBuffers: sb, thinkingBuffers: tb };
         });
-        return;
-      }
-      case "token.delta": {
-        const key = turnKey(p, cur.runningTurnId);
-        const delta = String(p.delta ?? "");
-        patch(sessionId, (c) => ({ streamingBuffers: { ...c.streamingBuffers, [key]: (c.streamingBuffers[key] ?? "") + delta } }));
-        return;
-      }
-      case "thinking.delta": {
-        const key = turnKey(p, cur.runningTurnId);
-        const delta = String(p.delta ?? "");
-        patch(sessionId, (c) => ({ thinkingBuffers: { ...c.thinkingBuffers, [key]: (c.thinkingBuffers[key] ?? "") + delta } }));
         return;
       }
       case "token.done":
@@ -193,9 +210,11 @@ export const useSideChatStore = create<SideChatState>((set, get) => {
       case "turn.status":
         patch(sessionId, () => ({ turnStatus: p.text ? String(p.text) : null }));
         return;
-      case "tool.result":
-        void refreshMessages(sessionId);
+      case "tool.result": {
+        const socket=sockets.get(sessionId);
+        if(socket)resultJobs.get(socket)?.poke();
         return;
+      }
       case "approval.request": {
         const approvalId = String(p.approval_id ?? "");
         if (!approvalId) return;
@@ -238,19 +257,61 @@ export const useSideChatStore = create<SideChatState>((set, get) => {
         patch(sessionId, () => ({
           messages: [], turns: [], streamingBuffers: {}, thinkingBuffers: {},
           runningTurnId: null, isRunning: false, turnStatus: null,
-          pendingApproval: null, approvalQueue: [], error: null, loaded: false,
+          pendingApproval: null, approvalQueue: [], error: null, loaded: false, modeReceipt:undefined,
         }));
       } else if (!get().convos[sessionId]) {
         patch(sessionId, () => ({}));
       }
       if (!sockets.has(sessionId)) {
         const sock = new WsClient();
+        resultJobs.set(sock,resultRefresh(async()=>{
+          if(sockets.get(sessionId)===sock)await refreshMessages(sessionId);
+        }));
+        const stream = sideDeltas((body, thought) => {
+          if (sockets.get(sessionId) !== sock) return;
+          patch(sessionId, c => ({
+            streamingBuffers: appendDeltas(c.streamingBuffers, body),
+            thinkingBuffers: appendDeltas(c.thinkingBuffers, thought),
+          }));
+        });
+        streamJobs.set(sock, stream);
         sock.connect(sessionId);
-        sock.on((ev) => applyEvent(sessionId, ev));
+        sock.on((ev) => {
+          if (sockets.get(sessionId) !== sock) return;
+          if (ev.event === "token.delta" || ev.event === "thinking.delta") {
+            const payload = ev.payload ?? {};
+            const key = turnKey(payload, get().convos[sessionId]?.runningTurnId ?? null);
+            stream.push(key, String(payload.delta ?? ""), ev.event === "thinking.delta");
+            return;
+          }
+          // 先提交正文，再接收 done、终态、入库消息，避免迟到的帧重新画出已结束的文字。
+          if (ev.event !== "tool.result") stream.flush();
+          applyEvent(sessionId, ev);
+        });
         sockets.set(sessionId, sock);
       }
+      const channel=sockets.get(sessionId);
       await Promise.all([refreshTurns(sessionId), refreshMessages(sessionId)]);
-      patch(sessionId, () => ({ loaded: true }));
+      if(channel&&sockets.get(sessionId)===channel)patch(sessionId, () => ({ loaded: true }));
+    },
+
+    confirmSideMode:(sessionId,turnId)=>{
+      const current=get().convos[sessionId];
+      if(!sockets.has(sessionId)||!current?.turns.some(t=>t.session_id===sessionId&&t.id===turnId&&!t.inherited))return;
+      patch(sessionId,()=>({modeReceipt:{turnId}}));
+    },
+    forgetSide:sessionId=>{
+      const old=sockets.get(sessionId);
+      sockets.delete(sessionId);
+      refs.delete(sessionId);
+      if(old){ resultJobs.get(old)?.close(); streamJobs.get(old)?.close(); }
+      old?.disconnect();
+      set(state=>{
+        if(!state.convos[sessionId])return state;
+        const convos={...state.convos};
+        delete convos[sessionId];
+        return {convos};
+      });
     },
 
     closeSide: (sessionId) => {
@@ -262,9 +323,23 @@ export const useSideChatStore = create<SideChatState>((set, get) => {
       refs.delete(sessionId);
       const sock = sockets.get(sessionId);
       if (sock) {
-        sock.disconnect();
+        const stream = streamJobs.get(sock);
+        stream?.flush();
+        stream?.close();
+        resultJobs.get(sock)?.close();
         sockets.delete(sessionId);
+        sock.disconnect();
       }
+      set(state => {
+        const entry = state.convos[sessionId];
+        if (!entry || refs.has(sessionId)) return state;
+        const next = closedSide(entry);
+        if (next === entry) return state;
+        const convos = { ...state.convos };
+        if (next) convos[sessionId] = next;
+        else delete convos[sessionId];
+        return { convos };
+      });
     },
 
     refreshSide: async (sessionId) => {
@@ -276,7 +351,7 @@ export const useSideChatStore = create<SideChatState>((set, get) => {
       const hasAtts = Array.isArray(payload.attachments) && payload.attachments.length > 0;
       if (!typed.trim() && !hasAtts) return null;
       // 引用的主对话上下文只随本次提问发送一次：拼在发给模型的内容前面，本地显示仍只展示用户所写的内容
-      const context = get().convos[sessionId]?.contextDraft ?? "";
+      const context = payload.fromHistory ? "" : get().convos[sessionId]?.contextDraft ?? "";
       const content = context ? `${context}${typed}` : typed;
       if (context) patch(sessionId, () => ({ contextDraft: "" }));
       // 乐观显示：临时 id 取负数，与数据库 id 不冲突；对账时整体替换为数据库消息
@@ -294,6 +369,7 @@ export const useSideChatStore = create<SideChatState>((set, get) => {
         created_at: new Date().toISOString(),
       };
       patch(sessionId, (c) => ({ messages: [...c.messages, optimistic], isRunning: true, error: null }));
+      const owns=draftOwner(String(sessionId));
       try {
         const turn = await api.createTurn({
           session_id: sessionId,
@@ -305,9 +381,10 @@ export const useSideChatStore = create<SideChatState>((set, get) => {
           refs: payload.refs,
         });
         // plan-20261122-message-send：输入框只在服务端实际接收本条消息后清理草稿。
-        void Promise.all([refreshTurns(sessionId), refreshMessages(sessionId)]);
+        if(owns()&&sockets.has(sessionId))void Promise.all([refreshTurns(sessionId), refreshMessages(sessionId)]);
         return turn.id;
       } catch (e) {
+        if(!owns())return null;
         patch(sessionId, (c) => ({
           messages: c.messages.filter((m) => m.id !== tempId),
           isRunning: false,
@@ -322,9 +399,11 @@ export const useSideChatStore = create<SideChatState>((set, get) => {
     stopSide: async (sessionId) => {
       const turnId = get().convos[sessionId]?.runningTurnId;
       if (turnId == null) return;
+      const owns=draftOwner(String(sessionId));
       try {
         await api.cancelTurn(turnId);
       } catch (e) {
+        if(!owns())return;
         patch(sessionId, () => ({ error: e instanceof Error ? e.message : String(e) }));
       }
     },

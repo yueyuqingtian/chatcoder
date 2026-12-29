@@ -65,6 +65,9 @@ export function supportsPaneViewTransition(): boolean {
   return true;
 }
 
+// 连点或两栏同时切换时，多段动画共享一个 DOM 降级标记和一轮锚点收尾。
+let activeTransitions = 0;
+
 /**
  * 应用一次「面板几何变更」（折叠/展开/全屏切换），并统一处理收尾：
  *   · 进入 panel-anim 性能敏感期（PerfBus）→ 运动期门控自动生效；
@@ -72,27 +75,36 @@ export function supportsPaneViewTransition(): boolean {
  *   · 结束后释放门控、派发 chatcoder:panel-drag-end、触发唯一收敛序列（RFL-6）。
  */
 export function applyPaneUpdate(apply: () => void): void {
+  const first = ++activeTransitions === 1;
   acquire("panel-anim");
   // plan-20261020-retry-cred-perf A3：`body.panel-animating` 此前只被 bus.ts 读取、
   // 全仓无人写入——面板展开/收起这 260ms 的 CSS 降级（暂停常驻循环动画）从未生效。
-  document.body.classList.add("panel-animating");
+  if (first) document.body.classList.add("panel-animating");
   // plan-387-1825 B1：几何即将变化、布局**尚未**被改写的瞬间先广播一次。
   // 折叠/展开期间消息流容器宽度是逐帧渐变的，MessageFlow 的 ResizeObserver 在
   // 运动期只记账（isBusy 为真）不捕获；若等布局改写完再捕获，锚点已被污染。
   // 时机与 ResizeHandle 的分隔条 mousedown（panel-drag-start）完全一致。
-  window.dispatchEvent(new CustomEvent("chatcoder:pane-change-start"));
+  if (first) window.dispatchEvent(new CustomEvent("chatcoder:pane-change-start"));
   let done = false;
   const finish = () => {
     if (done) return;
     done = true;
+    // PerfBus 同时读取计数和 DOM，必须先摘最后一个标记，再释放最后一份计数。
+    // 若顺序相反，依赖 idle 通知的文件树、编辑器等会一直保留过渡前的布局。
+    if (--activeTransitions === 0) document.body.classList.remove("panel-animating");
     release("panel-anim");
-    document.body.classList.remove("panel-animating");
+    if (activeTransitions > 0) return;
     // 与拖分隔条收尾同口径：先摘状态、再广播、最后统一收敛。
     window.dispatchEvent(new CustomEvent("chatcoder:panel-drag-end"));
     runReconcile();
   };
 
-  apply();
+  try {
+    apply();
+  } catch (error) {
+    finish();
+    throw error;
+  }
 
   if (!supportsPaneViewTransition()) {
     finish(); // 无动画路径：直接达终态并收敛

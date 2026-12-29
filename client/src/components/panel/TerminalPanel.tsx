@@ -17,7 +17,7 @@ import type { PanelTab } from "../../store/panel";
 import { useUiStore } from "../../store/ui";
 
 import { Empty } from "../ui";
-interface TerminalPanelProps {
+export interface TerminalPanelProps {
   tab: PanelTab;
   /** plan-41-233：标签所属会话（跨会话保活渲染时不能跟随当前会话漂移——
    *  否则切换会话会改动 cwd、命中 effect 依赖并重建 PTY，终端被重置）。 */
@@ -50,8 +50,8 @@ function readCssVar(name: string, fallback: string): string {
   } catch { return fallback; }
 }
 
-export function TerminalPanel({ tab, sessionId, visible = true }: TerminalPanelProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
+export function useTerminalHost({ tab, sessionId, visible = true }: TerminalPanelProps) {
+  const containerRef = useRef<HTMLDivElement|null>(null);
   const termRef = useRef<Terminal | null>(null);
   const ptyIdRef = useRef<number | null>(null);
   /** plan-75-334 阶段3：可见性镜像（供 PTY effect 内的回调读取，不进依赖）。 */
@@ -127,12 +127,28 @@ export function TerminalPanel({ tab, sessionId, visible = true }: TerminalPanelP
       })
       .catch(() => { /* 字体加载失败时沿用回落字体 */ });
 
+    // fit 在字体、拖动和收敛事件间可能落到同一尺寸；只向当前实例提交变化。
+    let reportedCols = 0;
+    let reportedRows = 0;
+    const syncSize = () => {
+      const id = ptyIdRef.current;
+      if (id == null || disposed || !visibleRef.current || term.cols < 1 || term.rows < 1) return;
+      if (term.cols === reportedCols && term.rows === reportedRows) return;
+      api?.ptyResize?.(id, term.cols, term.rows);
+      reportedCols = term.cols;
+      reportedRows = term.rows;
+    };
+
     function spawnPty() {
       const cols = term.cols || 80;
       const rows = term.rows || 24;
       // v19: spawn 失败不再静默——红色错误行 + 重试覆盖层
       const handleRes = (res: { id: number; error?: string }) => {
-        if (disposed) return;
+        if (disposed) {
+          // 标签可能在异步宿主回执之前关闭或换项目，不能让晚到的实例留在后台。
+          if (res.id) api?.ptyKill?.(res.id);
+          return;
+        }
         if (!res.id) {
           const msg = res.error || "无法启动终端进程";
           setSpawnError(msg);
@@ -141,17 +157,17 @@ export function TerminalPanel({ tab, sessionId, visible = true }: TerminalPanelP
         }
         setSpawnError(null);
         ptyIdRef.current = res.id;
+        reportedCols = cols;
+        reportedRows = rows;
+        syncSize();
       };
-      // v2.2: 集成终端 Shell 选择读全局设置（auto 交给主进程按平台默认解析）
-      backendApi.getGlobalSettings().then((g) => {
+      // 只有读取偏好失败时才退回平台默认；启动本身失败不可隐式发起第二次。
+      void backendApi.getGlobalSettings().catch(() => undefined).then((g) => {
         if (disposed) return;
-        const shell = g.terminal_shell && g.terminal_shell !== "auto" ? g.terminal_shell : undefined;
+        const shell = g?.terminal_shell && g.terminal_shell !== "auto" ? g.terminal_shell : undefined;
         return api!.ptySpawn!({ cwd, cols, rows, shell }).then(handleRes);
-      }).catch(() => {
-        if (disposed) return;
-        api!.ptySpawn!({ cwd, cols, rows }).then(handleRes).catch((e) => {
-          if (!disposed) setSpawnError(String(e));
-        });
+      }).catch((e) => {
+        if (!disposed) setSpawnError(e instanceof Error && e.message ? e.message : String(e) || "无法启动终端进程");
       });
       offData = api!.onPtyData?.((id, data) => {
         if (ptyIdRef.current !== id) return;
@@ -159,6 +175,8 @@ export function TerminalPanel({ tab, sessionId, visible = true }: TerminalPanelP
       });
       offExit = api!.onPtyExit?.((id) => {
         if (ptyIdRef.current !== id) return;
+        // 保留屏幕上的结果，不再接受旧回调、同步尺寸或重复释放已经退出的实例。
+        ptyIdRef.current = null;
         term.write("\r\n\x1b[90m[进程已退出]\x1b[0m\r\n");
       });
     }
@@ -193,9 +211,7 @@ export function TerminalPanel({ tab, sessionId, visible = true }: TerminalPanelP
       try {
         recordDerivation("terminalFit");
         fit.fit();
-        if (ptyIdRef.current != null) {
-          api?.ptyResize?.(ptyIdRef.current, term.cols, term.rows);
-        }
+        syncSize();
       } catch { /* 尺寸为 0 等瞬时状态忽略 */ }
     };
     doFitRef.current = doFit;
@@ -263,7 +279,13 @@ export function TerminalPanel({ tab, sessionId, visible = true }: TerminalPanelP
     return () => cancelAnimationFrame(raf);
   }, [visible]);
 
-  if (!api?.ptySpawn) {
+  const retry=()=>{setSpawnError(null);setRetryTick(v=>v+1);};
+  return {containerRef,spawnError,retry,ready:!!api?.ptySpawn};
+}
+
+export function TerminalPanel(props: TerminalPanelProps) {
+  const {containerRef,spawnError,retry,ready}=useTerminalHost(props);
+  if (!ready) {
     return <div className="rp-body"><Empty size="sm" title="终端需要桌面版环境" desc="在桌面版应用中可以直接使用内置终端" /></div>;
   }
 
@@ -271,9 +293,9 @@ export function TerminalPanel({ tab, sessionId, visible = true }: TerminalPanelP
     <div className="terminal-wrap">
       <div ref={containerRef} className="terminal-xterm" />
       {spawnError && (
-        <div className="terminal-error-overlay">
+        <div className="terminal-error-overlay" role="alert">
           <div className="terminal-error-msg">终端启动失败：{spawnError}</div>
-          <button className="btn btn-ghost btn-sm" onClick={() => { setSpawnError(null); setRetryTick((v) => v + 1); }}>
+          <button className="btn btn-ghost btn-sm" onClick={retry}>
             重试
           </button>
         </div>

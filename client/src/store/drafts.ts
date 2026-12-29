@@ -2,6 +2,7 @@
  * 会话与空态首页的未发送文字、附件及输入框配置按 key（"home" | `s{sessionId}`）隔离保存，
  * 组件重挂载/切换会话后可完整恢复；localStorage 防抖落盘保证应用重启不丢。 */
 import { create } from "zustand";
+import { parseServerTime } from "../utils/time";
 import type { AttachmentInfo } from "../api/client";
 
 /** plan-230-1144 M2: 模式名外置为可配置数据，自定义模式是任意字符串。
@@ -58,6 +59,9 @@ export interface ComposerRefDraft {
 }
 
 export interface ComposerDraft {
+  /** 数字键保留以兼容旧客户端；时间戳进入持久化，票据随本地实例重建。 */
+  sessionStamp?:string;
+  ticket?:symbol;
   /** 未发送文字 */
   text: string;
   /** 已上传附件（含服务端 url/id，可序列化） */
@@ -172,3 +176,40 @@ export const useDraftsStore = create<DraftsState>((set, get) => ({
     get().patchDraft(key, { text: "", attachments: [], refs: [] });
   },
 }));
+
+/** 运行期票据不进 JSON。已确认创建（同一秒复用主键）也必须换票，不能只比较时间。 */
+function created(value?:string|null){
+  if(!value)return "";
+  const parsed=parseServerTime(value);
+  if(!Number.isFinite(parsed))return value;
+  const fraction=(/\.(\d+)/.exec(value)?.[1]??"").padEnd(9,"0").slice(3,9);
+  return parsed+":"+fraction;
+}
+
+export function claimDraft(id:number,at?:string|null,fresh=false){
+  const state=useDraftsStore.getState();
+  const key=String(id);
+  const old=state.getDraft(key);
+  const stamp=created(at);
+  const changed=fresh||!!(stamp&&old?.sessionStamp&&stamp!==old.sessionStamp);
+  // 无法辨认归属的旧版草稿尽量保留；只有确认早于此会话创建才隔离。
+  const beforeCreation=old&&!old.sessionStamp&&Number.isFinite(old.updatedAt)
+    &&old.updatedAt+3000<parseServerTime(at);
+  const reset=changed||beforeCreation;
+  if(old?.ticket&&!reset&&(!stamp||stamp===old.sessionStamp))return false;
+  if(reset&&old){
+    // 外部发生更名或迁移时不把旧正文直接带到新会话，也不擦掉旧的未发草稿。
+    if(old.text||old.attachments?.length||old.refs?.length){
+      state.patchDraft("prior:"+key,{...old,ticket:undefined});
+    }
+    state.clearDraft(key);
+  }
+  state.patchDraft(key,{sessionStamp:stamp||(!reset?old?.sessionStamp:undefined),ticket:reset?Symbol():old?.ticket??Symbol()});
+  return !!reset;
+}
+
+/** 网络回执和卸载前防抖不能凭数字 ID 认领同名新会话。 */
+export function draftOwner(key:string){
+  const ticket=useDraftsStore.getState().getDraft(key)?.ticket;
+  return ()=>!ticket||useDraftsStore.getState().getDraft(key)?.ticket===ticket;
+}

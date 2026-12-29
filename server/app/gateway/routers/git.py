@@ -3,20 +3,25 @@
 
 plan-20261019-git-multirepo：同一项目目录下可能有多个独立仓库（如前端 + 后端），接口统一增加可选的
 `repo`（相对项目根的子目录，空 = 根仓库）；`session_id` 指定时以该会话的工作树目录为准。"""
+import asyncio
 import re
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.gateway.api_groups import LiteralPrefixRouter
 from app.persistence.database import get_db
+from app.core.workbench_reads import read
 from app.services import git_service
 from app.services.git_service import GitError
-from app.services.project_service import get_project
+from app.persistence.models.message import Session
+from app.persistence.models.project import Project
 
-router = APIRouter(prefix="/git", tags=["git"])
+router = LiteralPrefixRouter(prefix="/git", tags=["git"])
 _sync_progress: dict[str, dict] = {}
 _SYNC_STAGES = {
     "enumerating objects": "counting",
@@ -30,17 +35,25 @@ _SYNC_STAGES = {
 
 async def _workspace(db: AsyncSession, project_id: int, session_id: int | None = None) -> str:
     """项目工作目录；会话在自己的工作树里工作时（「在工作树中继续」）以工作树目录为准。"""
-    project = await get_project(db, project_id)
-    if project is None:
-        raise HTTPException(404, "项目不存在")
+    # 只读路径，避免每次打开面板都反序列化规则文档、会话配置和分支历史。
+    # 即便传入另一项目的会话，也只允许读取指定项目本身的路径。
+    query = select(Project.path).where(Project.id == project_id)
     if session_id:
-        from app.services import session_service
-
-        session = await session_service.get_session(db, session_id)
-        wt = getattr(session, "worktree_path", None) if session is not None else None
-        if wt and getattr(session, "project_id", None) == project_id and Path(wt).is_dir():
-            return wt
-    return project.path
+        query = query.add_columns(Session.worktree_path).outerjoin(
+            Session, (Session.id == session_id) & (Session.project_id == Project.id)
+        )
+    opened_here = not db.in_transaction()
+    try:
+        row = (await db.execute(query)).one_or_none()
+    finally:
+        if opened_here:
+            await db.close()
+    if row is None:
+        raise HTTPException(404, "项目不存在")
+    tree = row[1] if session_id else None
+    if tree and await asyncio.to_thread(Path(tree).is_dir):
+        return tree
+    return row[0]
 
 
 async def _project_path(db: AsyncSession, project_id: int, repo: str | None = None,
@@ -129,27 +142,27 @@ _REPO_Q = Query(None, max_length=500)
 async def repos(project_id: int = Query(...), session_id: int | None = Query(None),
                 db: AsyncSession = Depends(get_db)):
     """项目内的全部仓库（根仓库在前），带分支与改动数，供面板切换仓库。"""
-    return await _call(git_service.discover_repos(await _workspace(db, project_id, session_id)))
+    return await _call(read(git_service.discover_repos, await _workspace(db, project_id, session_id)))
 
 
 @router.get("/status-all")
 async def status_all(project_id: int = Query(...), session_id: int | None = Query(None),
                      db: AsyncSession = Depends(get_db)):
     """汇总全部仓库的状态（路径带仓库前缀），供工具卡按项目展示改动。"""
-    return await _call(git_service.status_all(await _workspace(db, project_id, session_id)))
+    return await _call(read(git_service.status_all, await _workspace(db, project_id, session_id)))
 
 
 @router.get("/diff-stat")
 async def diff_stat(project_id: int = Query(...), session_id: int | None = Query(None),
                     db: AsyncSession = Depends(get_db)):
     """未提交改动的增删行数合计（已暂存 + 未暂存 + 未跟踪文本文件），供工具卡 Git 栏的「更改 +N −M」。"""
-    return await _call(git_service.diff_stat(await _workspace(db, project_id, session_id)))
+    return await _call(read(git_service.diff_stat, await _workspace(db, project_id, session_id)))
 
 
 @router.get("/status")
 async def status(project_id: int = Query(...), repo: str | None = _REPO_Q, session_id: int | None = Query(None),
                  db: AsyncSession = Depends(get_db)):
-    return await _call(git_service.status(await _project_path(db, project_id, repo, session_id)))
+    return await _call(read(git_service.status, await _project_path(db, project_id, repo, session_id)))
 
 
 @router.get("/diff")
@@ -163,7 +176,7 @@ async def diff(project_id: int = Query(...), path: str = Query(..., max_length=1
 async def log(project_id: int = Query(...), limit: int = Query(40, ge=1, le=200),
               skip: int = Query(0, ge=0, le=100_000), repo: str | None = _REPO_Q,
               session_id: int | None = Query(None), db: AsyncSession = Depends(get_db)):
-    return await _call(git_service.log(await _project_path(db, project_id, repo, session_id), limit, skip))
+    return await _call(read(git_service.log, await _project_path(db, project_id, repo, session_id), limit, skip))
 
 
 @router.get("/commit")
@@ -183,7 +196,7 @@ async def commit_diff(project_id: int = Query(...), sha: str = Query(..., min_le
 @router.get("/branches")
 async def branches(project_id: int = Query(...), repo: str | None = _REPO_Q, session_id: int | None = Query(None),
                    db: AsyncSession = Depends(get_db)):
-    return await _call(git_service.branches(await _project_path(db, project_id, repo, session_id)))
+    return await _call(read(git_service.branches, await _project_path(db, project_id, repo, session_id)))
 
 
 async def _body_path(db: AsyncSession, body: _Target) -> str:
@@ -281,7 +294,7 @@ async def unstage_hunk(body: HunkBody, db: AsyncSession = Depends(get_db)):
 @router.get("/stashes")
 async def stashes(project_id: int = Query(...), repo: str | None = _REPO_Q,
                   session_id: int | None = Query(None), db: AsyncSession = Depends(get_db)):
-    return await _call(git_service.stash_list(await _project_path(db, project_id, repo, session_id)))
+    return await _call(read(git_service.stash_list, await _project_path(db, project_id, repo, session_id)))
 
 
 @router.get("/stash/show")

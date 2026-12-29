@@ -36,6 +36,35 @@ async def create_rule(db: AsyncSession, *, command_pattern: str, decision: str,
     return await run_write_locked(patch, label="rule.create")
 
 
+async def edit_rule(rule_id: int, expected: dict, patch: dict) -> dict | None:
+    """单条有条件 UPDATE；不接受更改 id、session_id 或省略 NULL 对比。"""
+    from sqlalchemy import update
+    from app.persistence.database import run_write_locked
+
+    def save(s):
+        rule = ExecPolicyRule
+        stmt = update(rule).where(
+            rule.id == rule_id,
+            rule.id == expected["id"],
+            rule.session_id == expected["session_id"],
+            rule.command_pattern == expected["command_pattern"],
+            rule.decision == expected["decision"],
+            rule.justification == expected["justification"],
+            rule.tool_name == expected["tool_name"],
+        ).values(
+            command_pattern=patch["command_pattern"], decision=patch["decision"],
+            justification=patch["justification"], tool_name=patch["tool_name"],
+        ).returning(*rule.__table__.c)
+        row = s.execute(stmt).mappings().one_or_none()
+        result = dict(row) if row is not None else (
+            {} if s.get(rule, rule_id) is not None else None
+        )
+        s.commit()
+        return result
+
+    return await run_write_locked(save, label=f"rule.edit.{rule_id}")
+
+
 async def delete_rule(db: AsyncSession, rule_id: int) -> bool:
     from app.persistence.database import run_write_locked
 

@@ -327,6 +327,8 @@ export function applyUiVars(p: UiPrefs, opts?: { glassToggle?: boolean }) {
   root.style.setProperty("--msg-gap", "10px");
   root.style.removeProperty("--flow-gap");
   root.setAttribute("data-lang", p.language);
+  const lang = p.language === "en" ? "en" : "zh-CN";
+  if (root.lang !== lang) root.lang = lang;
   // plan-248-1258 M5: 动画效果档位落到根节点属性，motion.css 据此降级；
   // 系统 prefers-reduced-motion 与「减弱」等价（在 CSS 侧已分别处理）。
   root.setAttribute("data-motion", p.motionLevel || "full");
@@ -343,7 +345,7 @@ interface UiState extends UiPrefs {
   setRightPanelWidth: (w: number) => void;
   setPrefs: (partial: Partial<UiPrefs>) => void;
   toggleGlass: () => void;
-  setLanguage: (lang: Language) => void;
+  setLanguage: (lang: Language, deferSync?: boolean) => void;
   /** v1.1: 后端全局设置缓存（show_todos 等） */
   showTodos: boolean;
   /** 终端字体（设置 → 常规 → 终端字体；空 = 使用默认字体）；变更后已打开的终端即时生效 */
@@ -442,12 +444,13 @@ export const useUiStore = create<UiState>((set, get) => ({
     applyUiVars(next, { glassToggle: true });
   },
 
-  setLanguage: (lang) => {
+  setLanguage: (lang, deferSync = false) => {
     const next = { ...get(), language: lang };
     set({ language: lang });
     savePrefs(next);
     applyUiVars(next);
-    // 同步到后端全局设置
+    // Vue 常规页将语言与本页的其他改动合并提交，旧入口沿用立即同步。
+    if (deferSync) return;
     try {
       fetch("/api/settings/global", {
         method: "PUT",

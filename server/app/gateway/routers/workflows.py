@@ -4,17 +4,20 @@
 """
 
 import logging
+from contextlib import asynccontextmanager
+from typing import Any, Awaitable, Callable, TypeVar
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app.orchestration.workflow import presets, service, store
+from app.orchestration.workflow import drift_read, presets, service, store
 from app.orchestration.workflow.runtime import (
     WorkflowLocalChangesError,
     WorkflowModelUnavailableError,
     WorkflowPlanInvalidError,
 )
 from app.orchestration.workflow.tools import validate_plan_for_run
+from app.persistence.database import get_db
 
 logger = logging.getLogger(__name__)
 
@@ -60,15 +63,32 @@ class RetryIn(BaseModel):
     mode: str = Field(pattern="^(checkpoint|fresh)$")
 
 
-async def _snapshot_or_404(program_id: int) -> dict:
-    snap = await store.load_program(program_id)
+_T = TypeVar("_T")
+_panel_db = asynccontextmanager(get_db)
+
+
+async def _panel_read(request: Request | None, read: Callable[..., Awaitable[_T]], *args: Any) -> _T:
+    """仅 HTTP 只读段复用 get_db 的借位策略。连同名额在读文件、获取 HEAD、序列化前归还。"""
+    if request is None:
+        return await read(*args)
+    async with _panel_db(request) as db:
+        return await read(*args, session=db)
+
+
+async def _snapshot_or_404(program_id: int, request: Request | None = None) -> dict:
+    snap = await _panel_read(request, store.load_program, program_id)
     if snap is None:
         raise HTTPException(404, "工作流不存在")
     return snap
 
 
+async def _program_or_404(program_id: int) -> None:
+    if not await store.has_program(program_id):
+        raise HTTPException(404, "工作流不存在")
+
+
 async def _run_action(program_id: int, action):
-    await _snapshot_or_404(program_id)
+    await _program_or_404(program_id)
     try:
         await action()
     except WorkflowModelUnavailableError as exc:
@@ -118,8 +138,8 @@ async def create_draft_from_preset(session_id: int, body: DraftFromPresetIn) -> 
 
 
 @session_router.get("/{session_id}/workflows")
-async def list_session_workflows(session_id: int) -> list[dict]:
-    return await store.list_programs(session_id)
+async def list_session_workflows(session_id: int, request: Request = None) -> list[dict]:
+    return await _panel_read(request, store.list_programs, session_id)
 
 
 @router.get("/limits")
@@ -222,7 +242,7 @@ async def _flow_template_source(template_ref: str, flow_key: str) -> tuple[list[
 @router.post("/{program_id}/flows/{flow_key}/template")
 async def swap_flow_template(program_id: int, flow_key: str, body: FlowTemplateIn) -> dict:
     """草稿计划中把某个子工作流的模板从 A 换成 B（设计 §7.7），改写后经同一套校验。"""
-    await _snapshot_or_404(program_id)
+    await _program_or_404(program_id)
     source = await _flow_template_source(body.template, body.flow)
     if source is None:
         raise HTTPException(404, "模板或其中的子工作流不存在")
@@ -242,14 +262,16 @@ async def swap_flow_template(program_id: int, flow_key: str, body: FlowTemplateI
 
 
 @router.get("/{program_id}")
-async def get_program(program_id: int) -> dict:
-    return await _snapshot_or_404(program_id)
+async def get_program(program_id: int, request: Request = None) -> dict:
+    return await _snapshot_or_404(program_id, request)
 
 
 @router.get("/{program_id}/events")
-async def get_events(program_id: int, after_seq: int = 0) -> list[dict]:
-    await _snapshot_or_404(program_id)
-    return await store.list_events(program_id, after_seq)
+async def get_events(program_id: int, after_seq: int = 0, request: Request = None) -> list[dict]:
+    events = await _panel_read(request, store.program_events, program_id, after_seq)
+    if events is None:
+        raise HTTPException(404, "工作流不存在")
+    return events
 
 
 @router.post("/{program_id}/start")
@@ -257,7 +279,7 @@ async def start_program(program_id: int, body: StartIn | None = None) -> dict:
     runtime = service.get_runtime()
     accept = bool(body and body.accept_local_changes)
     shared = bool(body and body.shared_workspace)
-    await _snapshot_or_404(program_id)
+    await _program_or_404(program_id)
     try:
         await runtime.start(program_id, accept_local_changes=accept, shared_workspace=shared)
     except WorkflowLocalChangesError as exc:
@@ -277,8 +299,9 @@ async def pause_program(program_id: int) -> dict:
 @router.post("/{program_id}/template")
 async def save_as_template(program_id: int, body: TemplateIn) -> dict:
     """把一次运行的计划存为用户模板（设计 §4.5 第 8 点：运行结束后由用户决定是否沉淀）。"""
-    snap = await _snapshot_or_404(program_id)
-    plan = snap["run"]["graph"]
+    plan = await store.program_plan(program_id)
+    if plan is None:
+        raise HTTPException(404, "工作流不存在")
     if not plan:
         raise HTTPException(409, "该工作流没有可保存的计划")
     return await store.save_template(
@@ -286,20 +309,25 @@ async def save_as_template(program_id: int, body: TemplateIn) -> dict:
     )
 
 
+async def _scope_or_404(program_id: int, request: Request | None = None) -> drift_read.Scope:
+    scope = await _panel_read(request, drift_read.load_scope, program_id)
+    if scope is None:
+        raise HTTPException(404, "工作流不存在")
+    return scope
+
+
 @router.get("/{program_id}/drift")
-async def get_drift(program_id: int) -> dict:
+async def get_drift(program_id: int, request: Request = None) -> dict:
     """续跑前的工作区报告：写入范围内被外部改动的文件；HEAD 变化（用户提交过）单独给出。"""
-    await _snapshot_or_404(program_id)
-    report = await service.get_runtime().drift_report(program_id)
-    return {"files": report["files"], "head": report["head"]}
+    return await drift_read.report(await _scope_or_404(program_id, request))
 
 
 @router.get("/{program_id}/drift/diff")
-async def get_drift_diff(program_id: int, path: str) -> dict:
+async def get_drift_diff(program_id: int, path: str, request: Request = None) -> dict:
     """某个改动文件自暂停以来的差异；只接受改动清单中的文件。"""
-    await _snapshot_or_404(program_id)
+    scope = await _scope_or_404(program_id, request)
     try:
-        return await service.get_runtime().drift_diff(program_id, path)
+        return await drift_read.compare(scope, path)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -332,8 +360,9 @@ async def decide_gate(program_id: int, flow_key: str, node_key: str, body: GateI
 @router.get("/{program_id}/nodes/{flow_key}/{node_key}/attempts")
 async def list_node_attempts(program_id: int, flow_key: str, node_key: str) -> list[dict]:
     """节点的尝试历史（设计 §7.6）。"""
-    await _snapshot_or_404(program_id)
-    attempts = await store.list_node_attempts(program_id, flow_key, node_key)
+    exists, attempts = await store.program_node_attempts(program_id, flow_key, node_key)
+    if not exists:
+        raise HTTPException(404, "工作流不存在")
     if attempts is None:
         raise HTTPException(404, "节点不存在")
     return attempts
@@ -347,7 +376,7 @@ class NoteIn(BaseModel):
 async def add_node_note(program_id: int, flow_key: str, node_key: str, body: NoteIn) -> dict:
     """运行中的步骤补充说明（设计 §7.6）：经子代理的指令通道，下一次模型调用前送达。"""
     runtime = service.get_runtime()
-    await _snapshot_or_404(program_id)
+    await _program_or_404(program_id)
     try:
         await runtime.add_node_note(program_id, flow_key, node_key, body.content)
     except ValueError as exc:

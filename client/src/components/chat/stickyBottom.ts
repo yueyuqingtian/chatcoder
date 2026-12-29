@@ -132,6 +132,13 @@ export class StickyBottom {
     return this.following;
   }
 
+  /** plan-20261216：整批估高校准会改变未挂载前缀的总高，不得抢走用户滚动或选区。 */
+  mayRebase(): boolean {
+    const now = performance.now();
+    return this.following && !this.pointerDown && !this.touching && !this.scrollbarDrag
+      && now >= this.pauseUntil && now >= this.smoothUntil;
+  }
+
   /** 恢复跟随并贴底：发送消息、切换会话、点「回到底部」。 */
   stick(smooth = false): void {
     this.pauseUntil = 0;

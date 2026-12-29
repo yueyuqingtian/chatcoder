@@ -1,0 +1,472 @@
+/* plan-20261212-1：长标题与页头操作可以独立换行，页面滚动仍由 ui-page 持有。 */
+.ui-page-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-4); min-height: 56px; }
+.ui-page-heading { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.ui-page-symbol {
+  display: grid; place-items: center; flex: none; width: 42px; height: 42px;
+  border-radius: var(--r-lg); background: var(--bg-hover); color: var(--text-2);
+}
+.ui-page-title { margin: 0; font-size: var(--fs-page); font-weight: 650; color: var(--text-strong); line-height: 1.35; letter-spacing: -0.02em; }
+.ui-page-subtitle { color: var(--text-2); font-size: var(--fs-label); line-height: var(--lh-description); margin-top: 4px; }
+.ui-page-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.ui-page-head-actions:empty { display: none; }
+.ui-page-cards { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
+/* S19（plan-41-197c）：填充式页面——页面自身不滚动（overflow hidden），
+   限宽层撑满剩余高度，卡片区成为可伸缩容器，由内容组件内部的滚动区
+   （如记忆页 .mem-scroll）承担上下滑动。用于「头部控制区固定 + 列表独立滑动」的页面。
+   注：overflow:hidden 仍属 scroll container，scrollbar-gutter:stable 会继续预留槽位
+   导致内容右侧多出空白且居中偏移 → 此处显式回到 auto（本层不滚动，无需预留）。 */
+.ui-page.is-fill { overflow: hidden; padding-bottom: 0; scrollbar-gutter: auto; }
+.ui-page-inner.is-fill { flex: 1; min-height: 0; height: 100%; padding-bottom: 0; }
+.ui-page-inner.is-fill > .ui-page-cards { flex: 1; min-height: 0; }
+
+/* ── 设置分组 ── */
+.ui-section { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.ui-section-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); min-height: 28px; padding: 0 2px; }
+.ui-section-head-text { min-width: 0; }
+.ui-section-title { margin: 0; font-size: var(--fs-heading); font-weight: 600; color: var(--text-1); line-height: var(--lh-label); }
+.ui-section-desc { font-size: 12px; color: var(--text-3); line-height: 1.5; margin-top: 2px; }
+.ui-section-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; max-width: 100%; }
+.ui-section > .ui-card { border-color: var(--border-light, var(--border)); }
+.ui-card.is-flush { padding: 0; }
+/* 卡片里的行：更舒展的行高，与参考图「一项一行」节奏一致 */
+.ui-section .ui-card-row { padding: 14px var(--sp-5); }
+.ui-section .ui-card-row-title { font-size: 13.5px; }
+/* 页内工具条：左侧分段标签，右侧搜索 + 主操作，同一高度对齐 */
+.ui-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; min-width: 0; }
+.ui-toolbar-end { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; min-width: 0; }
+.ui-toolbar-search { width: 240px; max-width: 100%; }
+
+/* ── ⑩ Collapse：grid-template-rows 真实高度过渡 ─────────── */
+/* plan-353-1738 M4a（S4）：与 .tc-collapse / .collapse-grid 统一为 3 档时长（展开/折叠）。
+    此前三套折叠类各用一套参数（--dur-4 / --dur-3，emphasized-decel / ease-out），
+    同一「展开」语义在同一屏内手感不一致。现在统一为 --dur-3 + emphasized-decel。 */
+.ui-collapse { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--dur-3) var(--ease-emphasized-decel), opacity var(--dur-2) var(--ease-emphasized-decel); }
+.ui-collapse[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.ui-collapse > .ui-collapse-inner { overflow: hidden; min-height: 0; }
+
+/* ── ⑪ Menu（Radix DropdownMenu） ───────────────────────────
+ * 这里只保留结构项（层级、最小宽、背景、描边）；
+ * 尺寸/圆角/阴影/字号统一由 overlay.css 的浮层规格（--pop-pad / --r-pop / --shadow-pop）承载，
+ * 两处不再各写一套——否则同一浮层会出现两种行高与圆角（用户反馈的「浮窗样式不统一」）。 */
+.ui-menu-content {
+  z-index: 1200; /* 浮层：与 Select 下拉同层，须高于 Dialog(1000/1001) */
+  min-width: 150px;
+  border: 1px solid var(--border);
+  background: var(--color-popover);
+}
+.ui-menu-item {
+  display: flex;
+  align-items: center;
+  color: var(--text-1);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+.ui-menu-item.is-danger { color: var(--color-destructive); }
+.ui-menu-item.is-active { background: var(--bg-active); font-weight: 500; }
+.ui-menu-item[data-disabled] { opacity: 0.45; pointer-events: none; }
+.ui-menu-sep { height: 1px; background: var(--border); }
+.ui-menu-label { color: var(--text-3); }
+
+/* ── ⑫ Tooltip ────────────────────────────────────────────── */
+/* 全站唯一的提示样式（plan-282-1530）：圆角卡片 + 描边 + shadow-lg，无箭头。
+   <Tooltip> 与存量 title 接管共用这一套，由 ui/Tooltip.tsx 的宿主渲染；
+   延迟由 --tooltip-delay 单源控制。 */
+.ui-tooltip {
+  z-index: 1300; /* 浮层：最高，避免被同层下拉/菜单遮挡 */
+  /* 提示浮层不接收指针（plan-282-1530）：遮挡在上方的内容仍可点击，指针不会被浮层「截住」 */
+  pointer-events: none;
+  /* plan-64-292：宽度上限随视口收缩——窄窗口下不再有「卡片本身宽于视口」的溢出 */
+  max-width: min(320px, calc(100vw - 16px));
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-pop);
+  border: 1px solid var(--border);
+  background: var(--color-tooltip);
+  color: var(--color-tooltip-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  box-shadow: var(--shadow-lg);
+  user-select: none;
+  /* plan-64-292：长命令/长路径（无空格长串）不再横向撑破卡片——
+     pre-wrap 保留原文换行（多行命令按原样展示），anywhere 允许任意字符处断行 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: ui-tooltip-in var(--dur-2) var(--ease-emphasized-decel);
+}
+/* 定位层：宿主依触发元素矩形与浮层实测尺寸算出落点；pointer-events:none 不遮挡指针。
+   落点由 TS 先测实测尺寸、再决策上下翻转与四向夹取，但位移**只能走 transform**
+   （top/left 固定为 0）——固定定位元素不设 width 时宽度是 shrink-to-fit，
+   可用空间 = 视口宽 − left：一旦用 left/top 定位，改写落点就会改变换行宽度，
+   实测尺寸随之变化、再反过来改落点，形成「测量 ↔ 定位」反馈环，
+   layout effect 内的 setState 会一路嵌套到 React 上限（错误 #185）。
+   transform 不参与布局，配合显式 width: max-content 后，
+   浮层宽度只由文本与 max-width 决定，与落点无关。 */
+.ui-tooltip-anchor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  /* 关键：宽度声明式给定，不受落点影响（否则 shrink-to-fit 会随 left 变化） */
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  z-index: 1300;
+  pointer-events: none;
+}
+/* 极端长文本兜底：整卡不高于视口，超出部分裁剪而不是溢出屏幕 */
+.ui-tooltip-anchor .ui-tooltip {
+  max-height: calc(100vh - 16px);
+  overflow: hidden;
+}
+
+/* ── ⑬ Dialog（Radix）：真实入场 + 退场（Presence 驱动） ───── */
+.ui-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--bg-overlay);
+}
+.ui-dialog-overlay[data-state="open"] { animation: ui-overlay-in var(--dur-3) var(--ease-emphasized-decel); }
+.ui-dialog-overlay[data-state="closed"] { animation: ui-overlay-out var(--dur-2) var(--ease-emphasized-accel); }
+.ui-dialog-content {
+  /* plan-41-227: 居中改用 inset + margin auto——原 transform: translate(-50%,-50%) 会让本节点
+     成为内部 fixed 浮层的包含块，弹窗内下拉菜单超出弹窗范围的部分会被 overflow: hidden 裁掉
+     （实测：二级菜单落到弹窗之外时，点击命中的是遮罩）。无 transform 时浮层包含块仍是视口。 */
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  z-index: 1001;
+  display: flex;
+  flex-direction: column;
+  /* plan-41-230：inset:0 会把绝对定位元素的高度解算为「填充剩余空间」，
+     于是弹窗被拉伸到 max-height，内容不足时下方出现大片空白。
+     必须显式 height: fit-content 让高度回到内容高度（超出仍由 max-height 截断滚动）。 */
+  height: fit-content;
+  max-height: 86vh;
+  width: min(var(--ui-dialog-w, 720px), 92vw);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pop);
+  background: var(--color-popover);
+  box-shadow: var(--shadow-xl);
+  overflow: hidden;
+  outline: none;
+}
+.ui-dialog-content[data-state="open"] { animation: ui-dialog-in var(--dur-3) var(--ease-emphasized-decel); }
+.ui-dialog-content[data-state="closed"] { animation: ui-dialog-out var(--dur-2) var(--ease-emphasized-accel); }
+.ui-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-5) var(--sp-6);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  flex-shrink: 0;
+}
+.ui-dialog-title-wrap { min-width: 0; }
+.ui-dialog-title { font-size: 15px; font-weight: 600; color: var(--text-1); line-height: 1.4; }
+.ui-dialog-subtitle { font-size: 12px; color: var(--text-3); margin-top: 3px; line-height: 1.5; }
+.ui-dialog-actions { display: flex; align-items: center; gap: var(--sp-3); flex-shrink: 0; }
+.ui-dialog-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: var(--sp-6); }
+/* 确认类弹窗正文（ConfirmDialog）——文案行高放宽、颜色次级 */
+.ui-dialog-message { font-size: 13px; line-height: 1.6; color: var(--text-2); word-break: break-word; }
+.ui-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-6);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* ── ⑮ PageTransition：页面/标签切换过渡（plan-282-1421） ─────
+ * 只动 transform + opacity，绝不触碰布局属性；
+ * 位移量走 --motion-dist（动画档位缩放），关闭档为 0 → 瞬时但仍达终态。
+ * 方向由修饰类决定（up / left / none），避免在 CSS 里做表达式判断。 */
+/* plan-20261213-2：页面切换和工具标签共用同一段短距离入场。 */
+.ui-page-transition {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  animation: ui-page-in-up var(--dur-view) var(--ease-emphasized-decel) backwards;
+}
+.ui-page-transition.no-fill { height: auto; }
+.ui-page-transition.dir-left { animation-name: ui-page-in-left; }
+.ui-page-transition.dir-none { animation-name: ui-page-in-fade; }
+/* 右面板 tab：面板必须全量挂载（切 tab 不能丢内部状态），因此不用 key 重挂载，
+   而是靠"类名从无到有"触发同一套入场关键帧。
+   plan-353-1738 M3（S6）：本类不经过 PageTransition，取不到 --pt-dist，
+   此前回退值 6px 恒定、不随 --motion-dist 缩放；现回退值与 PageTransition 内联值同源。 */
+/* plan-20261018-operator-boost：填充模式用 backwards——both 会在动画结束后一直保留 transform，
+   让标签容器成为 position:fixed 后代的包含块。右侧面板折叠后，浏览器的停泊容器（fixed 铺满视口）被带到
+   面板位置（屏幕右缘外）并被宽度为 0 的面板裁掉，网页完全不出帧：截图超时、点击变慢。 */
+.ui-tab-enter { animation: ui-page-in-up var(--dur-4) var(--ease-emphasized-decel) backwards; }
+@keyframes ui-page-in-up {
+  from { opacity: 0; transform: translateY(var(--pt-dist, calc(6px * var(--motion-dist, 1)))); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ui-page-in-left {
+  from { opacity: 0; transform: translateX(var(--pt-dist, calc(6px * var(--motion-dist, 1)))); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ui-page-in-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ── ⑭ 关键帧（统一入场/退场，禁止各组件自造） ────────────── */
+@keyframes ui-pop-in {
+  from { opacity: 0; transform: translateY(calc(-4px * var(--motion-dist))) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+/* Tooltip 入场：轻微下浮 + 缩放，贴合"从按钮旁弹出"的观感（提示卸载即收起，不做退场动画） */
+@keyframes ui-tooltip-in {
+  from { opacity: 0; transform: translateY(calc(3px * var(--motion-dist))) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+/* 注：reduced-motion 降级由 motion.css 全局规则统一处理，此处不重复声明。 */
+@keyframes ui-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ui-overlay-out { from { opacity: 1; } to { opacity: 0; } }
+/* plan-41-227: 动画与居中方式解耦——只做轻微下浮 + 缩放，不再携带 translate(-50%,-50%) */
+@keyframes ui-dialog-in {
+  from { opacity: 0; transform: translateY(calc(8px * var(--motion-dist))) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+/* ── plan-73-326：设置 · 宠物（图库缩略图网格 / 已安装列表缩略图） ── */
+.pets-gallery {
+  display: grid;
+  /* 固定一行 4 个（用户要求）：比 auto-fill 更整齐，卡片也更大方。
+     用 minmax(0, 1fr) 防止内容把列撞宽而溢出。 */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-5);
+  padding: 0 var(--sp-5) var(--sp-5);
+}
+
+.pets-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  /* 四边等距、收紧内边距：配合正方形缩略图，卡片整体更接近正方形（此前偏瘦长） */
+  padding: var(--sp-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-lg);
+  background: var(--color-card);
+  transition: border-color var(--dur-fast) ease;
+}
+
+.pets-card:hover {
+  border-color: var(--color-border-hover);
+}
+
+.pets-card.is-installed {
+  opacity: 0.7;
+}
+
+.pets-card-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pets-card-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--color-foreground-subtle);
+}
+
+/* 宠物缩略图：**取帧图集左上角第一帧，等比缩放居中显示**。
+ *
+ * 实测取数（plan-73-344）：petdex 的 preview.webp 是 **8 列 × 1 行**（1152×208，单帧 144×208），
+ * 精灵图是 8 列 × 9 行（1536×1872，单帧 192×208）——两者都只是"帧图集"，不是单只宠物照。
+ *
+ * 为什么不再用「放大 8 倍贴左上角」：那条路径要求**容器宽高比恰好等于单帧比例**，
+ * 一旦容器被布局压扁就会切掉宠物上下部分（用户反馈"展示不全被遮挡"）。
+ * 现在把裁帧交给 `object-view-box`（按图像自身坐标精确切列），把缩放交给
+ * `object-fit: contain`（浏览器保证等比、完整、居中），与容器尺寸彻底解耦。
+ *
+ * 正方形框用 padding-bottom 撑高（不依赖 aspect-ratio，避免在 grid 项里被压扁）。 */
+.pets-thumb {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 0;
+  /* 正方形：高度 = 宽度 */
+  padding-bottom: 100%;
+  border-radius: var(--r-md);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.pets-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  /* 只保留第 1 列：右侧裁掉 7/8 = 87.5%（preview.webp 恰好 8 列 × 1 行）。
+     写成字面量而非 CSS 变量：变量在 inset() 内若解析失败会让**整条声明失效**，
+     退化成"显示 8 帧"，风险不值得。 */
+  object-view-box: inset(0 87.5% 0 0);
+  /* 等比缩放 + 完整显示 + 居中，永不拉伸裁剪 */
+  object-fit: contain;
+}
+
+/* 回退到精灵图时（8 列 × 9 行）：除裁列外还要裁掉下方 8 行 = 88.889% */
+.pets-thumb img.is-sheet {
+  object-view-box: inset(0 87.5% 88.889% 0);
+}
+
+/* 加载失败：低调的占位（不用「破图」图标，避免整页看起来像坏了） */
+.pets-thumb-empty {
+  position: absolute;
+  inset: 0;
+  background: var(--color-surface-hover, rgba(127, 127, 127, 0.08));
+}
+
+/* 加载中：轻微脉冲提示「正在取图」（不做 0 动画切换） */
+.pets-thumb[data-state="loading"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--color-surface-hover, rgba(127, 127, 127, 0.08));
+  animation: pets-thumb-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pets-thumb-pulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 0.8; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pets-thumb[data-state="loading"]::after { animation: none; opacity: 0.5; }
+}
+
+.pets-gallery-more {
+  padding: 0 var(--sp-5) var(--sp-5);
+}
+
+.pets-installed-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+@keyframes ui-dialog-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(calc(4px * var(--motion-dist))) scale(0.985); }
+}
+
+/* ── plan-474-2105（组 C）：子会话治理的展示层 ─────────────────────────
+   左栏子会话运行数角标、消息流「子会话提问」行、工具行打断徽标。
+   （后台命令完成 / 停止通知与子会话提问都不是独立卡片，作为普通工具行展示，
+   见 timeline.bgNoticeItem / subsessionQuestionItem。）
+   全部只用既有令牌；状态一律用文字与底色表达，不加装饰性竖线。 */
+
+/* 消息流：子会话提问行（plan-20261021-subq-row）——行版式复用 .tc-row，展开区复用 .tc-output */
+.tc-sq-row {
+  width: 100%;
+  text-align: left;
+}
+.tc-sq-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-1);
+}
+/* 提问通常是几段说明加 A / B / C 选项，比一般工具输出高：放宽展开区上限，常见长度不出滚动条 */
+.tc-sq .tc-output {
+  max-height: 460px;
+}
+/* 提问正文是自然语言：用比例字体（命令输出的等宽 .tc-plain 不适合），保留换行与 A / B / C 选项的分行 */
+.tc-sq-body {
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tc-sq-body strong {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.tc-sq-code {
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  background: color-mix(in oklab, var(--text-1) 6%, transparent);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+.tc-sq-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 8px 8px;
+}
+/* plan-20261022-release-ci：子会话结论原文按 Markdown 渲染（标题 / 列表 / 代码块），字号与提问正文同档 */
+.tc-sq-md {
+  padding: 4px 12px 8px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.tc-sq-md > :first-child { margin-top: 0; }
+.tc-sq-md > :last-child { margin-bottom: 0; }
+
+/* 工具行：打断标记（已转后台 / 已让出等待）——中性提示色，不是失败态 */
+.tc-state-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* ── Pagination 分页条（plan-20261021-usage-update） ──────────
+ * 左：范围 / 总数说明（数字等宽）；右：上一页 / 页码 / 下一页（+ 跳至）。
+ * 「加载中」占固定宽度、只改透明度，翻页时说明与按钮不位移。 */
+.ui-pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); padding: 12px 18px; border-top: 1px solid var(--border-light); font-size: 12px; color: var(--text-3); }
+.ui-pager-info { display: flex; align-items: center; gap: 10px; min-width: 0; font-variant-numeric: tabular-nums; }
+.ui-pager-range { color: var(--text-1); font-weight: 500; }
+.ui-pager-busy { min-width: 4.5em; opacity: 0; transition: opacity var(--dur-2) var(--ease-standard); }
+.ui-pager-busy.is-on { opacity: 1; }
+.ui-pager-ctrl { display: flex; align-items: center; gap: 2px; }
+.ui-pager-num { min-width: 28px; padding-inline: 6px; font-variant-numeric: tabular-nums; }
+.ui-pager-gap { width: 20px; text-align: center; color: var(--text-3); user-select: none; }
+.ui-pager-jump { width: 112px; margin-left: var(--sp-3); }
+
+
+/* plan-20261103-fork-ui：不可回滚仍保留操作槽位，与普通会话保持同样布局。 */
+.msg-action:disabled, .msg-action:disabled:hover { opacity: 0.35; cursor: not-allowed; color: var(--text-3); background: transparent; }
+/* plan-771-3177：右键菜单跟随窗口坐标，脱离虚拟行的裁切区域。 */
+.point-menu-anchor { position: fixed; z-index: 800; width: 0; height: 0; }
+.point-menu-anchor .point-menu {
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  min-width: 160px;
+  max-height: min(70vh, 360px);
+  overflow: auto;
+  padding: 4px;
+  background: var(--bg-elevated);
+}
+.point-menu .btn { justify-content: flex-start; }

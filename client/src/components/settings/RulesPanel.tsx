@@ -18,18 +18,19 @@ type Source = { source: string; label: string; enabled: boolean };
 type Scanned = { source: string; label: string; path: string; exists: boolean; kind: string };
 
 /** 300ms 防抖：同一字段连续输入只提交最后一次；卸载时立即提交未发出的修改 */
-function useDebouncedSave(save: (v: string) => Promise<void>) {
+function useDebouncedSave(save: (v: string) => Promise<void>, path: string) {
   const timer = useRef<number | null>(null);
-  const pending = useRef<string | null>(null);
+  const pending = useRef<(() => Promise<void>) | null>(null);
   const saveRef = useRef(save);
   saveRef.current = save;
   const flush = useCallback(() => {
     if (timer.current) { window.clearTimeout(timer.current); timer.current = null; }
-    if (pending.current != null) { const v = pending.current; pending.current = null; void saveRef.current(v); }
+    if (pending.current != null) { const v = pending.current; pending.current = null; void v(); }
   }, []);
-  useEffect(() => flush, [flush]);
+  useEffect(() => flush, [flush, path]);
   return useCallback((v: string) => {
-    pending.current = v;
+    const owner = saveRef.current;
+    pending.current = () => owner(v);
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(flush, 300);
   }, [flush]);
@@ -55,15 +56,22 @@ export function RulesPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentProjectId, projects]);
 
+  const generation = useRef(0);
   const load = useCallback(async (path: string) => {
+    const id = ++generation.current;
+    setScanned([]); setSources([]); setWorkdirRules("");
     try {
       const cfg = await api.getAiRules(path || undefined);
+      if (id !== generation.current) return;
       setSources(cfg.sources);
       setGlobalRules(cfg.global_rules || "");
       setWorkdirRules(cfg.workdir_rules || "");
       if (cfg.project_path && !path) setProjectPath(cfg.project_path);
     } catch { /* 忽略：面板保持上次内容 */ }
-    try { setScanned(await api.scanAiRules(path || undefined)); } catch { /* 忽略 */ }
+    try {
+      const hits = await api.scanAiRules(path || undefined);
+      if (id === generation.current) setScanned(hits);
+    } catch { /* 忽略 */ }
   }, []);
 
   useEffect(() => { if (projectPath) void load(projectPath); }, [projectPath, load]);
@@ -71,8 +79,9 @@ export function RulesPanel() {
   const fail = (what: string, e: unknown) => useChatStore.setState({ error: `${what}失败: ${String(e)}` });
 
   const handleScan = async () => {
+    const id = generation.current;
     setScanning(true);
-    try { setScanned(await api.scanAiRules(projectPath || undefined)); }
+    try { const hits = await api.scanAiRules(projectPath || undefined); if (id === generation.current) setScanned(hits); }
     catch (e) { fail("扫描", e); }
     finally { setScanning(false); }
   };
@@ -90,10 +99,10 @@ export function RulesPanel() {
 
   const saveGlobal = useDebouncedSave(async (v) => {
     try { await api.setAiRules({ global_rules: v, project_path: projectPath || undefined }); } catch (e) { fail("保存全局规则", e); }
-  });
+  }, projectPath);
   const saveWorkdir = useDebouncedSave(async (v) => {
     try { await api.setAiRules({ workdir_rules: v, project_path: projectPath || undefined }); } catch (e) { fail("保存项目规则", e); }
-  });
+  }, projectPath);
 
   const selectedProject = activeProjects.find((p) => p.path === projectPath);
   const projectName = selectedProject ? (selectedProject.name || selectedProject.path) : "";

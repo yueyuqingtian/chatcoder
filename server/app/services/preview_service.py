@@ -45,9 +45,13 @@ def safe_project_path(root: Path, path: str) -> Path:
     return target
 
 
+# 保留原判定（0x00–0x07）；整段扫描在正则引擎内完成，不按字节进入 Python。
+_CONTROL_BYTES = re.compile(rb"[\x01-\x07]")
+
+
 def decode_text(data: bytes, truncated: bool = False) -> str:
     encodings = ("utf-16",) if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else ("utf-8-sig", "gb18030")
-    if encodings[0] != "utf-16" and (b"\x00" in data or any(b < 8 for b in data)):
+    if encodings[0] != "utf-16" and (b"\x00" in data or _CONTROL_BYTES.search(data)):
         raise HTTPException(415, "该文件为二进制文件，暂不支持文本预览")
     for encoding in encodings:
         try:
@@ -259,12 +263,14 @@ def matches_local_path(candidate: str, target_resolved: Path) -> bool:
     return False
 
 
-def check_office(path: Path):
-    if path.stat().st_size > OFFICE_LIMIT:
+def check_office(path: Path, *, snapshot: bytes | None = None):
+    from io import BytesIO
+
+    if (len(snapshot) if snapshot is not None else path.stat().st_size) > OFFICE_LIMIT:
         raise HTTPException(413, "文件超过 10MB 预览上限")
     if path.suffix.lower() in {".xlsx", ".docx"}:
         try:
-            with zipfile.ZipFile(path) as archive:
+            with zipfile.ZipFile(path if snapshot is None else BytesIO(snapshot)) as archive:
                 if sum(i.file_size for i in archive.infolist()) > 100 * 1024 * 1024:
                     raise HTTPException(413, "文档解压后过大，无法预览")
         except zipfile.BadZipFile:

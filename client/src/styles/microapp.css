@@ -9,6 +9,27 @@
  */
 
 .mkt-microapp { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* 旧壳和默认壳共享窗口跨度；卡片的真实高度必须由 grid-auto-rows 提供。 */
+.mkt-microapp .mkt-mini-window{grid-auto-rows:max(222px,13.4em);overflow-anchor:none}
+.mkt-microapp .mkt-mini-window .mkt-card{min-width:0;min-height:0;height:100%;gap:var(--sp-2);padding:var(--sp-3) var(--sp-4)}
+.mkt-microapp .mkt-mini-window .mkt-card:nth-child(n+13){animation:none}
+.mkt-microapp .mkt-mini-window .mkt-card-foot{flex-direction:column;align-items:stretch;gap:var(--sp-2);margin-top:auto;min-height:0}
+.mkt-microapp .mkt-mini-window .mkt-card-ops{justify-content:flex-end}
+/* 给权限与来源保留完整单元格，长版本仍可通过卡片标题的提示完整读取。 */
+.mkt-microapp :is(.mkt-mini-window,.wb-mini-shelf) .mkt-card-tags{
+  display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;
+  justify-items:start;column-gap:var(--sp-2);row-gap:var(--sp-1);min-width:0;
+}
+.mkt-microapp :is(.mkt-mini-window,.wb-mini-shelf) .mkt-card-tags>:nth-child(even){justify-self:end}
+.mkt-microapp .mkt-mini-window .mkt-card-tags>.ui-badge:first-child{
+  min-width:0;max-width:100%;display:block;line-height:var(--badge-h-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.mkt-microapp .mkt-mini-window .mkt-card-name:focus-visible,
+.mkt-microapp .mkt-mini-window .mkt-card-tags .ui-badge:focus-visible{
+  outline:2px solid var(--wb-ink);outline-offset:-2px;
+}
+.mkt-microapp .mkt-card-desc{min-width:0;min-height:0;flex:0 1 3.1em;max-height:3.1em;overflow-wrap:anywhere}
+
 
 /* 状态说明：网格上方一行，只占一行高度（尺寸 / 颜色全部走令牌） */
 .mkt-microapp-hint { font-size: 12px; line-height: 1.6; color: var(--text-3); }
@@ -17,8 +38,8 @@
 .mkt-microapp-warn {
   padding: var(--sp-3) var(--sp-4);
   border-radius: var(--r-md);
-  background: color-mix(in oklab, var(--color-amber-600) 12%, transparent);
-  color: var(--color-amber-600);
+  background: var(--warning-soft);
+  color: var(--text-1);
   font-size: 12px;
   line-height: 1.6;
 }

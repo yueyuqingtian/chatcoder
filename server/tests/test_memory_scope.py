@@ -23,7 +23,7 @@ from app.core.config import settings
 from app.orchestration.tools.base import ToolContext
 from app.orchestration.tools.memory_search import MemorySearchTool
 from app.persistence import write_engine
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models import MemoryEntry, Project, Session  # noqa: F401 注册全部模型
 from app.services import memory_index, memory_service
 
@@ -45,10 +45,9 @@ async def env(tmp_path, monkeypatch):
     """独立临时库：表、写引擎、FTS 索引路径、工具侧连接工厂全部同源。"""
     from app.orchestration.tools import memory_search as memory_search_tool
 
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/memory_scope.db"
+    db_path = empty_database(tmp_path, "memory_scope.db")
+    db_url = f"sqlite+aiosqlite:///{db_path}"
     engine = create_async_engine(db_url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
 
     write_engine.configure(db_url, foreign_keys=False)

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { IconCpu, IconListChecks, IconRingProgress } from "../icons";
+import { IconCpu, IconChevronDown, IconRingProgress } from "../icons";
+import { describeRound } from "./Progress.shared";
 import { Button, Tooltip } from "../ui";
 import { ToolCardFrame, type ToolCardPanel } from "../chat/toolcard/SessionToolCard";
 import { StepIcon } from "../chat/toolcard/ToolCardSections";
@@ -35,8 +36,7 @@ export function RoomToolCard({ roomId, row, root, fit, onFormChange, onLocate, o
   const children = row.jobs.flatMap((job) => (job.subagents ?? []).map((child) => ({ child, agent: job.agent })));
   const done = plans.filter((step) => step.status === "completed").length;
   const live = row.running && !row.stopping;
-  const running = live ? row.jobs.filter((job) => job.state === "running").length : 0;
-  const completed = row.jobs.filter((job) => job.state === "done").length;
+  const { doneCount: completed, caption, ratio, state } = describeRound(row);
   const calls = row.jobs.reduce((count, job) => count + job.tools.length, 0);
   const activeChildren = live ? children.filter(({ child }) => child.state === "running").length : 0;
   const awaiting = (agent: Agent) => row.pending_list?.some((p) => p.agent === agent)
@@ -50,10 +50,9 @@ export function RoomToolCard({ roomId, row, root, fit, onFormChange, onLocate, o
       ?? { path, action: "modified" as const });
     onOpenFile(path, reviewContext(list, path, "diff"));
   };
-  const finish = completed === row.jobs.length;
-  const summary = running ? running + " 执行中" : completed + "/" + row.jobs.length + " 完成";
+  const summary = ratio + " 完成";
   panels.push({
-    key: "process", label: labels.process, meta: summary, tone: running ? "run" : finish ? "done" : undefined,
+    key: "process", label: labels.process, meta: summary, tone: state === "running" ? "run" : state === "done" ? "done" : undefined,
     render: () => <>
       {row.jobs.map((job, idx) => {
         const jKey = jobKeyOf(job, idx);
@@ -112,18 +111,22 @@ export function RoomToolCard({ roomId, row, root, fit, onFormChange, onLocate, o
       <Button size="xs" variant="ghost" className="co-card-action" onClick={() => onInspect("files")}>查看全部文件</Button>
     </>,
   });
-  const title = plans.length ? "执行计划" : "本轮成员";
+  // 胶囊概述整轮，展开后才展示各成员的计划条数。
   // 会话 id 为正整数；协作卡片使用独立的展开状态。
   return <ToolCardFrame sessionId={-roomId} fit={fit} onFormChange={onFormChange} panels={panels} sectionKeys={sections} sectionLabels={labels}
+      capsuleLabel={row.jobs.length
+        ? `展开会话工具，最新轮：${caption}，已完成 ${completed} 项，共 ${row.jobs.length} 项`
+        : undefined}
       dismissOnBlur capsuleContent={(compact) => <>
-        <span className="tcard-ic">
-          {plans.length ? <IconListChecks size={16} /> : <IconRingProgress value={completed / row.jobs.length}
-            size={16} strokeWidth={2} indicatorColor="var(--accent)" trackColor="var(--border)" />}
+        <span className="tcard-ic co-round-dial" data-stage={state} aria-hidden>
+          {state === "failed" ? icon("warning", 16) : state === "waiting" ? icon("clockCircle", 16)
+            : <IconRingProgress value={completed / Math.max(1, row.jobs.length)}
+                size={16} strokeWidth={2} indicatorColor="currentColor" trackColor="var(--border)" />}
         </span>
         {!compact && <>
-          <span className="tcard-cap-text">{title}</span>
-          <span className="tcard-cap-num">{plans.length ? done + "/" + plans.length : summary}</span>
-          {panels.length > 1 && <span className="tcard-cap-more">+{panels.length - 1}</span>}
+          <span className="tcard-cap-text co-round-caption" data-stage={state}>{caption}</span>
+          <span className="tcard-cap-num co-round-ratio">{ratio}</span>
+          <IconChevronDown size={12} aria-hidden />
         </>}
       </>} />;
 }

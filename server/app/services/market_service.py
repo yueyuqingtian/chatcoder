@@ -28,8 +28,10 @@ import os
 import time
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from .market_installed import _installed_names, _local_group_items, installed_plugins, market_target
 
 logger = logging.getLogger(__name__)
 
@@ -160,161 +162,6 @@ def _local_plugin_items(items: list[dict]) -> list[dict]:
     return out
 
 
-async def _installed_names(db: AsyncSession, kind: str) -> dict[str, dict]:
-    """已安装项索引：name → {enabled, source}。插件读注册表，技能/连接器读库表。"""
-    index: dict[str, dict] = {}
-    try:
-        if kind == "plugin":
-            from app.services import plugin_service
-            # 复用 plugin_service.list_installed()（已封装「读注册表 + 各目录 manifest」
-            # 并输出标准字段），避免在服务层重复解析 name@market 注册表结构
-            for it in plugin_service.list_installed():
-                name = str(it.get("name") or "")
-                if name:
-                    entry = {
-                        "name": name,
-                        "enabled": bool(it.get("enabled")),
-                        "source": str(it.get("marketplaceName") or "installed"),
-                        "iconUrl": str(it.get("logo") or ""),
-                    }
-                    index[name] = entry
-                    market_id = str(it.get("marketId") or "")
-                    if market_id:
-                        index[market_id] = entry
-        elif kind == "skill":
-            from app.persistence.models.skill import Skill
-            rows = (await db.execute(
-                select(Skill.id, Skill.name, Skill.is_active, Skill.source, Skill.meta)
-            )).all()
-            for sid, name, active, src, meta in rows:
-                entry = {
-                    "name": str(name),
-                    "enabled": bool(active), "source": str(src or ""),
-                    "iconUrl": str((meta or {}).get("market_icon_url") or ""),
-                    # plan-284-1451：市场行内的启停/删除要落到本机记录上，故带上库内 id
-                    "localId": int(sid),
-                }
-                index[str(name)] = entry
-                market_id = str((meta or {}).get("market_id") or "")
-                if market_id:
-                    index[market_id] = entry
-        elif kind == "connector":
-            from app.persistence.models.skill import McpServer
-            rows = (await db.execute(
-                select(McpServer.id, McpServer.name, McpServer.is_active, McpServer.source, McpServer.meta)
-            )).all()
-            for mid, name, active, src, meta in rows:
-                entry = {
-                    "name": str(name),
-                    "enabled": bool(active), "source": str(src or ""),
-                    "iconUrl": str((meta or {}).get("market_icon_url") or ""),
-                    "localId": int(mid),
-                }
-                index[str(name)] = entry
-                market_id = str((meta or {}).get("market_id") or "")
-                if market_id:
-                    index[market_id] = entry
-    except Exception:
-        logger.debug("[market] 读取已安装索引失败（按未安装处理）", exc_info=True)
-    return index
-
-
-async def _local_group_items(db: AsyncSession, kind: str,
-                             remote_names: set[str], limit: int = 40) -> list[dict]:
-    """本机项（内置 / 已安装，且不在当前远端结果里），供市场页分组展示与启停。
-
-    用户反馈：连接器页看不到系统内置的两个（数据库连接 / 开发调试），技能页已安装的
-    技能也没有启停入口 —— 它们都不在远端市场列表里，而市场页此前只渲染远端结果。
-    这里把它们组装成与远面条目同构的结构，并标 `group` 供前端分组：
-      · builtin  应用内置（连接器的 database / debugger）
-      · local    本机已导入 / 已安装
-
-    category 留空：本机项不应污染分类条（分类聚合只看市场条目）。
-    """
-    out: list[dict] = []
-    try:
-        if kind == "connector":
-            from app.persistence.models.skill import McpServer
-            rows = (await db.execute(
-                select(McpServer).order_by(McpServer.source, McpServer.name)
-            )).scalars().all()
-            for m in rows:
-                name = str(m.name or "")
-                if not name or name in remote_names:
-                    continue
-                src = str(m.source or "")
-                out.append({
-                    "id": f"connector:local:{m.id}",
-                    "kind": kind,
-                    "name": name,
-                    "displayName": str(m.display_name or name),
-                    "description": str(m.description or ""),
-                    "category": "",
-                    "tags": [],
-                    "featured": False,
-                    "installKind": "installed",
-                    "installed": True,
-                    "enabled": bool(m.is_active),
-                    "localId": int(m.id),
-                    "source": src or "local",
-                    "group": "builtin" if src == "builtin" else "local",
-                    "iconUrl": str((m.meta or {}).get("market_icon_url") or ""),
-                })
-        elif kind == "skill":
-            from app.persistence.models.skill import Skill
-            rows = (await db.execute(select(Skill))).scalars().all()
-            # 市场安装的排前面（用户更可能在这里管理它们），其余按名称
-            rows = sorted(rows, key=lambda s: (
-                0 if (s.meta or {}).get("market_id") else 1, str(s.name)))
-            for s in rows:
-                name = str(s.name or "")
-                if not name or name in remote_names:
-                    continue
-                out.append({
-                    "id": f"skill:local:{s.id}",
-                    "kind": kind,
-                    "name": name,
-                    "displayName": str(s.display_name or name),
-                    "description": str(s.description or ""),
-                    "category": "",
-                    "tags": [],
-                    "featured": False,
-                    "installKind": "installed",
-                    "installed": True,
-                    "enabled": bool(s.is_active),
-                    "localId": int(s.id),
-                    "source": str(s.source or "local"),
-                    "group": "local",
-                    "iconUrl": str((s.meta or {}).get("market_icon_url") or ""),
-                })
-        elif kind == "plugin":
-            from app.services import plugin_service
-            for p in plugin_service.list_installed():
-                name = str(p.get("name") or "")
-                if not name or name in remote_names:
-                    continue
-                out.append({
-                    "id": f"plugin:local:{name}",
-                    "kind": kind,
-                    "name": name,
-                    "displayName": str(p.get("displayName") or name),
-                    "description": str(p.get("descriptionZh") or p.get("description") or ""),
-                    "category": "",
-                    "tags": [],
-                    "featured": False,
-                    "installKind": "installed",
-                    "installed": True,
-                    "enabled": bool(p.get("enabled")),
-                    "source": str(p.get("marketplaceName") or "local"),
-                    "path": str(p.get("path") or ""),
-                    "group": "local",
-                    "iconUrl": str(p.get("logo") or ""),
-                })
-    except Exception:
-        logger.debug("[market] 组装本机项失败（不影响远端列表）", exc_info=True)
-    return out[:limit]
-
-
 async def _with_local_items(db: AsyncSession, kind: str, items: list[dict],
                             *, page: int, keyword: str, category: str) -> list[dict]:
     """首页（且无搜索 / 分类筛选）时把本机项排到最前：内置与已安装条目也要能启停。
@@ -324,7 +171,11 @@ async def _with_local_items(db: AsyncSession, kind: str, items: list[dict],
     """
     if page != 1 or keyword or category:
         return items
-    names = {str(i.get("name") or "") for i in items}
+    names = {
+        str(item[key])
+        for item in items if not item.get("localConflict")
+        for key in ("name", "localName") if item.get(key)
+    }
     local = await _local_group_items(db, kind, names)
     return (local + items) if local else items
 
@@ -343,7 +194,8 @@ async def list_catalog(db: AsyncSession, kind: str) -> dict:
     if kind == "plugin":
         try:
             from app.services import plugin_service
-            scanned = (await plugin_service.list_marketplace()).get("items") or []
+            import asyncio
+            scanned = (await asyncio.to_thread(plugin_service.list_marketplace)).get("items") or []
             for it in _local_plugin_items(scanned):
                 items.append(it)
                 local_names.add(it["name"])
@@ -413,19 +265,19 @@ async def installed_summary(db: AsyncSession) -> dict:
     """已安装聚合：插件 / 技能 / 连接器 / 智能体 计数（设置页计数标签用）。"""
     counts = {"plugin": 0, "skill": 0, "connector": 0, "agent": 0}
     try:
-        plugin_index = await _installed_names(db, "plugin")
-        counts["plugin"] = len(plugin_index)
+        # Each registry row is one installation, even if indexed by both name and marketId.
+        counts["plugin"] = len(await installed_plugins())
     except Exception:
         logger.debug("[market] 插件计数失败", exc_info=True)
     try:
         from app.persistence.models.skill import McpServer, Skill
-        counts["skill"] = len((await db.execute(select(Skill.id))).all())
-        counts["connector"] = len((await db.execute(select(McpServer.id))).all())
+        counts["skill"] = await db.scalar(select(func.count()).select_from(Skill))
+        counts["connector"] = await db.scalar(select(func.count()).select_from(McpServer))
     except Exception:
         logger.debug("[market] 技能/连接器计数失败", exc_info=True)
     try:
         from app.persistence.models.agent import Agent
-        counts["agent"] = len((await db.execute(select(Agent.id))).all())
+        counts["agent"] = await db.scalar(select(func.count()).select_from(Agent))
     except Exception:
         logger.debug("[market] 智能体计数失败", exc_info=True)
     return {"ok": True, "counts": counts}
@@ -529,6 +381,8 @@ def _write_market_cache(path: Path, payload: dict) -> None:
             cached_item.pop("installed", None)
             cached_item.pop("enabled", None)
             cached_item.pop("localId", None)
+            cached_item.pop("localName", None)
+            cached_item.pop("localConflict", None)
             if cached_item.get("installKind") == "installed":
                 cached_item["installKind"] = "remote"
             cache_payload["items"].append(cached_item)
@@ -549,12 +403,10 @@ def _refresh_cached_install_state(payload: dict, installed: dict[str, dict]) -> 
         name = str(current.get("name") or "")
         item_id = str(current.get("id") or "")
         remote_id = item_id.split(":", 1)[1] if ":" in item_id else ""
-        hit = installed.get(name) or installed.get(remote_id)
-        current["installed"] = hit is not None
-        current["enabled"] = bool(hit and hit.get("enabled"))
-        current["installKind"] = "installed" if hit else "remote"
-        # plan-284-1451：本机记录 id 随响应带出（前端行内启停/删除直接用它，无需二次查询）
-        current["localId"] = (hit or {}).get("localId")
+        hit, target = market_target(installed, name, remote_id, str(current.get("marketId") or ""))
+        current.pop("localName", None)
+        current.pop("localConflict", None)
+        current.update(target)
         if hit and not current.get("iconUrl"):
             current["iconUrl"] = str(hit.get("iconUrl") or "")
         items.append(current)
@@ -586,7 +438,7 @@ def _normalize_remote_item(kind: str, raw: dict, installed: dict[str, dict]) -> 
         raw.get("display_name_cn") or raw.get(f"{kind}_name_cn")
         or raw.get("display_name") or name
     )
-    hit = installed.get(name) or installed.get(remote_id)
+    hit, target = market_target(installed, name, remote_id)
     industries = raw.get("industries") if isinstance(raw.get("industries"), list) else []
     return {
         "id": f"{kind}:{remote_id}",
@@ -605,11 +457,7 @@ def _normalize_remote_item(kind: str, raw: dict, installed: dict[str, dict]) -> 
         "tags": [str(t) for t in industries[:4]],
         "featured": False,
         # 已装状态由后端比对得出（单一事实源），前端只据此渲染「安装 / 已安装」
-        "installKind": "installed" if hit else "remote",
-        "installed": bool(hit),
-        "enabled": bool(hit and hit.get("enabled")),
-        # plan-284-1451：本机记录 id（技能/连接器才有）——行内开关与卸载用它定位记录
-        "localId": (hit or {}).get("localId"),
+        **target,
         "source": "qoder",
         "location": str(raw.get("location") or ""),
         "updatedAt": str(raw.get("content_updated_at") or ""),

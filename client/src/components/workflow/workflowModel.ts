@@ -5,6 +5,7 @@
 import type { BadgeTone } from "../ui";
 import type { StatusKind } from "../iconkit/StatusIcon";
 import type { WorkflowNodeOut, WorkflowProgramOut, WorkflowRunOut } from "../../api/client";
+import { changedFilesSummary } from "./workflowFiles";
 import { parseServerTime } from "../../utils/time";
 
 export interface RunStatusView {
@@ -39,7 +40,7 @@ const NODE_STATUS: Record<string, { label: string; icon: StatusKind }> = {
 };
 
 export const KIND_LABEL: Record<string, string> = {
-  explore: "探索", execute: "实现", review: "评估", check: "检查", gate: "决定", merge: "合并",
+  explore: "探索", implement: "实现", execute: "实现", review: "评估", check: "检查", gate: "决定", merge: "合并",
   integrate: "并入主工作区",
 };
 
@@ -164,9 +165,7 @@ export function isOpenRun(run: WorkflowRunOut): boolean {
 }
 
 /** 改动文件清单：最多列出 5 个，其余以数量概括 */
-export function changedFilesSummary(files: string[]): { shown: string[]; more: number } {
-  return { shown: files.slice(0, 5), more: Math.max(0, files.length - 5) };
-}
+export { changedFilesSummary };
 
 /** 续跑前的工作区漂移提示 */
 export function driftMessage(files: string[]): string {
@@ -300,7 +299,7 @@ export function subflowCount(run: WorkflowRunOut): number {
 /** 尝试的模式与结果的中文说明（尝试记录里使用） */
 export const ATTEMPT_MODE_LABEL: Record<string, string> = {
   fresh: "新建",
-  checkpoint: "续跑",
+  checkpoint: "续跑", resume: "续跑",
   rework: "返工",
   repair: "修复格式",
 };

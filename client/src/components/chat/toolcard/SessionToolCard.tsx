@@ -26,7 +26,7 @@
  * · 字号 / 图标槽位跟随设置（--fs-md / --flow-icon），与消息流一致。
  */
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type AnimationEvent, type CSSProperties, type ReactNode,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent, type CSSProperties, type ReactNode,
 } from "react";
 import {
   IconChevronDown, IconCpu, IconGitBranch, IconListChecks, IconMinimize, IconMoreHorizontal, IconRingProgress,
@@ -36,15 +36,21 @@ import { IxWorkflow } from "../../iconkit/StackIcons";
 import { Collapse, Floating, IconButton, Segmented, Switch, Tooltip } from "../../ui";
 import { motionDisabled } from "../../ui/usePresence";
 import { useChatStore } from "../../../store/chat";
+import { useUiStore } from "../../../store/ui";
+import { ToolPreferencesPort, sectionName } from "../../../plugins/ToolPreferencesPort";
+import { installGroup } from "../../../../../frontend/src/core/plugins";
 import {
-  CAPSULE_PRIORITY, SECTION_LABEL, TOOL_CARD_SECTIONS,
+  CAPSULE_PRIORITY, TOOL_CARD_SECTIONS,
   hydrateToolCardPrefs, saveToolCardForm, saveToolCardSection,
   useSectionsOf, useToolCardStore, useWantExpanded,
   type ToolCardDefaultForm, type ToolCardSection,
 } from "../../../store/toolCard";
 import { isCardForm, pickForm, type ToolCardFit, type ToolCardForm } from "./useToolCardFit";
-import { useToolCardData, type ToolCardData } from "./useToolCardData";
+import { primeCardWorkflows, useToolCardData, type ToolCardData } from "./useToolCardData";
 import { GitToolSection } from "./GitToolSection";
+import {
+  AgentPort, BackgroundPort, classicPanels, PlanPort, ProcessPort, WorkflowPort,
+} from "../../../plugins/SessionPanels";
 import {
   BgTaskSection, PlanSection, ProcessSection, SubagentSection, ToolCardEdgeContext, WorkflowSection,
 } from "./ToolCardSections";
@@ -77,7 +83,7 @@ function otherCount(data: ToolCardData, present: ToolCardSection[], top: ToolCar
 
 /** 胶囊摘要：一行字的「图标 + 主信息」，随栏目变化。
  *  compact（plan-20261025-shell）：窄到完整胶囊会盖住半个消息列时只留图标，收成一枚小圆钮。 */
-function CapsuleSummary({ section, data, compact = false }: { section: ToolCardSection; data: ToolCardData; compact?: boolean }) {
+function CapsuleSummary({ section, data, compact = false, en }: { section: ToolCardSection; data: ToolCardData; compact?: boolean; en:boolean }) {
   if (compact) {
     if (section === "process" && data.process) {
       const { done, total } = data.process;
@@ -119,7 +125,8 @@ function CapsuleSummary({ section, data, compact = false }: { section: ToolCardS
             <span className="tcard-cap-text">{first.title}</span>
           </>
         ) : (
-          <span className="tcard-cap-text">工作流已完成</span>
+          <span className="tcard-cap-text">{data.workflow.finished.every(item=>item.status==="succeeded")
+            ? (en ? "Workflow completed" : "工作流已完成") : (en ? "Workflow ended" : "工作流已结束")}</span>
         )}
       </>
     );
@@ -127,9 +134,10 @@ function CapsuleSummary({ section, data, compact = false }: { section: ToolCardS
   if (section === "subagent" && data.subagent) {
     const { running, pending, finished } = data.subagent;
     // 失败 / 已停止的不算「已完成」（与右面板摘要的子代理状态一致）
-    const text = running.length > 0 ? "子代理执行中"
-      : pending.length > 0 ? "子代理待开始"
-      : finished.every((s) => s.state === "done") ? "子代理已完成" : "子代理已结束";
+    const text = running.length > 0 ? (en ? "Subagents running" : "子代理执行中")
+      : pending.length > 0 ? (en ? "Subagents pending" : "子代理待开始")
+      : finished.every(s => s.state === "done") ? (en ? "Subagents completed" : "子代理已完成")
+      : (en ? "Subagents ended" : "子代理已结束");
     return (
       <>
         <span className="tcard-ic"><IconCpu size={16} /></span>
@@ -143,7 +151,7 @@ function CapsuleSummary({ section, data, compact = false }: { section: ToolCardS
       <>
         <span className="tcard-ic"><IconTerminal size={16} /></span>
         <span className="tcard-cap-num">{data.bgtask.tasks.length}</span>
-        <span className="tcard-cap-text">后台任务运行中</span>
+        <span className="tcard-cap-text">{en ? "Background tasks" : "后台任务运行中"}</span>
       </>
     );
   }
@@ -157,17 +165,17 @@ function CapsuleSummary({ section, data, compact = false }: { section: ToolCardS
   }
   if (section === "git" && data.git) {
     const { repo, additions, deletions, files, hasLineStats } = data.git;
-    const branch = repo.detached ? `游离 ${repo.oid ?? ""}`.trim() : (repo.branch ?? "—");
+    const branch = repo.detached ? ((en ? "Detached " : "游离 ")+(repo.oid ?? "")).trim() : (repo.branch ?? "—");
     return (
       <>
         <span className="tcard-ic"><IconGitBranch size={16} /></span>
         <span className="tcard-cap-text">{branch}</span>
         {files === 0 ? (
-          <span className="tcard-cap-num">无更改</span>
+          <span className="tcard-cap-num">{en ? "No changes" : "无更改"}</span>
         ) : hasLineStats ? (
           <span className="tcard-diffstat"><span className="is-add">+{additions}</span><span className="is-del">-{deletions}</span></span>
         ) : (
-          <span className="tcard-cap-num">{files} 个文件</span>
+          <span className="tcard-cap-num">{files}{en ? " files" : " 个文件"}</span>
         )}
       </>
     );
@@ -189,34 +197,40 @@ function sectionTone(section: ToolCardSection, data: ToolCardData): "run" | "don
     if (data.subagent.pending.length > 0) return undefined;
     return data.subagent.finished.every((s) => s.state === "done") ? "done" : undefined;
   }
-  if (section === "workflow" && data.workflow) return data.workflow.open.length > 0 ? "run" : "done";
+  if (section === "workflow" && data.workflow) {
+    if (data.workflow.open.some(w=>w.status==="running")) return "run";
+    if (!data.workflow.open.length && data.workflow.finished.every(w=>w.status==="succeeded")) return "done";
+    return undefined;
+  }
   if (section === "bgtask" && data.bgtask) return "run";
   return undefined;
 }
 
 /** 栏目头右侧的紧凑计数（折叠态也能看出概况）。 */
-function sectionMeta(section: ToolCardSection, data: ToolCardData): string {
-  if (section === "plan") return data.plan?.awaiting ? "待确认" : "";
+function sectionMeta(section: ToolCardSection, data: ToolCardData, en:boolean): string {
+  if (section === "plan") return data.plan?.awaiting ? (en ? "Review" : "待确认") : "";
+  const running = (n:number) => n+(en ? " active" : " 运行中");
   if (section === "process") {
     if (!data.process) return "";
     const count = `${data.process.done}/${data.process.total}`;
     // 状态词与右面板摘要的总览行一致（待续接 / 已停止），两处说法不再各说各的
-    if (data.process.carried) return `待续接 ${count}`;
-    if (data.process.phase === "interrupted") return `已停止 ${count}`;
+    if (data.process.carried) return (en ? "Resume " : "待续接 ")+count;
+    if (data.process.phase === "interrupted") return (en ? "Stopped " : "已停止 ")+count;
     return count;
   }
   if (section === "subagent") {
     if (!data.subagent) return "";
-    if (data.subagent.running.length > 0) return `${data.subagent.running.length} 运行中`;
-    if (data.subagent.pending.length > 0) return `${data.subagent.pending.length} 待开始`;
+    if (data.subagent.running.length > 0) return running(data.subagent.running.length);
+    if (data.subagent.pending.length > 0) return data.subagent.pending.length+(en ? " pending" : " 待开始");
     return `${data.subagent.finished.length}`;
   }
   if (section === "workflow") {
     if (!data.workflow) return "";
-    if (data.workflow.open.length > 0) return `${data.workflow.open.length} 运行中`;
+    if (data.workflow.open.length > 0) return data.workflow.open.every(w=>w.status==="running")
+      ? running(data.workflow.open.length) : data.workflow.open.length+(en ? " open" : " 未结束");
     return `${data.workflow.finished.length}`;
   }
-  if (section === "bgtask") return data.bgtask ? `${data.bgtask.tasks.length} 运行中` : "";
+  if (section === "bgtask") return data.bgtask ? running(data.bgtask.tasks.length) : "";
   return "";
 }
 
@@ -244,9 +258,28 @@ export interface SessionToolCardProps {
   onFormChange?: (form: ToolCardForm, animate?: boolean) => void;
 }
 
+// plan-20261216：六栏独立可替换，由延迟的会话工具包提供。默认内容和键序不依赖注册顺序。
+const tools = installGroup("workbench.session-panels", {
+  git: GitToolSection,
+  plan: classicPanels ? PlanSection : PlanPort,
+  process: classicPanels ? ProcessSection : ProcessPort,
+  subagent: classicPanels ? SubagentSection : AgentPort,
+  workflow: classicPanels ? WorkflowSection : WorkflowPort,
+  bgtask: classicPanels ? BgTaskSection : BackgroundPort,
+});
+if (import.meta.hot) import.meta.hot.dispose(tools.dispose);
+
 export function SessionToolCard({ fit, onFormChange }: SessionToolCardProps) {
+  useSyncExternalStore(tools.subscribe, tools.version);
+  const Git = tools.get("git") ?? GitToolSection;
+  const Plan = tools.get("plan") ?? PlanSection;
+  const Process = tools.get("process") ?? ProcessSection;
+  const Agent = tools.get("subagent") ?? SubagentSection;
+  const Workflow = tools.get("workflow") ?? WorkflowSection;
+  const Background = tools.get("bgtask") ?? BgTaskSection;
   const sessionId = useChatStore((s) => s.currentSessionId);
   const data = useToolCardData(sessionId);
+  const en = useUiStore(s => s.language === "en");
 
   /** 有内容的栏目（按固定展示顺序）。 */
   const present = useMemo(
@@ -259,20 +292,20 @@ export function SessionToolCard({ fit, onFormChange }: SessionToolCardProps) {
   const rest = otherCount(data, present, top);
 
   // plan-20261213-shared-flow：只在常规会话订阅 ChatStore，协作会话以本轮真实数据提供栏目。
-  return <ToolCardFrame sessionId={sessionId} fit={fit} onFormChange={onFormChange}
+  return <ToolCardFrame hydrateWorkflows sessionId={sessionId} fit={fit} onFormChange={onFormChange}
     capsuleContent={(compact) => <>
-        <CapsuleSummary section={top} data={data} compact={compact} />
+        <CapsuleSummary section={top} data={data} compact={compact} en={en} />
         {rest > 0 && !compact && <span className="tcard-cap-more">+{rest}</span>}
     </>}
     panels={present.map((section) => ({
-      key: section, meta: sectionMeta(section, data), tone: sectionTone(section, data),
+      key: section, meta: sectionMeta(section, data, en), tone: sectionTone(section, data),
       render: () => <>
-        {section === "git" && data.git && <GitToolSection data={data.git} actions={data.actions} />}
-        {section === "plan" && data.plan && <PlanSection data={data.plan} />}
-        {section === "process" && data.process && <ProcessSection data={data.process} />}
-        {section === "subagent" && data.subagent && <SubagentSection data={data.subagent} />}
-        {section === "workflow" && data.workflow && <WorkflowSection data={data.workflow} />}
-        {section === "bgtask" && data.bgtask && <BgTaskSection data={data.bgtask} />}
+        {section === "git" && data.git && <Git key={JSON.stringify([data.git.projectId, data.git.sessionId, data.git.repo.rel])} data={data.git} actions={data.actions} />}
+        {section === "plan" && data.plan && <Plan data={data.plan} />}
+        {section === "process" && data.process && <Process data={data.process} />}
+        {section === "subagent" && data.subagent && <Agent data={data.subagent} />}
+        {section === "workflow" && data.workflow && <Workflow data={data.workflow} />}
+        {section === "bgtask" && data.bgtask && <Background data={data.bgtask} />}
       </>,
     }))} />;
 }
@@ -289,14 +322,17 @@ interface FrameProps extends SessionToolCardProps {
   sessionId: number | null;
   panels: ToolCardPanel[];
   capsuleContent: (compact: boolean) => ReactNode;
+  capsuleLabel?: string;
   sectionKeys?: readonly ToolCardSection[];
   sectionLabels?: Partial<Record<ToolCardSection, string>>;
   dismissOnBlur?: boolean;
+  hydrateWorkflows?: boolean;
 }
 
 /** 两种会话共享形变、窄屏悬浮、逐栏展开与设置，内容按展开状态挂载。 */
 export function ToolCardFrame({
-  fit, onFormChange, sessionId, panels, capsuleContent, sectionKeys = TOOL_CARD_SECTIONS, sectionLabels, dismissOnBlur,
+  fit, onFormChange, sessionId, panels, capsuleContent, capsuleLabel,
+  sectionKeys = TOOL_CARD_SECTIONS, sectionLabels, dismissOnBlur, hydrateWorkflows,
 }: FrameProps) {
   // plan-20261213-collab-flow-overhaul：协作侧没有停靠空间时，浮层只响应用户手动展开，避免挡住首条任务。
   const wantExpanded = useWantExpanded(sessionId, !dismissOnBlur || fit.expandedShortfall <= 0);
@@ -307,6 +343,8 @@ export function ToolCardFrame({
   const sectionDefaults = useToolCardStore((s) => s.sectionDefaults);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const en = useUiStore(s => s.language === "en");
+  useEffect(() => { setMenuOpen(false); }, [sessionId]);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
 
@@ -314,6 +352,15 @@ export function ToolCardFrame({
     () => (sessionId == null ? "hidden" : pickForm(fit, wantExpanded, panels.length > 0)),
     [sessionId, fit, wantExpanded, panels.length],
   );
+
+  // 只有主会话首次展开（或没有其它栏目能提供入口）时补工作流摘要，不连带取全局并发池或详情。
+  const needWorkflows = hydrateWorkflows && (isCardForm(form) || panels.length === 0);
+  useEffect(() => {
+    if (!needWorkflows || sessionId == null) return;
+    // 其它栏目首帧数据尚未就绪时先等一拍，避免快速切换大量会话各发一次请求。
+    const timeout = window.setTimeout(() => primeCardWorkflows(sessionId), isCardForm(form) ? 0 : 600);
+    return () => window.clearTimeout(timeout);
+  }, [sessionId, needWorkflows, form]);
 
   /** 全局默认只从后端读一次（store 记忆），不随卡片挂载重复请求；首屏先用本地缓存。 */
   useEffect(() => { hydrateToolCardPrefs(); }, []);
@@ -416,7 +463,7 @@ export function ToolCardFrame({
       if (!event.composedPath().includes(shellRef.current!)) requestForm("capsule");
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       requestForm("capsule");
       requestAnimationFrame(() => shellRef.current?.querySelector<HTMLButtonElement>(".tcard-capsule")?.focus());
@@ -450,6 +497,10 @@ export function ToolCardFrame({
     if (next !== current) captureMorph(next);
     setMenuOpen(false);
     saveToolCardForm(next);
+    requestAnimationFrame(() => {
+      const target=next==="capsule" ? shellRef.current?.querySelector<HTMLButtonElement>(".tcard-capsule") : menuBtnRef.current;
+      target?.focus({preventScroll:true});
+    });
   };
 
   const shellStyle: CSSProperties | undefined = morph
@@ -472,7 +523,7 @@ export function ToolCardFrame({
         requestForm("expanded");
         if (!e.detail) requestAnimationFrame(() => shellRef.current?.querySelector<HTMLButtonElement>(".tcard-sec-head")?.focus());
       }}
-      aria-label="展开会话工具"
+      aria-label={capsuleLabel || (en?"Expand session tools":"展开会话工具")}
       tabIndex={capsuleLeaving ? -1 : undefined}
       aria-hidden={capsuleLeaving || undefined}
     >
@@ -484,7 +535,7 @@ export function ToolCardFrame({
     <div
       className={"tcard-card" + (cardLeaving ? " is-leaving" : "")}
       role={cardLeaving ? undefined : "region"}
-      aria-label={cardLeaving ? undefined : "会话工具"}
+      aria-label={cardLeaving ? undefined : (en ? "Session tools" : "会话工具")}
       aria-hidden={cardLeaving || undefined}
       {...(cardLeaving ? ({ inert: "" } as InertProps) : {})}
     >
@@ -501,7 +552,7 @@ export function ToolCardFrame({
             ref={cardLeaving ? undefined : menuBtnRef}
             size="xs"
             icon={<IconMoreHorizontal size={16} />}
-            title="工具卡设置"
+            title={en?"Tool card settings":"工具卡设置"}
             active={menuOpen}
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
@@ -510,8 +561,8 @@ export function ToolCardFrame({
           <IconButton
             size="xs"
             icon={<IconMinimize size={16} />}
-            title="收起"
-            aria-label="收起为胶囊"
+            title={en?"Collapse":"收起"}
+            aria-label={en?"Collapse to compact view":"收起为胶囊"}
             onClick={(e) => {
               requestForm("capsule");
               if (!e.detail) requestAnimationFrame(() => shellRef.current?.querySelector<HTMLButtonElement>(".tcard-capsule")?.focus());
@@ -528,7 +579,7 @@ export function ToolCardFrame({
                 aria-expanded={open}
                 onClick={() => toggleSection(sessionId, section)}
               >
-                <span className="tcard-sec-label">{label ?? SECTION_LABEL[section]}</span>
+                <span className="tcard-sec-label">{label ?? sectionName(section,en)}</span>
                 <span className="tcard-sec-meta" data-tone={tone}>{meta}</span>
                 <IconChevronDown size={13} className={"tcard-sec-caret" + (open ? " is-open" : "")} />
               </button>
@@ -564,7 +615,7 @@ export function ToolCardFrame({
         onAnimationEnd={onShellAnimationEnd}
       >
         {showCapsule && (capsuleLeaving ? capsule : (
-          <Tooltip content={compact ? "展开会话工具（悬浮显示）" : "展开会话工具"} side="bottom">
+          <Tooltip content={en ? "Expand session tools" : compact ? "展开会话工具（悬浮显示）" : "展开会话工具"} side="bottom">
             {capsule}
           </Tooltip>
         ))}
@@ -575,35 +626,41 @@ export function ToolCardFrame({
       <Floating
         open={menuOpen && isCard && !morph}
         anchorRef={menuBtnRef}
-        onClose={() => setMenuOpen(false)}
+        onClose={() => {
+          if (document.activeElement?.closest(".tcard-menu")) menuBtnRef.current?.focus({ preventScroll:true });
+          setMenuOpen(false);
+        }}
         side="bottom"
         align="end"
         gap={6}
         className="tcard-menu"
+        initialFocus={'button[aria-pressed="true"], [role="tab"][aria-selected="true"]'}
         role="dialog"
-        aria-label="工具卡设置"
+        aria-label={en?"Tool card settings":"工具卡设置"}
         ignoreRefs={[menuBtnRef]}
       >
-        <div className="tcard-menu-cap">默认显示</div>
-        <Segmented
-          size="sm"
-          block
-          value={defaultForm}
-          onChange={applyDefaultForm}
-          aria-label="工具卡默认显示形态"
-          options={[{ value: "capsule", label: "胶囊" }, { value: "expanded", label: "展开" }]}
-        />
-        <div className="tcard-menu-cap">栏目默认展开</div>
-        {sectionKeys.map((s) => (
-          <div className="tcard-menu-row" key={s}>
-            <span className="tcard-menu-label">{sectionLabels?.[s] ?? SECTION_LABEL[s]}</span>
-            <Switch
-              checked={sectionDefaults[s]}
-              onChange={(v) => saveToolCardSection(s, v)}
-              aria-label={`${sectionLabels?.[s] ?? SECTION_LABEL[s]}默认展开`}
-            />
-          </div>
-        ))}
+        <ToolPreferencesPort en={en} keys={sectionKeys} labels={sectionLabels} switchForm={applyDefaultForm} fallback={<>
+          <div className="tcard-menu-cap">{en ? "Default view" : "默认显示"}</div>
+          <Segmented
+            size="sm"
+            block
+            value={defaultForm}
+            onChange={applyDefaultForm}
+            aria-label={en ? "Default view" : "工具卡默认显示形态"}
+            options={[{ value: "capsule", label: en ? "Compact" : "胶囊" }, { value: "expanded", label: en ? "Expanded" : "展开" }]}
+          />
+          <div className="tcard-menu-cap">{en ? "Expand by default" : "栏目默认展开"}</div>
+          {sectionKeys.map((s) => (
+            <div className="tcard-menu-row" key={s}>
+              <span className="tcard-menu-label">{sectionLabels?.[s] ?? sectionName(s,en)}</span>
+              <Switch
+                checked={sectionDefaults[s]}
+                onChange={(v) => saveToolCardSection(s, v)}
+                aria-label={`${sectionLabels?.[s] ?? sectionName(s,en)}${en ? " expanded by default" : "默认展开"}`}
+              />
+            </div>
+          ))}
+        </>}/>
       </Floating>
     </ToolCardEdgeContext.Provider>
   );

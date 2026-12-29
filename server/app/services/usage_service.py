@@ -10,7 +10,7 @@ import logging
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -74,6 +74,14 @@ def _parse_ts(value) -> datetime | None:
     if isinstance(value, datetime):
         return _to_naive_utc(value)
     text_value = str(value).strip().replace("T", " ")
+    # 时间戳绝大多数为 SQLite 原生秒串或 ORM 的六位小数。仅快解原来就可识别的格式。
+    if (len(text_value) in (19, 26) and text_value[4] == text_value[7] == "-"
+            and text_value[10] == " " and text_value[13] == text_value[16] == ":"
+            and (len(text_value) == 19 or (text_value[19] == "." and text_value[20:].isdigit()))):
+        try:
+            return datetime.fromisoformat(text_value)
+        except ValueError:
+            pass
     for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
         try:
             return datetime.strptime(text_value[:26] if "." in text_value else text_value[:19], fmt)
@@ -105,50 +113,104 @@ async def estimate_elapsed_seconds(db: AsyncSession, records: list) -> dict[int,
     for r in todo:
         by_turn[(r.session_id, r.turn_id)].append(r)
 
-    for (sid, tid), recs in by_turn.items():
+    # 使用精确的会话+轮次对，不能分别做 IN 产生跨会话的笛卡尔积。
+    # 两个投影一次服务一批轮次；方言/旧表异常才缩小到单轮，维持逐轮失败隔离。
+    starts_by_turn = defaultdict(list)
+    usage_by_turn = defaultdict(list)
+
+    async def collect(pairs):
+        # 同一会话内折叠 turn_id，保留会话间的精确配对。分页批量请求避免 40 个重复 OR 子句。
+        groups: dict[int, list[int]] = defaultdict(list)
+        for sid, tid in pairs:
+            groups[sid].append(tid)
+
+        def condition(table):
+            # plan-20261217-db：一场会话可有数千轮。SQLite 默认更偏向单个等号，
+            # 容易逐个遍历会话全部流水；提示会话键重复率高，让它先按既有轮号索引查。
+            # 保留精确会话/轮次配对，不绑定某个索引名，兼容尚未建索引的旧库。
+            hint = (table is UsageRecord and isinstance(db, AsyncSession)
+                    and db.get_bind().dialect.name == "sqlite")
+
+            def matches(sid):
+                same = table.session_id == sid
+                # likely() 等价于 0.9375，没有轮号索引的旧库会退化为全表扫描。
+                # 每批至多 40 个会话：千分之一的常量仅提示选路，缺索引仍可使用会话键。
+                return func.likelihood(same, literal_column("0.001")) if hint else same
+
+            return or_(*(and_(matches(sid), table.turn_id.in_(tids))
+                         for sid, tids in groups.items()))
+
         try:
             msg_rows = (await db.execute(
-                select(Message.msg_type, Message.sender_type, Message.sender_id, Message.created_at)
-                .where(Message.session_id == sid, Message.turn_id == tid,
-                       Message.msg_type.in_(("tool_result", "text")))
+                select(Message.session_id, Message.turn_id, Message.sender_type, Message.sender_id,
+                       Message.created_at)
+                .where(condition(Message), or_(
+                    Message.msg_type == "tool_result",
+                    and_(Message.msg_type == "text", Message.sender_type == "user"),
+                ))
             )).all()
-            # 起点候选：用户消息（sender_type=user）与工具结果
-            starts: list[tuple[datetime, int | None]] = []
-            for mtype, stype, sender_id, created in msg_rows:
-                if mtype == "tool_result" or stype == "user":
-                    ts = _parse_ts(created)
-                    if ts is not None:
-                        starts.append((ts, sender_id if stype != "user" else None))
-            # 同一轮全部流水（含不在本页的），用来取「上一次流水」
             turn_usage = (await db.execute(
-                select(UsageRecord.id, UsageRecord.agent_id, UsageRecord.created_at)
-                .where(UsageRecord.session_id == sid, UsageRecord.turn_id == tid)
-                .order_by(UsageRecord.id)
+                select(UsageRecord.session_id, UsageRecord.turn_id, UsageRecord.id,
+                       UsageRecord.agent_id, UsageRecord.created_at)
+                .where(condition(UsageRecord)).order_by(UsageRecord.id)
             )).all()
         except Exception:  # noqa: BLE001
-            logger.debug("[usage] 估算耗时查询失败(非阻塞)", exc_info=True)
-            continue
-        usage_ts = [(uid, aid, _parse_ts(created)) for uid, aid, created in turn_usage]
-        for r in recs:
-            end = _parse_ts(r.created_at)
-            if end is None:
-                continue
-            prev_usage = None
-            for uid, aid, ts in usage_ts:
-                if uid >= r.id:
-                    break
-                if aid == r.agent_id and ts is not None:
-                    prev_usage = ts
-            cands = [ts for ts, owner in starts
-                     if ts < end and (owner is None or r.agent_id is None or owner == r.agent_id)
-                     and (prev_usage is None or ts >= prev_usage)]
-            start = max(cands) if cands else prev_usage
-            if start is None:
-                continue
-            elapsed = (end - start).total_seconds()
-            if elapsed > 0:
-                result[r.id] = elapsed
+            if len(pairs) > 1:
+                for pair in pairs:
+                    await collect([pair])
+            else:
+                logger.debug("[usage] 估算耗时查询失败(非阻塞)", exc_info=True)
+            return
+        for sid, tid, stype, sender_id, created in msg_rows:
+            ts = _parse_ts(created)
+            if ts is not None:
+                starts_by_turn[(sid, tid)].append((ts, sender_id if stype != "user" else None))
+        for sid, tid, uid, aid, created in turn_usage:
+            usage_by_turn[(sid, tid)].append((uid, aid, _parse_ts(created)))
+
+    pairs = list(by_turn)
+    for offset in range(0, len(pairs), 40):
+        await collect(pairs[offset:offset + 40])
+    for pair, recs in by_turn.items():
+        _estimate_turn(result, recs, starts_by_turn[pair], usage_by_turn[pair])
     return result
+
+
+def _estimate_turn(result, records, starts, history):
+    """每轮索引只构造一次；历史按 id 而非时间选择同一代理的上次流水。"""
+    from bisect import bisect_left
+
+    previous = defaultdict(list)
+    for uid, agent, stamp in history:
+        if stamp is not None:
+            previous[agent].append((uid, stamp))
+    # 用户消息和没有 sender_id 的工具结果对每个代理可见；无代理标记的流水可见全部。
+    by_owner = defaultdict(list)
+    for stamp, owner in starts:
+        by_owner[owner].append(stamp)
+    for times in by_owner.values():
+        times.sort()
+    all_times = None
+
+    for row in records:
+        end = _parse_ts(row.created_at)
+        if end is None:
+            continue
+        seq = previous.get(row.agent_id, ())
+        i = bisect_left(seq, (row.id,))
+        start = seq[i - 1][1] if i else None
+        if row.agent_id is None:
+            if all_times is None:
+                all_times = sorted(stamp for stamp, _ in starts)
+            groups = (all_times,)
+        else:
+            groups = (by_owner.get(None, ()), by_owner.get(row.agent_id, ()))
+        for times in groups:
+            j = bisect_left(times, end)
+            if j and (start is None or times[j - 1] > start):
+                start = times[j - 1]
+        if start is not None and start < end:
+            result[row.id] = (end - start).total_seconds()
 
 
 def compute_speed(completion_tokens: int, seconds: float | None, *, estimated: bool) -> float | None:

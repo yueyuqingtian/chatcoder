@@ -6,28 +6,29 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.persistence.database import Base, LockedAsyncSession
+from app.persistence.database import LockedAsyncSession
+from tests.empty_schema import empty_database
 from app.persistence.models.message import Message, Session
 
 
 @pytest.fixture
 async def file_db(tmp_path):
-    db_path = tmp_path / "concurrency.db"
+    db_path = empty_database(tmp_path, "concurrency.db")
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{db_path}",
         connect_args={"check_same_thread": False, "timeout": 5},
         poolclass=NullPool,
     )
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     from app.persistence import write_engine as _we
     _we.configure(f"sqlite+aiosqlite:///{db_path}", foreign_keys=False)  # 写引擎与测试库同源
     factory = async_sessionmaker(
         engine, class_=LockedAsyncSession, autoflush=False, expire_on_commit=False,
     )
-    yield engine, factory
-    await engine.dispose()
-    _we.configure(None)
+    try:
+        yield engine, factory
+    finally:
+        _we.configure(None)
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

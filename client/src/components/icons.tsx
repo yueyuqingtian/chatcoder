@@ -2,6 +2,7 @@
 import type { CSSProperties, ReactNode, SVGProps } from "react";
 import { GLYPHS, type GlyphKey } from "./iconkit/glyphs";
 export type { GlyphKey };
+export { GLYPHS };
 
 /** 尺寸档位：名称档位或任意数字（兼容旧调用） */
 export type IconSize = "xs" | "sm" | "md" | "lg" | number;

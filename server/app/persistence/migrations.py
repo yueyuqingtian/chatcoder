@@ -11,7 +11,15 @@ import logging
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
+from app.persistence.migration_legacy import (
+    _cleanup_legacy_notnull_columns,
+    _column_exists,
+    _table_exists,
+)
+from app.persistence.migration_legacy import legacy_notnull_defaults as legacy_notnull_defaults
+from app.persistence.migration_memory import _memory_origin_not_null, _memory_session_nullable
+from app.persistence.schema_catalog import _INDEXES as _INDEXES
+from app.persistence.schema_catalog import _ensure_indexes, sqlite_catalog
 
 logger = logging.getLogger(__name__)
 
@@ -222,519 +230,6 @@ _MIGRATIONS: list[tuple[str, str, str]] = [
 ]
 
 
-async def _column_exists(db: AsyncSession, table: str, column: str) -> bool:
-    if settings.database_url.startswith("sqlite"):
-        result = await db.execute(text(f"PRAGMA table_info({table})"))
-        rows = result.fetchall()
-        return any(row[1] == column for row in rows)
-    else:
-        result = await db.execute(
-            text(
-                "SELECT 1 FROM information_schema.columns "
-                "WHERE table_name=:t AND column_name=:c"
-            ),
-            {"t": table, "c": column},
-        )
-        return result.fetchone() is not None
-
-
-async def _table_exists(db: AsyncSession, table: str) -> bool:
-    if settings.database_url.startswith("sqlite"):
-        result = await db.execute(
-            text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:t"),
-            {"t": table},
-        )
-        return result.fetchone() is not None
-    else:
-        result = await db.execute(
-            text("SELECT 1 FROM information_schema.tables WHERE table_name=:t"),
-            {"t": table},
-        )
-        return result.fetchone() is not None
-
-
-# ── plan-278-1391: 遗留 NOT NULL 列清理 ──
-# 背景：旧版本模型中被删除的列（如 sessions.plan_restore_after_turn）在旧库里仍然存在；
-# 若该列 NOT NULL 且无默认值，新代码 INSERT 不带该列 → 直接抛 NOT NULL 约束错误，
-# 表现为「升级后新建会话/发消息必失败」。既有迁移机制只补列、从不清理，故此处补齐。
-# 策略：优先 ALTER TABLE DROP COLUMN 彻底清理；SQLite 不支持时重建表补 DEFAULT 兜底；
-# 两者都失败才登记到 _LEGACY_NOTNULL_DEFAULTS，由写入侧尽量补齐（最后一道保险）。
-_LEGACY_NOTNULL_DEFAULTS: dict[str, dict[str, object]] = {}
-
-
-def legacy_notnull_defaults(table: str) -> dict[str, object]:
-    """返回该表仍需要写入侧补齐默认值的遗留列（DROP / 补 DEFAULT 成功时为空）。"""
-    return dict(_LEGACY_NOTNULL_DEFAULTS.get(table) or {})
-
-
-def _legacy_default_value(col_type: str) -> object:
-    """按列类型推断兜底默认值（避免遗留 NOT NULL 列插入失败）。"""
-    t = (col_type or "").upper()
-    if any(k in t for k in ("INT", "BOOL", "REAL", "NUMERIC", "DECIMAL", "FLOAT", "DOUBLE")):
-        return 0
-    return ""
-
-
-async def _legacy_column_meta(db: AsyncSession, table: str) -> list[tuple[str, str, int, object]]:
-    """读取表列元数据 [(列名, 类型, notnull(0/1), 默认值)]，兼容 SQLite / PostgreSQL。"""
-    if settings.database_url.startswith("sqlite"):
-        rows = (await db.execute(text(f"PRAGMA table_info({table})"))).fetchall()
-        # PRAGMA table_info 列顺序: cid, name, type, notnull, dflt_value, pk
-        return [(str(r[1]), str(r[2] or ""), int(r[3] or 0), r[4]) for r in rows]
-    rows = (await db.execute(text(
-        "SELECT column_name, data_type, is_nullable, column_default "
-        "FROM information_schema.columns WHERE table_name=:t"
-    ), {"t": table})).fetchall()
-    return [(str(r[0]), str(r[1] or ""), 0 if str(r[2]).upper() == "YES" else 1, r[3]) for r in rows]
-
-
-async def _add_legacy_column_default(db: AsyncSession, table: str, column: str,
-                                     col_type: str) -> bool:
-    """给遗留 NOT NULL 列补 DEFAULT（DROP 不可用时的保守兜底）。
-
-    - PostgreSQL：直接 ALTER COLUMN SET DEFAULT；
-    - SQLite：不支持改列默认值，按官方协议重建表（建新表→复制数据→换名→重建索引）。
-    返回是否成功。
-    """
-    value = _legacy_default_value(col_type)
-    ddl_value = "'" + str(value) + "'" if isinstance(value, str) else str(value)
-
-    if not settings.database_url.startswith("sqlite"):
-        await db.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} SET DEFAULT {ddl_value}"))
-        await db.commit()
-        return True
-
-    import re
-
-    rows = (await db.execute(text(
-        "SELECT name, sql FROM sqlite_master WHERE type='table' AND name=:n"
-    ), {"n": table})).fetchall()
-    if not rows or not rows[0][1]:
-        return False
-    create_sql = str(rows[0][1])
-
-    # 仅在目标列定义末尾（逗号 / 右括号前）插入 DEFAULT，避免破坏其它列定义
-    pattern = re.compile(
-        r'(?is)(["`\[]?' + re.escape(column) + r'["`\]]?\s+[^,]*?)(\s*,\s*|\s*\))'
-    )
-    rewritten, n = pattern.subn(r'\1 DEFAULT ' + ddl_value + r'\2', create_sql, count=1)
-    if n == 0:
-        return False
-
-    tmp = f"{table}__legacy_tmp"
-    tmp_sql = re.sub(
-        r'(?is)^\s*CREATE\s+TABLE\s+["`\[]?' + re.escape(table) + r'["`\]]?',
-        f'CREATE TABLE "{tmp}"', rewritten, count=1,
-    )
-    # 保留原表索引定义（DROP TABLE 会连带删除，重建后需重放）
-    index_rows = (await db.execute(text(
-        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=:n AND sql IS NOT NULL"
-    ), {"n": table})).fetchall()
-
-    await db.execute(text(tmp_sql))
-    await db.execute(text(f'INSERT INTO "{tmp}" SELECT * FROM "{table}"'))
-    await db.execute(text(f'DROP TABLE "{table}"'))
-    await db.execute(text(f'ALTER TABLE "{tmp}" RENAME TO "{table}"'))
-    for (idx_sql,) in index_rows:
-        try:
-            await db.execute(text(str(idx_sql)))
-        except Exception:  # 索引可能已随重建存在或与当前结构等价，忽略
-            pass
-    await db.commit()
-    return True
-
-
-async def _cleanup_legacy_notnull_columns(db: AsyncSession) -> int:
-    """清理「模型已删除、库中仍为 NOT NULL 且无默认值」的遗留列。
-
-    只遍历当前 ORM 已映射的表（`Base.metadata.tables`），已废弃的历史表
-    （team_agents 等）不在此列也不会被误判。返回成功清理的列数。
-    """
-    from app.persistence.database import Base
-
-    cleaned = 0
-    for table, model_table in list(Base.metadata.tables.items()):
-        try:
-            if not await _table_exists(db, table):
-                continue
-            model_cols = set(model_table.columns.keys())
-            for name, col_type, notnull, dflt in await _legacy_column_meta(db, table):
-                if name in model_cols or not notnull or dflt not in (None, ""):
-                    continue
-                dropped = False
-                try:
-                    await db.execute(text(f"ALTER TABLE {table} DROP COLUMN {name}"))
-                    await db.commit()
-                    dropped = True
-                    cleaned += 1
-                    logger.info("迁移: %s.%s 遗留 NOT NULL 列已删除", table, name)
-                except Exception as e:
-                    try:
-                        await db.rollback()
-                    except Exception:
-                        pass
-                    logger.warning(
-                        "迁移: %s.%s 遗留列删除失败(%s)，改用补默认值兜底", table, name, e,
-                    )
-                if dropped:
-                    continue
-                try:
-                    if await _add_legacy_column_default(db, table, name, col_type):
-                        cleaned += 1
-                        logger.info("迁移: %s.%s 遗留列已补默认值", table, name)
-                        continue
-                except Exception as e:
-                    try:
-                        await db.rollback()
-                    except Exception:
-                        pass
-                    logger.warning("迁移: %s.%s 遗留列补值失败: %s", table, name, e)
-                # 最后一道保险：登记给写入侧（ORM 可能忽略未映射列，仅作兜底）
-                value = _legacy_default_value(col_type)
-                _LEGACY_NOTNULL_DEFAULTS.setdefault(table, {})[name] = value
-                logger.warning("迁移: %s.%s 遗留 NOT NULL 列未能自动修复，已登记写入侧兜底", table, name)
-        except Exception as e:
-            logger.warning("迁移: 表 %s 遗留列检查失败(非阻塞): %s", table, e)
-            try:
-                await db.rollback()
-            except Exception:
-                pass
-    return cleaned
-
-
-_MEMORY_TABLE = "memory_entries"
-_MEMORY_TMP_TABLE = "memory_entries__nullable_tmp"
-
-
-def _retarget_index_sql(sql: str, source_table: str) -> str:
-    """把索引 DDL 里的表名换回主表（从临时表上取到的 DDL 指向旧表名）。"""
-    import re
-
-    return re.sub(
-        rf'(?is)(\bON\s+)["`\[]?{re.escape(source_table)}["`\]]?',
-        '\\1"memory_entries"', sql, count=1,
-    )
-
-
-async def _replay_memory_indexes(
-    db: AsyncSession, index_rows, *, source_table: str | None = None,
-) -> None:
-    """重放 memory_entries 的索引 DDL。
-
-    索引可能已随建表/换名自动重建、与当前结构等价，单条失败一律忽略；
-    `source_table` 非空时把 DDL 里的表名换回主表（恢复分支从临时表上取 DDL）。
-    """
-    for (idx_sql,) in index_rows:
-        stmt = str(idx_sql)
-        if source_table:
-            stmt = _retarget_index_sql(stmt, source_table)
-        try:
-            await db.execute(text(stmt))
-        except Exception:  # noqa: BLE001 — 索引重放不是数据完整性的一环
-            pass
-
-
-async def _restore_memory_entries_from_tmp(db: AsyncSession) -> bool:
-    """plan-549-2281：从「重建中断」的半态恢复 memory_entries。
-
-    `_memory_session_nullable` 的 SQLite 重建路径是「建临时表 → 拷贝 → DROP 主表 → RENAME」
-    四步。若在 DROP 之后、RENAME 之前崩溃（进程被杀 / 断电），主表已不存在而临时表持有
-    全部数据；旧实现在 `_table_exists` 上直接 return False，临时表既不恢复也不清理——
-    用户的记忆库等于静默丢掉，而且下一轮启动仍然读不到。
-
-    这里在存在性判定之前先把临时表接回主表并重放它的索引。幂等：主表存在或临时表
-    不存在时什么都不做（返回 False）。
-    """
-    if not settings.database_url.startswith("sqlite"):
-        return False
-    try:
-        if await _table_exists(db, _MEMORY_TABLE):
-            return False  # 主表在，无需恢复（也避免盖掉正常数据）
-        if not await _table_exists(db, _MEMORY_TMP_TABLE):
-            return False
-        index_rows = (await db.execute(text(
-            "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=:t AND sql IS NOT NULL"
-        ), {"t": _MEMORY_TMP_TABLE})).fetchall()
-        await db.execute(text(f'ALTER TABLE "{_MEMORY_TMP_TABLE}" RENAME TO "{_MEMORY_TABLE}"'))
-        await db.commit()
-        await _replay_memory_indexes(db, index_rows, source_table=_MEMORY_TMP_TABLE)
-        await db.commit()
-    except Exception as e:  # noqa: BLE001
-        try:
-            await db.rollback()
-        except Exception:
-            pass
-        logger.warning("迁移: memory_entries 半态恢复失败(非阻塞): %s", e)
-        return False
-    logger.warning(
-        "迁移: 检出记忆表重建中断的半态——已将临时表 %s 恢复为 %s 并重放索引（%d 条索引 DDL）",
-        _MEMORY_TMP_TABLE, _MEMORY_TABLE, len(index_rows),
-    )
-    return True
-
-
-async def _memory_session_nullable(db: AsyncSession) -> bool:
-    """plan-537-2256：去掉 memory_entries.session_id 的 NOT NULL（幂等）。
-
-    记忆的 session_id 只是「创建来源」，project/global 记忆是跨会话资产——
-    来源会话被永久删除时只应解除关联（外键 ON DELETE SET NULL），行本身必须保留。
-    SET NULL 的前提是列可空 + 外键带 ON DELETE 动作，而旧库两者都没有：
-    旧 DDL 是 `session_id BIGINT NOT NULL` + 表级 `FOREIGN KEY(...) REFERENCES sessions (id)`
-    （RESTRICT），直接删会话会因跨层记忆仍引用而被拒。SQLite 不支持事后改列/改外键，
-    故按「建新表 → 复制数据 → 换名 → 重放索引」重建，并在改写 DDL 时同时
-    去掉 NOT NULL、补上 ON DELETE SET NULL。非 SQLite 走 ALTER + 重建约束，失败只记 warning。
-    """
-    import re
-
-    # plan-549-2281：先尝试从「重建中断」的半态恢复（见 _restore_memory_entries_from_tmp）。
-    # 必须在 _table_exists 判定之前：半态下主表已不存在，旧实现在这里直接 return False，
-    # 临时表里的全部记忆既不恢复也不清理。
-    await _restore_memory_entries_from_tmp(db)
-
-    if not await _table_exists(db, "memory_entries"):
-        return False
-    meta = await _legacy_column_meta(db, "memory_entries")
-    target = next((m for m in meta if m[0] == "session_id"), None)
-    if target is None or not target[2]:
-        return False  # 列不存在或已可空：什么也不做（幂等）
-
-    if not settings.database_url.startswith("sqlite"):
-        try:
-            await db.execute(text(
-                "ALTER TABLE memory_entries ALTER COLUMN session_id DROP NOT NULL"))
-            await db.commit()
-            logger.info("迁移: memory_entries.session_id 已改为可空")
-        except Exception as e:
-            logger.warning("迁移: memory_entries.session_id 改可空失败(非阻塞): %s", e)
-            try:
-                await db.rollback()
-            except Exception:
-                pass
-            return False
-        # 外键若仍是 RESTRICT，删会话会被跨层记忆挡住——尽力改成 SET NULL
-        try:
-            names = [r[0] for r in (await db.execute(text(
-                "SELECT constraint_name FROM information_schema.table_constraints "
-                "WHERE table_name='memory_entries' AND constraint_type='FOREIGN KEY'"
-            ))).fetchall()]
-            for name in names:
-                cols = [r[0] for r in (await db.execute(text(
-                    "SELECT column_name FROM information_schema.key_column_usage "
-                    "WHERE table_name='memory_entries' AND constraint_name=:n"
-                ), {"n": name})).fetchall()]
-                if cols != ["session_id"]:
-                    continue
-                await db.execute(text(f'ALTER TABLE memory_entries DROP CONSTRAINT "{name}"'))
-                await db.execute(text(
-                    f'ALTER TABLE memory_entries ADD CONSTRAINT "{name}" '
-                    "FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE SET NULL"))
-            await db.commit()
-        except Exception as e:
-            logger.warning("迁移: memory_entries 外键改 SET NULL 失败(非阻塞): %s", e)
-            try:
-                await db.rollback()
-            except Exception:
-                pass
-        return True
-
-    rows = (await db.execute(text(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name='memory_entries'"
-    ))).fetchall()
-    create_sql = str(rows[0][0] or "") if rows else ""
-    if not create_sql:
-        return False
-
-    # 1) session_id 列定义：去 NOT NULL；若外键写在该列内（REFERENCES）则补 ON DELETE SET NULL
-    pattern = re.compile(r'(?is)(["`\[]?session_id["`\]]?\s+)([^,)]*)')
-
-    def _fix_column(m: "re.Match") -> str:
-        body = re.sub(r"(?is)\s+NOT\s+NULL", "", m.group(2))
-        if "references" in body.lower() and "on delete" not in body.lower():
-            body = re.sub(
-                r"(?is)(references\s+[\"`\[]?sessions[\"`\]]?\s*\([^)]*\))",
-                r"\1 ON DELETE SET NULL", body, count=1,
-            )
-        return m.group(1) + body
-
-    rewritten, n = pattern.subn(_fix_column, create_sql, count=1)
-    if n == 0:
-        logger.warning("迁移: 未能定位 memory_entries.session_id 列定义，跳过改可空")
-        return False
-
-    # 2) 表级外键约束：FOREIGN KEY(session_id) REFERENCES sessions (id) → 补 ON DELETE SET NULL
-    fk_pattern = re.compile(
-        r'(?is)(FOREIGN\s+KEY\s*\(\s*["`\[]?session_id["`\]]?\s*\)\s*'
-        r'REFERENCES\s+["`\[]?sessions["`\]]?\s*\([^)]*\))(\s+ON\s+DELETE\s+\w+)?'
-    )
-
-    def _fix_fk(m: "re.Match") -> str:
-        return m.group(1) + " ON DELETE SET NULL"
-
-    rewritten = fk_pattern.sub(_fix_fk, rewritten, count=1)
-
-    before = int((await db.execute(text("SELECT count(*) FROM memory_entries"))).scalar() or 0)
-    tmp = _MEMORY_TMP_TABLE
-    tmp_sql = re.sub(
-        r'(?is)^\s*CREATE\s+TABLE\s+["`\[]?memory_entries["`\]]?',
-        f'CREATE TABLE "{tmp}"', rewritten, count=1,
-    )
-    # DROP TABLE 会连带删索引，重建后重放
-    index_rows = (await db.execute(text(
-        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='memory_entries' AND sql IS NOT NULL"
-    ))).fetchall()
-    try:
-        await db.execute(text(f'DROP TABLE IF EXISTS "{tmp}"'))
-        await db.execute(text(tmp_sql))
-        await db.execute(text(f'INSERT INTO "{tmp}" SELECT * FROM "memory_entries"'))
-        after = int((await db.execute(text(f'SELECT count(*) FROM "{tmp}"'))).scalar() or 0)
-        if after != before:
-            # 绝不静默丢行：回滚后抛出，由调用方显式报错
-            raise RuntimeError(f"记忆表重建前后行数不一致：{before} → {after}")
-        await db.execute(text('DROP TABLE "memory_entries"'))
-        await db.execute(text(f'ALTER TABLE "{tmp}" RENAME TO "memory_entries"'))
-        await _replay_memory_indexes(db, index_rows)
-        await db.commit()
-    except Exception:
-        try:
-            await db.rollback()
-        except Exception:
-            pass
-        raise
-    logger.info("迁移: memory_entries 已重建，session_id 允许为空（%d 行）", before)
-    return True
-
-
-async def _memory_origin_not_null(db: AsyncSession) -> bool:
-    """plan-156-621 复盘修复：把 memory_entries.origin 收紧为 NOT NULL DEFAULT 'manual'（幂等）。
-
-    模型侧 `origin: Mapped[str]` 一直是隐式 NOT NULL，而迁移只加过可空的
-    `VARCHAR(16) DEFAULT 'manual'`：新建库由 create_all 建成 NOT NULL，升级库却是可空，
-    两份 schema 不一致，不经 ORM 的直插会落下 NULL（读取侧靠 `or "manual"` 兜底才没暴露）。
-
-    顺序固定为「先回填、后收紧」，绝不丢行：NULL 行一律回填成 'manual'，再做约束检查。
-    SQLite 不支持 ALTER COLUMN SET NOT NULL，按 `_memory_session_nullable` 同一套四步协议
-    重建（建临时表 → 拷数据 → 行数校验 → DROP + RENAME → 重放索引）；行数不一致立即回滚
-    并抛出，由调用方显式报错。列不存在、或已是 NOT NULL 时什么都不做。
-    """
-    import re
-
-    # 上一次重建若在 DROP 之后中断，先把临时表接回主表（与 session_id 改可空共用同一自救逻辑）
-    await _restore_memory_entries_from_tmp(db)
-
-    if not await _table_exists(db, _MEMORY_TABLE):
-        return False
-    meta = await _legacy_column_meta(db, _MEMORY_TABLE)
-    target = next((m for m in meta if m[0] == "origin"), None)
-    if target is None or target[2]:
-        # 列不存在（由 _MIGRATIONS 补，补的时候已带 NOT NULL）或已收紧：幂等返回
-        return False
-
-    if not settings.database_url.startswith("sqlite"):
-        try:
-            await db.execute(text(
-                "UPDATE memory_entries SET origin = 'manual' WHERE origin IS NULL"))
-            await db.execute(text(
-                "ALTER TABLE memory_entries ALTER COLUMN origin SET DEFAULT 'manual'"))
-            await db.execute(text(
-                "ALTER TABLE memory_entries ALTER COLUMN origin SET NOT NULL"))
-            await db.commit()
-            logger.info("迁移: memory_entries.origin 已收紧为 NOT NULL DEFAULT 'manual'")
-        except Exception as e:
-            logger.warning("迁移: memory_entries.origin 收紧失败(非阻塞): %s", e)
-            try:
-                await db.rollback()
-            except Exception:
-                pass
-            return False
-        return True
-
-    rows = (await db.execute(text(
-        f"SELECT sql FROM sqlite_master WHERE type='table' AND name='{_MEMORY_TABLE}'"
-    ))).fetchall()
-    create_sql = str(rows[0][0] or "") if rows else ""
-    if not create_sql:
-        return False
-
-    # 1) 定位 origin 列定义并补 NOT NULL（缺 DEFAULT 时一并补上）。
-    # 模式里用 (?:\([^)]*\)|[^,()])* 才能整体跳过 VARCHAR(16) 这类带括号的类型，
-    # 既有的 session_id 改写只用 [^,)]* 是因为它是无括号的 BIGINT。
-    pattern = re.compile(r'(?is)(["`\[]?origin["`\]]?\s+)((?:\([^)]*\)|[^,()])*)')
-
-    def _fix_column(m: "re.Match") -> str:
-        body = m.group(2)
-        if not re.search(r"(?is)\bdefault\b", body):
-            body = f"{body} DEFAULT 'manual'"
-        if not re.search(r"(?is)\bnot\s+null\b", body):
-            body = f"{body} NOT NULL"
-        return m.group(1) + body
-
-    rewritten, n = pattern.subn(_fix_column, create_sql, count=1)
-    if n == 0:
-        logger.warning("迁移: 未能定位 memory_entries.origin 列定义，跳过收紧约束")
-        return False
-
-    before = int((await db.execute(text(f"SELECT count(*) FROM {_MEMORY_TABLE}"))).scalar() or 0)
-    tmp = _MEMORY_TMP_TABLE
-    tmp_sql = re.sub(
-        rf'(?is)^\s*CREATE\s+TABLE\s+["`\[]?{_MEMORY_TABLE}["`\]]?',
-        f'CREATE TABLE "{tmp}"', rewritten, count=1,
-    )
-    # DROP TABLE 会连带删索引，重建后重放
-    index_rows = (await db.execute(text(
-        f"SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='{_MEMORY_TABLE}' "
-        "AND sql IS NOT NULL"
-    ))).fetchall()
-    try:
-        await db.execute(text(f'DROP TABLE IF EXISTS "{tmp}"'))
-        await db.execute(text(
-            f"UPDATE {_MEMORY_TABLE} SET origin = 'manual' WHERE origin IS NULL"))
-        await db.execute(text(tmp_sql))
-        await db.execute(text(f'INSERT INTO "{tmp}" SELECT * FROM "{_MEMORY_TABLE}"'))
-        after = int((await db.execute(text(f'SELECT count(*) FROM "{tmp}"'))).scalar() or 0)
-        if after != before:
-            # 绝不静默丢行：回滚后抛出，由调用方显式报错
-            raise RuntimeError(f"记忆表重建前后行数不一致：{before} → {after}")
-        await db.execute(text(f'DROP TABLE "{_MEMORY_TABLE}"'))
-        await db.execute(text(f'ALTER TABLE "{tmp}" RENAME TO "{_MEMORY_TABLE}"'))
-        await _replay_memory_indexes(db, index_rows)
-        await db.commit()
-    except Exception:
-        try:
-            await db.rollback()
-        except Exception:
-            pass
-        raise
-    logger.info("迁移: memory_entries.origin 已收紧为 NOT NULL DEFAULT 'manual'（%d 行）", before)
-    return True
-
-
-# (索引名, 表名, 列)。create_all 不会给已存在的表补索引，这里幂等补建。
-_INDEXES: list[tuple[str, str, str]] = [
-    ("idx_messages_window", "messages", "session_id, thread_id, deleted, id"),
-    # plan-20261021-usage-update：调用记录表按时间倒序分页，数万行时没有索引会每页全表排序
-    ("ix_usage_records_created_at", "usage_records", "created_at"),
-    # plan-771-3177：浏览器书签与历史查询索引
-    ("ix_browser_bookmarks_url", "browser_bookmarks", "url"),
-    ("ix_browser_bookmarks_folder", "browser_bookmarks", "folder"),
-    ("ix_browser_history_last_visited_at", "browser_history", "last_visited_at"),
-]
-
-
-async def _ensure_indexes(db: AsyncSession) -> None:
-    for name, table, columns in _INDEXES:
-        try:
-            if not await _table_exists(db, table):
-                continue
-            await db.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})"))
-            await db.commit()
-        except Exception as e:
-            logger.warning("迁移: 索引 %s 创建失败(非阻塞): %s", name, e)
-            try:
-                await db.rollback()
-            except Exception:
-                pass
-
-
 async def ensure_message_revision(db: AsyncSession) -> None:
     """plan-20261101-performance：数据库触发器覆盖 ORM、原生 SQL 和回滚恢复等所有改写入口。"""
     if db.bind.dialect.name == "sqlite":
@@ -760,16 +255,20 @@ async def run_migrations(db: AsyncSession) -> dict:
     migrated = 0
     skipped = 0
     errors = 0
+    catalog = await sqlite_catalog(db)
     for table, column, ddl in _MIGRATIONS:
         try:
-            if not await _table_exists(db, table):
-                skipped += 1
-                continue
-            if await _column_exists(db, table, column):
+            if catalog is not None:
+                if table not in catalog or column in catalog[table]:
+                    skipped += 1
+                    continue
+            elif not await _table_exists(db, table) or await _column_exists(db, table, column):
                 skipped += 1
                 continue
             await db.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
             await db.commit()
+            if catalog is not None:
+                catalog[table].add(column)
             migrated += 1
             logger.info("迁移: %s.%s 已添加", table, column)
         except Exception as e:
@@ -789,13 +288,15 @@ async def run_migrations(db: AsyncSession) -> dict:
             await db.execute(text("ALTER TABLE subagent_profiles ALTER COLUMN system_prompt TYPE TEXT"))
             await db.commit()
     await _ensure_indexes(db)
-    await ensure_message_revision(db)
+    # 独立旧表或恢复夹具可能尚未注册消息模块；完整建库时仍严格创建触发器。
+    if catalog is None or "messages" in catalog or "sessions" in catalog:
+        await ensure_message_revision(db)
 
     # plan-278-1391: 清理模型已删除、库中仍为 NOT NULL 且无默认值的遗留列。
     # 根因：旧版 sessions.plan_restore_after_turn 为 NOT NULL 无默认值，新代码不带该列
     # 插入 → NOT NULL constraint failed（升级后新建会话/发消息必失败）。
     try:
-        await _cleanup_legacy_notnull_columns(db)
+        await _cleanup_legacy_notnull_columns(db, catalog)
     except Exception as e:
         logger.warning("遗留 NOT NULL 列清理失败(非阻塞): %s", e)
         try:
@@ -893,7 +394,8 @@ async def run_migrations(db: AsyncSession) -> dict:
         except Exception:
             pass
 
-    await _migrate_ta3_080(db)
+    if catalog is None or "providers" in catalog:
+        await _migrate_ta3_080(db)
 
     if migrated:
         logger.info("数据库迁移完成: 新增 %d 列, 跳过 %d, 失败 %d", migrated, skipped, errors)

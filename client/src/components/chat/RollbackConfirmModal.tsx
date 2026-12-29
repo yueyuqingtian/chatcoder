@@ -76,10 +76,21 @@ function FileDiff({ file }: { file: RollbackPreviewFile }) {
   );
 }
 
+function readLines(file: RollbackPreviewFile) { return {before:file.before,after:file.after}; }
+
 export function RollbackConfirmModal() {
   const pending = useChatStore((s) => s.rollbackPending);
   const confirmRollback = useChatStore((s) => s.confirmRollback);
   const cancelRollback = useChatStore((s) => s.cancelRollback);
+  return <RollbackDialog pending={pending} confirmRollback={confirmRollback} cancelRollback={cancelRollback}/>;
+}
+type Chat=ReturnType<typeof useChatStore.getState>;
+export function RollbackDialog({label="回滚确认",pending,confirmRollback,cancelRollback}:{
+  label?:string;
+  pending:Chat["rollbackPending"];
+  confirmRollback:Chat["confirmRollback"];
+  cancelRollback:Chat["cancelRollback"];
+}){
   const [confirming, setConfirming] = useState(false);
 
   const files = pending?.files ?? [];
@@ -103,7 +114,7 @@ export function RollbackConfirmModal() {
 
   return (
     <Dialog open={pending != null} onClose={confirming ? () => {} : cancelRollback}
-      title="回滚确认" width={640}
+      title={label} width={640}
       footer={<>
         <Button variant="secondary" disabled={confirming} onClick={cancelRollback}>取消</Button>
         <Button variant="danger" loading={confirming} onClick={() => void run()}>
@@ -113,7 +124,7 @@ export function RollbackConfirmModal() {
     >
       <p className="rb-impact">{impact}。</p>
       {hasConflict && safeCount > 0 && <p className="rb-kept-note">{kept.length} 个文件将保留当前内容。</p>}
-      <RollbackFileGroups key={pending?.turnId ?? "closed"} files={files} renderDetail={(file) => <FileDiff file={file} />} />
+      <RollbackFileGroups key={pending?.turnId ?? "closed"} files={files} read={readLines} renderDetail={(file) => <FileDiff file={file} />} />
     </Dialog>
   );
 }

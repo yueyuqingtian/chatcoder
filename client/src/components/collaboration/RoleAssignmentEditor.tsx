@@ -1,9 +1,11 @@
 /** plan-20261213-collab-v2：新建会话与会话内共用的多 Agent 角色分工配置矩阵。 */
+import { legacyRoom } from "../../plugins/RoomRolesBridge";
+import { AssignmentPort } from "../../plugins/RoomRolesCatalog";
 import { useEffect, useState } from "react";
 import { Button, Select, Switch, Tooltip } from "../ui";
 import { Avatar, icon } from "./Common";
 import { names, type Agent, type CollabRole, type RolesConfig } from "./model";
-import { RoleBadge, RoleEditDialog } from "./RoleManagerPanel";
+import { RoleBadge, RoleEditDialog, RoleSyncIssue } from "./RoleManagerPanel";
 import { useBot } from "./store";
 
 type Props = {
@@ -32,6 +34,8 @@ export function RoleAssignmentEditor({ agents: activeAgents, value, onChange, co
           ? roleOwners.planner
           : activeAgents[0] ?? "");
 
+  if (plannerAgent && roles.some(role => role.key === "planner")) roleOwners.planner = plannerAgent;
+
   function setPlanner(nextPlanner: Agent) {
     const nextOwners = { ...roleOwners };
     nextOwners.planner = nextPlanner;
@@ -43,6 +47,7 @@ export function RoleAssignmentEditor({ agents: activeAgents, value, onChange, co
   }
 
   function setOwner(roleKey: string, owner: Agent | "") {
+    if (roleKey === "planner" && !owner) return;
     const nextOwners = { ...roleOwners };
     if (!owner) {
       delete nextOwners[roleKey];
@@ -60,7 +65,8 @@ export function RoleAssignmentEditor({ agents: activeAgents, value, onChange, co
 
   function autoAssignDefaults() {
     if (!activeAgents.length) return;
-    const nextOwners: Partial<Record<string, Agent>> = {};
+    // 推荐仅重排内置分工，不能一并撤掉用户已经选过的自定义负责人。
+    const nextOwners: Partial<Record<string, Agent>> = { ...roleOwners };
     const first = activeAgents[0];
     const second = activeAgents[1] ?? first;
     const third = activeAgents[2] ?? second;
@@ -84,15 +90,22 @@ export function RoleAssignmentEditor({ agents: activeAgents, value, onChange, co
 
   return (
     <div className={compact ? "co-acct-wrap" : "co-assign-card"}>
+      <RoleSyncIssue />
+      {!legacyRoom()?(
+        <AssignmentPort agents={activeAgents} planner={plannerAgent} roles={roles} owners={roleOwners}
+          autoReview={value.auto_review??true} recommend={autoAssignDefaults}
+          create={()=>setAddOpen(true)} lead={setPlanner} assign={setOwner}
+          review={checked=>onChange({...value,auto_review:checked})}/>
+      ):<>
       <div className="co-assign-head">
         <div className="co-assign-head-meta">
-          <strong>角色与职责分工</strong>
-          <small>指定由谁负责规划、前端、后端、审查或自定义角色；同一成员可身兼多个角色。</small>
+          <strong>分配角色</strong>
+          <small>一人可兼任多项。选择名字即可更换负责人。</small>
         </div>
         <div className="co-acct-toolbar-ops">
           {activeAgents.length >= 2 && (
             <Button size="xs" variant="ghost" icon={icon("highlight", 12)} onClick={autoAssignDefaults}>
-              智能推荐分工
+              推荐分工
             </Button>
           )}
           <Button size="xs" variant="outline" icon={icon("plus", 12)} onClick={() => setAddOpen(true)}>
@@ -116,6 +129,7 @@ export function RoleAssignmentEditor({ agents: activeAgents, value, onChange, co
             <span style={{ fontSize: "var(--fs-xs)", color: "var(--text-2)" }}>审查自动返工</span>
           </Tooltip>
           <Switch
+            aria-label="审查自动返工"
             checked={value.auto_review ?? true}
             onChange={(checked) => onChange({ ...value, auto_review: checked })}
           />
@@ -136,7 +150,7 @@ export function RoleAssignmentEditor({ agents: activeAgents, value, onChange, co
                 </Tooltip>
               </div>
               <div className="co-assign-owners" role="group" aria-label={`${role.name} 负责人`}>
-                <Button
+                {role.key !== "planner" && <Button
                   type="button"
                   size="xs"
                   variant={currentOwner === "" ? "subtle" : "ghost"}
@@ -144,7 +158,7 @@ export function RoleAssignmentEditor({ agents: activeAgents, value, onChange, co
                   onClick={() => setOwner(role.key, "")}
                 >
                   不指定
-                </Button>
+                </Button>}
                 {activeAgents.map((agent) => {
                   const selected = currentOwner === agent;
                   return (
@@ -154,7 +168,8 @@ export function RoleAssignmentEditor({ agents: activeAgents, value, onChange, co
                       size="xs"
                       variant={selected ? "subtle" : "ghost"}
                       aria-pressed={selected}
-                      onClick={() => setOwner(role.key, selected ? "" : agent)}
+                      aria-label={names[agent]}
+                      onClick={() => setOwner(role.key, selected && role.key !== "planner" ? "" : agent)}
                     >
                       <Avatar agent={agent} size={14} />
                       <span>{names[agent]}</span>
@@ -167,11 +182,11 @@ export function RoleAssignmentEditor({ agents: activeAgents, value, onChange, co
         })}
       </div>
 
+      </>}
       <RoleEditDialog
         open={addOpen}
         onClose={() => setAddOpen(false)}
         onSaved={(created) => {
-          void loadRoles();
           if (activeAgents[0]) {
             setOwner(created.key, activeAgents[0]);
           }

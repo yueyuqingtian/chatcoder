@@ -1,3 +1,4 @@
+import { SuggestionView,legacyCards } from "../../plugins/MessageCardNotices";
 /** 后续任务建议卡片（plan-156-619 S10 · plan-549-2281 改为主会话内执行）。
  *
  * 展示位置：消息流底部（`MessageFlow` 的 trailingNode），只在最新一轮之后出现。
@@ -72,6 +73,10 @@ export const SuggestionCard = memo(function SuggestionCard() {
     }
   };
 
+  if(!legacyCards())return <SuggestionView view={{
+    title:suggestion.title,summary:suggestion.summary,steps,limit:MAX_VISIBLE_STEPS,expanded,toggle:()=>setExpanded(open=>!open),
+    busy,locked:currentSessionId==null,error,accept:()=>void onAccept(),cancel:()=>void dismissSuggestion(),
+  }}/>;
   return (
     <div className="sg-card" role="region" aria-label="后续任务建议">
       <div className="sg-body">

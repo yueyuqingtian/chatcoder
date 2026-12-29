@@ -1,9 +1,7 @@
-/** v19 插件化架构：统一组件/插件注册中心。
- * 「一切都是组件/插件」：侧栏、标题栏、消息流、输入框、右面板、思考块、工具树、子代理卡片
- * 均注册为 slot 插件；用户可在设置页「插件」中像拼积木一样替换任一 slot 的生效组件，
- * 也可通过外挂插件协议（~/.chatcoder/plugins）注入自定义组件替换系统组件。
- */
-import { useSyncExternalStore, type ComponentType } from "react";
+/** 工作台兼容插槽：只接收编译期审核的组件，磁盘清单只读展示。 */
+import { useCallback, useSyncExternalStore, type ComponentType } from "react";
+import { desktop } from "../../../frontend/src/core/slots";
+import { createChoices } from "../../../frontend/src/core/choicePlugins";
 
 export type SlotId =
   | "sidebar"
@@ -35,111 +33,70 @@ export interface PluginDescriptor {
 
 const STORAGE_KEY = "chatcoder.plugin-overrides";
 
-/** slot -> 插件列表 */
-const pluginsBySlot = new Map<SlotId, PluginDescriptor[]>();
-/** slot -> 生效插件 id */
-const activeBySlot = new Map<SlotId, string>();
-/** 内置默认插件 id（slot -> id） */
-const builtinBySlot = new Map<SlotId, string>();
+const choices = createChoices<PluginDescriptor>(desktop);
+if (import.meta.hot) import.meta.hot.dispose(choices.dispose);
 
-function loadOverrides(): Record<string, string> {
+function loadOverrides(): Record<string, unknown> | null {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") as Record<string, string>;
-  } catch {
-    return {};
-  }
-}
-function saveOverrides() {
-  const obj: Record<string, string> = {};
-  for (const [slot, id] of activeBySlot) {
-    if (builtinBySlot.get(slot) !== id) obj[slot] = id;
-  }
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(obj)); } catch { /* ignore */ }
+    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch { return null; }
 }
 
-let _version = 0;
-const _listeners = new Set<() => void>();
-function _emit() {
-  _version++;
-  for (const l of _listeners) l();
-}
-export function subscribeRegistry(l: () => void): () => void {
-  _listeners.add(l);
-  return () => { _listeners.delete(l); };
-}
-export function registryVersion(): number {
-  return _version;
+export function storedChoice(slot: SlotId): string | undefined {
+  const id = loadOverrides()?.[slot];
+  return typeof id === "string" ? id : undefined;
 }
 
-export function registerPlugin(desc: PluginDescriptor): void {
-  const list = pluginsBySlot.get(desc.slot) ?? [];
-  if (!list.some((p) => p.id === desc.id)) list.push(desc);
-  pluginsBySlot.set(desc.slot, list);
-  if (desc.builtin) {
-    builtinBySlot.set(desc.slot, desc.id);
-    if (!activeBySlot.has(desc.slot)) activeBySlot.set(desc.slot, desc.id);
-  }
-  _emit();
+/** 按插槽合并，保留未迁移插件、未来版本键和其他窗口的新偏好。不覆盖解析失败的存档。 */
+function saveChoice(slot: SlotId): boolean {
+  const obj = loadOverrides();
+  if (!obj) return false;
+  const active = choices.read(slot);
+  if (active && !active.builtin) obj[slot] = active.id;
+  else delete obj[slot];
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+    return true;
+  } catch { return false; }
 }
 
-export function listPlugins(): PluginDescriptor[] {
-  const out: PluginDescriptor[] = [];
-  for (const list of pluginsBySlot.values()) out.push(...list);
-  return out;
-}
+export const subscribeRegistry = choices.subscribe;
+export const registryVersion = choices.version;
+export const registerPlugin = choices.register;
+export const listPlugins = choices.all;
+export const listSlotPlugins = choices.choices;
+export const getActivePlugin = choices.read;
 
-export function listSlotPlugins(slot: SlotId): PluginDescriptor[] {
-  return pluginsBySlot.get(slot) ?? [];
-}
-
-export function getActivePlugin(slot: SlotId): PluginDescriptor | null {
-  const list = pluginsBySlot.get(slot) ?? [];
-  const id = activeBySlot.get(slot);
-  return list.find((p) => p.id === id) ?? list.find((p) => p.builtin) ?? null;
-}
-
-export function replaceSlot(slot: SlotId, pluginId: string): void {
-  const list = pluginsBySlot.get(slot) ?? [];
-  if (!list.some((p) => p.id === pluginId)) return;
-  activeBySlot.set(slot, pluginId);
-  saveOverrides();
-  _emit();
+export function replaceSlot(slot: SlotId, pluginId: string): boolean {
+  return desktop.slots.batch(() => choices.select(slot, pluginId) && saveChoice(slot));
 }
 
 export function resetSlot(slot: SlotId): void {
-  const builtin = builtinBySlot.get(slot);
-  if (builtin) activeBySlot.set(slot, builtin);
-  saveOverrides();
-  _emit();
+  const builtin = choices.choices(slot).find(entry=>entry.builtin);
+  if (builtin) replaceSlot(slot, builtin.id);
 }
 
-export function unregisterExternal(pluginId: string): void {
-  for (const [slot, list] of pluginsBySlot) {
-    const next = list.filter((p) => p.id !== pluginId || p.builtin);
-    pluginsBySlot.set(slot, next);
-    if (activeBySlot.get(slot) === pluginId) {
-      activeBySlot.set(slot, builtinBySlot.get(slot) ?? (next[0]?.id ?? ""));
-    }
-  }
-  saveOverrides();
-  _emit();
-}
+/** 临时卸载回退到内置；保留用户存储的首选项供将来恢复。 */
+export const unregisterExternal = choices.remove;
 
-/** 启动时应用持久化替换 */
 export function applyStoredOverrides(): void {
   const overrides = loadOverrides();
-  for (const [slot, id] of Object.entries(overrides)) {
-    const list = pluginsBySlot.get(slot as SlotId) ?? [];
-    if (list.some((p) => p.id === id)) activeBySlot.set(slot as SlotId, id);
-  }
-  _emit();
+  desktop.slots.batch(() => {
+    for (const [slot,id] of Object.entries(overrides ?? {}))
+      if (typeof id === "string") choices.select(slot as SlotId,id);
+  });
+}
+
+export function useActivePlugin(slot: SlotId) {
+  const listen = useCallback((fn: () => void) => choices.observe(slot,fn), [slot]);
+  return useSyncExternalStore(listen, () => choices.read(slot));
 }
 
 /** 渲染某 slot 当前生效组件（内置默认 or 用户替换） */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function PluginSlot<P = any>({ slot, ...props }: P & { slot: SlotId }) {
-  useSyncExternalStore(subscribeRegistry, registryVersion);
-  const active = getActivePlugin(slot);
+  const active = useActivePlugin(slot);
   if (!active) return null;
   const C = active.component;
   return <C {...(props as object)} />;

@@ -37,6 +37,9 @@ const FROM_TA3: Record<string, string> = {
   ResumeWorkflow: "resume_workflow", CancelWorkflow: "cancel_workflow", AmendWorkflow: "amend_workflow",
   DecideWorkflow: "decide_workflow", RequestWriteScope: "request_write_scope", ReportToLeader: "report_to_leader",
   PresentUi: "present_ui",
+  bash: "terminal_exec", shell: "terminal_exec", run_command: "terminal_exec",
+  execute_command: "terminal_exec", exec_command: "terminal_exec",
+  grep: "fs_grep", multi_edit: "multi_file_edit",
 };
 
 /** 把任意来源的工具名归一为真实执行名（未知名原样返回） */
@@ -56,6 +59,7 @@ export const TOOL_VERBS: Record<string, string> = {
   apply_patch: "已编辑",
   fs_list: "已列出",
   fs_grep: "已搜索",
+  glob_files: "已查找文件",
   codebase_search: "已检索代码",
   symbol_search: "已检索符号",
   // plan-549-2281：新增的功能地图查询与符号索引导入，此前缺中文动词，
@@ -179,6 +183,7 @@ const TOOL_LABELS: Record<string, [string, string?]> = {
   apply_patch: ["编辑"],
   fs_list: ["列出", "目录"],
   fs_grep: ["搜索"],
+  glob_files: ["查找"],
   codebase_search: ["检索", "代码"],
   symbol_search: ["符号"],
   feature_lookup: ["查询", "功能地图"],

@@ -254,11 +254,13 @@ def test_rules_reminder_semantics():
 
 
 def test_reminder_interval_settings_exist():
-    """重申间隔配置存在且为正数默认值（0 会静默禁用整个机制）。"""
-    from app.core.config import settings
+    """默认按需纠偏、每 20 步重申规则；显式配置仍可开启逐步语言提醒。"""
+    from app.core.config import Settings
 
-    assert settings.language_reminder_interval == 1
-    assert settings.rules_reminder_interval > 0
+    assert Settings.model_fields["language_reminder_interval"].default == 0
+    assert Settings.model_fields["rules_reminder_interval"].default == 20
+    custom = Settings(_env_file=None, language_reminder_interval=1, rules_reminder_interval=4)
+    assert (custom.language_reminder_interval, custom.rules_reminder_interval) == (1, 4)
 
 
 def test_rule_language_priority():

@@ -17,7 +17,7 @@ SERVER_DIR = Path(SPECPATH).resolve()
 # 打包产物运行时 pydantic-settings 自动从环境变量 / 工作目录 .env 读取配置，
 # 未配置默认模型时用户在应用设置中添加 BYOK 模型即可。
 datas = [
-    (str(SERVER_DIR.parent / ".env.example"), ".env.example"),
+    # plan-20261216-native-qa：示例配置也不属于运行资源，避免额外目录误入打包链。
     # plan-282-1441（#6）：内置插件目录。plugin_service 按
     # `Path(__file__).parent.parent / "data" / "plugin_catalog.json"` 读取，
     # 不打进产物则打包版的市场页会空空如也（源码运行正常、打包后失效）。
@@ -37,7 +37,11 @@ datas = [
 # 但正式发布走 build-release.ps1，那里有硬性守门。
 _BROWSERS_STAGING = SERVER_DIR / "vendor" / "ms-playwright"
 if _BROWSERS_STAGING.is_dir():
-    datas.append((str(_BROWSERS_STAGING), "ms-playwright"))
+    # 仅分发浏览器本体；.links 是安装机的本地绑定元数据，不能随包转移。
+    for entry in sorted(_BROWSERS_STAGING.iterdir()):
+        if entry.name != ".links":
+            dest = f"ms-playwright/{entry.name}" if entry.is_dir() else "ms-playwright"
+            datas.append((str(entry), dest))
 else:
     print(
         "[chatcoder-server.spec] 警告: 未找到 %s，产物将不含内置浏览器；"

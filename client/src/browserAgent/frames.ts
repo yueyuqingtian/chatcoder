@@ -121,6 +121,15 @@ export function hostSleep(ms: number): Promise<void> {
   return new Promise<void>((r) => window.setTimeout(r, ms));
 }
 
+/** 给 Promise 加超时（毫秒）；超时抛 msg 错误。
+ *  与 hostSleep 同放在本模块：frames 不依赖 React / zustand，纯 Vue 侧（frontend 的 browserHost）可安全复用。 */
+export function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = window.setTimeout(() => reject(new Error(msg)), ms);
+    p.then((v) => { window.clearTimeout(t); resolve(v); }, (e) => { window.clearTimeout(t); reject(e); });
+  });
+}
+
 /** 等待某标签的 webview 挂载并就绪；超时返回 null（调用方给出可读错误）。 */
 export function waitFrameReady(sid: string, tabId: string, timeoutMs: number): Promise<FrameRecord | null> {
   const key = frameKey(sid, tabId);

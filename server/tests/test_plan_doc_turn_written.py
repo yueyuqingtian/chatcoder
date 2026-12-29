@@ -20,16 +20,14 @@ from app.orchestration.engine import (
     _turn_written_plan_docs,
 )
 from app.persistence import models  # noqa: F401  （确保全部模型注册进 Base.metadata）
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models.rollback import RollbackWrite
 
 
 @pytest.fixture
 async def plan_db(tmp_path):
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/plan_doc.db"
+    db_url = f"sqlite+aiosqlite:///{empty_database(tmp_path, 'plan_doc.db')}"
     _engine = create_async_engine(db_url)
-    async with _engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(_engine, expire_on_commit=False)
     async with factory() as session:
         yield session

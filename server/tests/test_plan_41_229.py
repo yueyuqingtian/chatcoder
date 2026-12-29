@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.gateway import ws as ws_mod
 from app.gateway.routers.sessions import update_session
 from app.gateway.schemas import SessionUpdate
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models import Turn  # noqa: F401 注册全部模型到 Base.metadata
 from app.persistence.models.message import Message
 from app.persistence.models.message import Session as SessionModel
@@ -24,10 +24,8 @@ from app.services import session_service
 @pytest.fixture
 async def db_env(tmp_path):
     """临时文件库 + 同源写引擎（create_message 经 run_write_locked 独立连接写入）。"""
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/plan41229.db"
+    db_url = f"sqlite+aiosqlite:///{empty_database(tmp_path, 'plan41229.db')}"
     eng = create_async_engine(db_url)
-    async with eng.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     from app.persistence import write_engine as _we
     _we.configure(db_url, foreign_keys=False)
     factory = async_sessionmaker(eng, expire_on_commit=False)

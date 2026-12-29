@@ -56,7 +56,9 @@
   background: var(--bg-panel); border-bottom: 1px solid var(--border-light);
 }
 .co-wb-sticky.co-row { display: flex; gap: 4px; }
-.co-wb-sticky.co-row > .ui-input-wrap { flex: 1; }
+.co-wb-sticky.co-row > .ui-input-wrap, .co-wb-query > .ui-input-wrap { flex: 1; min-width: 0; }
+.co-wb[data-tab="activity"] .co-wb-scroll:has(.co-wb-sticky nav) { scroll-padding-top: 148px; }
+.co-wb[data-tab="history"] .co-wb-scroll:has(.co-wb-sticky nav) { scroll-padding-top: 98px; }
 .co-wb-sticky .ui-input-wrap { min-height: max(var(--ctl-h-md), 2em); }
 .co-wb-sticky .ui-input { min-width: 0; line-height: var(--wb-line); font-size: var(--fs-label); }
 .co-wb-sec-head {

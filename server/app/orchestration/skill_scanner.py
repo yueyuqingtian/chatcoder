@@ -631,13 +631,24 @@ async def clone_skill_repo(url: str, dest_dir: str) -> dict:
     dest = Path(dest_dir)
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.is_dir():
+        # 首次浅克隆后增量取回共同基点以上的新提交。再次限定 depth=1 会切断
+        # 父子关系，即使正常快进也可能报 unrelated histories。绝不重写本地提交。
+        meta = dest / ".git"
+        if dest.is_symlink() or not meta.is_dir() or meta.is_symlink():
+            return {"ok": False, "error": "该目录不是本机 Git 缓存，请核对后再同步", "dir": str(dest)}
+        state = await asyncio.to_thread(
+            subprocess.run, ["git", "--no-optional-locks", "status", "--porcelain", "-z"],
+            cwd=str(dest), capture_output=True,
+        )
+        if state.returncode or state.stdout:
+            return {"ok": False, "error": "仓库存在本地修改或状态异常，未覆盖原资料", "dir": str(dest)}
         r = await asyncio.to_thread(
-            subprocess.run, ["git", "pull", "--rebase", "--depth", "1"],
-            cwd=str(dest), capture_output=True, text=True,
+            subprocess.run, ["git", "pull", "--no-rebase", "--ff-only", "--no-recurse-submodules"],
+            cwd=str(dest), capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
     else:
         r = await asyncio.to_thread(
-            subprocess.run, ["git", "clone", "--depth", "1", url, str(dest)],
+            subprocess.run, ["git", "clone", "--depth", "1", "--no-recurse-submodules", "--", url, str(dest)],
             capture_output=True, text=True,
         )
     if r.returncode != 0:

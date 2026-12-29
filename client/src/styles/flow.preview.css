@@ -1,0 +1,689 @@
+/* 大窗预览弹窗（交互预览 / Mermaid 流程图共用）：贴近项目圆角、面板层级与充裕视口占比 */
+.ui-dialog-content.iui-modal-dialog {
+  width: min(var(--ui-dialog-w, 1400px), 94vw);
+  height: min(90vh, 920px);
+  max-height: 92vh;
+  background: var(--bg-panel);
+}
+.ui-dialog-content.iui-modal-dialog .ui-dialog-head {
+  padding: 12px 16px 12px 20px;
+  align-items: center;
+  background: var(--color-card);
+  border-bottom: 1px solid var(--border);
+}
+.ui-dialog-content.iui-modal-dialog .ui-dialog-title {
+  font-size: 14px;
+  line-height: 1.35;
+}
+.ui-dialog-content.iui-modal-dialog .ui-dialog-subtitle {
+  margin-top: 2px;
+  max-width: min(720px, 60vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-dialog-content.iui-modal-dialog .ui-dialog-footer {
+  padding: 10px 18px;
+  background: var(--color-card);
+  border-top: 1px solid var(--border);
+}
+.iui-modal-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.iui-modal-kind {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.iui-modal-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.iui-modal-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.iui-modal-body {
+  padding: 12px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  background: var(--bg-panel);
+}
+.iui-modal-tabs {
+  display: flex;
+  align-items: center;
+  padding: 2px 0;
+  flex-shrink: 0;
+}
+.iui-modal-stage {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.iui-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.iui-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.iui-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--dur-1) var(--ease-standard), color var(--dur-1) var(--ease-standard);
+}
+.iui-seg-btn:hover { color: var(--text-1); }
+.iui-seg-btn.is-active {
+  background: var(--color-card);
+  color: var(--text-strong, var(--text-1));
+  box-shadow: var(--shadow-xs);
+}
+
+.md-code-action-btn.is-active {
+  background: var(--bg-active);
+  color: var(--text-1);
+}
+
+/* Mermaid 流程图无框画布：透明底直接落于 --bg-panel，弹窗内保留边框 */
+.mmd-seamless { margin: 14px 0; }
+.mmd-stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 10px 0;
+  overflow: auto;
+  background: transparent;
+  min-height: 88px;
+}
+.mmd-stage-modal {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 18px 16px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.mmd-svg-inner {
+  display: inline-flex;
+  justify-content: center;
+  transform-origin: center center;
+  transition: transform var(--dur-1) var(--ease-standard);
+}
+.mmd-svg-inner svg {
+  max-width: 100%;
+  height: auto;
+  background: transparent !important;
+}
+.mmd-zoom-label {
+  min-width: 34px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.mmd-zoom-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  height: 26px;
+  padding: 0 5px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-standard), color var(--dur-1) var(--ease-standard);
+}
+.mmd-zoom-reset:hover { background: var(--bg-hover); color: var(--text-1); }
+.mmd-modal-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mmd-loading {
+  padding: 18px 4px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.mmd-error-note {
+  padding: 8px 14px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+/* 交互界面无框画布（present_ui 工具产出 / Markdown 内联预览 / Mermaid 共用） */
+.turn-item-iui {
+  margin: 14px 0 16px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.iui-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  position: relative;
+  background: transparent;
+}
+.iui-inline-embed { margin: 14px 0; }
+
+/* 单行静谧眉标：零底色、零底边线，工具图标常态降噪、悬停显影 */
+.iui-eyebrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+  flex-wrap: wrap;
+}
+.iui-eyebrow-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.iui-eyebrow-compact {
+  min-height: 20px;
+  font-size: 12.5px;
+}
+.iui-eyebrow-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--info);
+  flex-shrink: 0;
+}
+.iui-eyebrow-title {
+  font-weight: 600;
+  color: var(--text-strong, var(--text-1));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.iui-eyebrow-kind {
+  font-size: 12px;
+  color: var(--text-3);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.iui-eyebrow-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+  opacity: 0.56;
+  transition: opacity var(--dur-2) var(--ease-standard);
+}
+.iui-eyebrow-tools.is-always,
+.iui-canvas:hover .iui-eyebrow-tools,
+.iui-canvas:focus-within .iui-eyebrow-tools {
+  opacity: 1;
+}
+@media (hover: none) {
+  .iui-eyebrow-tools,
+  .md-table-tools { opacity: 1; }
+}
+
+/* 多版式无框导航：合并方案切换与勾选指示为单行药丸条 */
+.iui-compare-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.iui-compare-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.iui-tab-list {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.iui-variant-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-standard), color var(--dur-1) var(--ease-standard), border-color var(--dur-1) var(--ease-standard);
+}
+.iui-variant-pill:hover {
+  background: var(--bg-hover);
+  color: var(--text-strong, var(--text-1));
+}
+.iui-variant-pill.is-viewing {
+  background: var(--surface);
+  color: var(--text-strong, var(--text-1));
+}
+.iui-variant-pill.is-picked {
+  border-color: var(--info-ring);
+  background: color-mix(in oklab, var(--info) 8.5%, transparent);
+  color: var(--info);
+}
+.iui-pick-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-sm);
+  border: 1.5px solid var(--border-hover);
+  flex-shrink: 0;
+  transition: background var(--dur-1) var(--ease-standard), border-color var(--dur-1) var(--ease-standard);
+}
+.iui-pick-dot.is-radio { border-radius: var(--r-pill); }
+.iui-variant-pill.is-picked .iui-pick-dot,
+.iui-grid-pick.is-checked .iui-pick-dot,
+.iui-pick-btn.is-picked .iui-pick-dot {
+  border-color: var(--info);
+  background: var(--info);
+  color: var(--color-white);
+}
+
+.iui-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--dur-1) var(--ease-standard), border-color var(--dur-1) var(--ease-standard), color var(--dur-1) var(--ease-standard);
+}
+.iui-pick-btn:hover {
+  border-color: var(--border-hover);
+  color: var(--text-strong, var(--text-1));
+}
+.iui-pick-btn.is-picked {
+  border-color: var(--info-ring);
+  background: color-mix(in oklab, var(--info) 9%, transparent);
+  color: var(--info);
+}
+
+/* 无框透明舞台：直接融入 --bg-panel，超长时提供柔和底淡出与大窗入口 */
+.iui-stage-seamless {
+  position: relative;
+  background: transparent;
+  min-width: 0;
+}
+.iui-overflow-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 54px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 6px;
+  background: linear-gradient(180deg, transparent 0%, color-mix(in oklab, var(--bg-panel) 90%, transparent) 62%, var(--bg-panel) 100%);
+  pointer-events: none;
+}
+.iui-overflow-fade > * { pointer-events: auto; }
+
+/* 并排对比网格：直接敞开陈列在消息流画布上，无外盒、无灰槽嵌套 */
+.iui-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+  padding: 2px 0;
+  background: transparent;
+}
+.iui-grid-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: var(--r-lg);
+  transition: border-color var(--dur-1) var(--ease-standard), background var(--dur-1) var(--ease-standard);
+}
+.iui-grid-cell:hover {
+  background: var(--bg-hover);
+}
+.iui-grid-cell.is-checked {
+  border-color: var(--info-ring);
+  background: color-mix(in oklab, var(--info) 7%, transparent);
+}
+.iui-grid-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.iui-grid-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-strong, var(--text-1));
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  min-width: 0;
+}
+.iui-grid-pick-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.iui-grid-sandbox { min-width: 0; }
+.iui-grid-note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+  margin-top: auto;
+}
+
+.iui-caption {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+/* 查看源码面板：平滑折叠的独立轻量代码卡 */
+.iui-source-wrap {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--surface-inset-border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: color-mix(in oklab, var(--text-1) 2%, var(--bg-panel));
+}
+.iui-source-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px 0 12px;
+  background: color-mix(in oklab, var(--text-1) 4%, var(--bg-panel));
+  border-bottom: 1px solid var(--surface-inset-border);
+}
+.iui-source-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--text-3);
+}
+.iui-source-badge {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.iui-source-stat {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.iui-source-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.iui-source-pre {
+  margin: 0;
+  padding: 8px 0;
+  max-height: 280px;
+  overflow: auto;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  tab-size: 2;
+  color: var(--text-1);
+  white-space: pre;
+  /* 显式解除 .message-flow 的 transparent scrollbar-color 继承，让滚动条在静止状态下也清晰可见 */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--text-3) 50%, transparent) transparent;
+}
+.iui-source-pre::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.iui-source-pre::-webkit-scrollbar-track {
+  background: color-mix(in oklab, var(--text-1) 3%, transparent);
+}
+.iui-source-pre::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--text-3) 48%, transparent);
+  border-radius: var(--r-pill);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.iui-source-pre::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--text-2) 72%, transparent);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.iui-source-pre code {
+  display: block;
+  min-width: max-content;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+}
+.iui-src-line {
+  display: flex;
+  min-height: 1.6em;
+  padding-right: 14px;
+}
+.iui-src-line:hover {
+  background: color-mix(in oklab, var(--text-1) 4%, transparent);
+}
+.iui-src-ln {
+  flex: 0 0 var(--iui-src-gutter, 3ch);
+  padding: 0 10px 0 8px;
+  text-align: right;
+  color: var(--text-3);
+  opacity: 0.65;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.iui-src-code {
+  flex: 1;
+  min-width: 0;
+}
+.iui-source-pre.is-wrapped {
+  white-space: pre-wrap;
+  overflow-x: hidden;
+}
+.iui-source-pre.is-wrapped code {
+  min-width: 0;
+}
+.iui-source-pre.is-wrapped .iui-src-code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* 沙箱回调条：无框轻柔圆角条 */
+.iui-bridge-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--info-ring);
+  background: color-mix(in oklab, var(--info) 8%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-1);
+  flex-wrap: wrap;
+}
+.iui-bridge-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* 精简单行决策栏：直接置于舞台下方，无灰底盒盖住页面呼吸感 */
+.iui-decide-dock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+.iui-picked-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--text-2);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.iui-picked-badge strong {
+  color: var(--text-strong, var(--text-1));
+  font-weight: 600;
+}
+.iui-note-input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.iui-decide-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.iui-done-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--success-ring);
+  background: color-mix(in oklab, var(--success) 8%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
+  flex-wrap: wrap;
+}
+.iui-done-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--success);
+  font-weight: 500;
+}
+
+.iui-skeleton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.iui-error-bar {
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--error-ring);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--error);
+  background: color-mix(in oklab, var(--error) 8%, transparent);
+}
+
+@container (max-width: 380px) {
+  .iui-grid { grid-template-columns: 1fr; }
+  .iui-eyebrow-kind { display: none; }
+  .iui-decide-actions { width: 100%; justify-content: flex-end; }
+}

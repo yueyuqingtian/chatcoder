@@ -16,15 +16,17 @@ import contextlib
 import logging
 import secrets
 import time
-from collections import deque
 from typing import Any
 
 from app.orchestration.tools.base import Tool, ToolContext, ToolResult
+from app.orchestration.tools.bg_entries import (
+    SessionEntries,
+    _BgEntry as _BgEntry,
+    _MAX_BUFFER_CHARS as _MAX_BUFFER_CHARS,
+)
 
 logger = logging.getLogger(__name__)
 
-# 环形输出缓冲上限（字符/进程）：防长驻进程无限累积日志撑爆内存
-_MAX_BUFFER_CHARS = 64 * 1024
 # 单次 status 调用返回的日志上限（字符）：与 terminal_exec 输出上限同量级
 _MAX_STATUS_LOG_CHARS = 12_000
 # plan-474-2105：完成回报里附带的日志尾部长度（够看出报错/最后几行结果，又不刷屏）
@@ -123,90 +125,11 @@ class StdinClosedError(Exception):
     """
 
 
-class _BgEntry:
-    """单个后台进程的注册条目。"""
-
-    __slots__ = ("shell_id", "proc", "command", "cwd", "session_id",
-                 "started_at", "buffer", "total_chars", "returncode", "finished_at",
-                 "turn_id", "on_exit", "notified", "stopped_by", "observed", "start_task",
-                 "stdin_open", "write_baseline")
-
-    def __init__(self, shell_id: str, proc: asyncio.subprocess.Process,
-                 command: str, cwd: str | None, session_id: int,
-                 turn_id: int | None = None, on_exit=None,
-                 started_at: float | None = None) -> None:
-        self.shell_id = shell_id
-        self.proc = proc
-        # plan-693-2868 v3：启动时是否保留了 stdin 管道（terminal_exec 默认不保留，
-        # 只有宿主桥 exec.start 传 stdin_pipe=True 才有）。写成功后保持 True，
-        # 显式 eof 或管道断开后置 False——避免对已关闭的写端重复 close 抛底层异常。
-        self.stdin_open = proc.stdin is not None
-        self.command = command
-        self.cwd = cwd or ""
-        self.session_id = session_id
-        self.started_at = started_at or time.time()
-        # plan-20261020-bgtask：谁终止了它（"user" 用户在界面停止 / "agent" 模型调用 terminal_bg_kill /
-        # "system" 会话删除或应用退出）；None = 自然退出。完成回报据此决定怎么通知。
-        self.stopped_by: str | None = None
-        # 模型是否已经从工具结果里看到了它的终态（terminal_bg_status 返回 running=false、
-        # terminal_bg_kill 返回）。已看到的就不必再把「命令完成」回报给会话——否则同一份结果出现两遍，
-        # 空闲时还会白白叫醒一轮。
-        self.observed = False
-        # 「启动」事件的广播任务：退出事件必须排在它之后（极快退出的进程否则会让 exited 抢在 started 前面，
-        # 卡片里留下一行永远不消失的假「运行中」）
-        self.start_task: asyncio.Task | None = None
-        # deque 按字符块环形截断：total_chars 记录累计产出量（offset 基准）
-        self.buffer: deque[str] = deque()
-        self.total_chars = 0
-        self.returncode: int | None = None
-        self.finished_at: float | None = None
-        # plan-474-2105：完成回报——进程退出后回调一次（由 bg_notify 投递到会话）
-        self.turn_id = turn_id
-        self.on_exit = on_exit
-        self.notified = False
-        # plan-20261120-non-tool-capture：后台命令启动前的轻量工作区快照基线，退出时补记文件变更
-        self.write_baseline: dict[str, Any] | None = None
-
-    def append_output(self, text: str) -> None:
-        if not text:
-            return
-        self.buffer.append(text)
-        self.total_chars += len(text)
-        # 环形截断：超限后从头部丢弃整块，直到回到上限内
-        dropped = 0
-        while self.total_chars - dropped > _MAX_BUFFER_CHARS and len(self.buffer) > 1:
-            dropped += len(self.buffer[0])
-            self.buffer.popleft()
-        if dropped:
-            self.total_chars -= dropped
-
-    def read_from(self, offset: int) -> tuple[str, int]:
-        """从累计字符序号 offset 起读取（缓冲已丢弃的部分返回空并校准 offset）。"""
-        if offset < 0:
-            offset = 0
-        # 缓冲头部对应的累计序号起点
-        head_start = self.total_chars - sum(len(c) for c in self.buffer)
-        if offset < head_start:
-            offset = head_start
-        if offset >= self.total_chars:
-            return "", self.total_chars
-        skip = offset - head_start
-        chunks: list[str] = []
-        for chunk in self.buffer:
-            if skip >= len(chunk):
-                skip -= len(chunk)
-                continue
-            chunks.append(chunk[skip:] if skip else chunk)
-            skip = 0
-        text = "".join(chunks)
-        return text, self.total_chars
-
-
 class BgProcessRegistry:
     """后台进程注册表（模块级单例，见模块 docstring 生命周期说明）。"""
 
     def __init__(self) -> None:
-        self._entries: dict[str, _BgEntry] = {}
+        self._entries = SessionEntries()
         # 强引用后台任务（事件广播），避免被垃圾回收提前取消
         self._tasks: set[asyncio.Task] = set()
 
@@ -540,7 +463,7 @@ class BgProcessRegistry:
                 "started_at": e.started_at,
                 "elapsed": self._elapsed(e),
             }
-            for e in self._entries.values()
+            for e in self._entries.for_session(session_id)
             if e.session_id == session_id and e.returncode is None
         ]
         rows.sort(key=lambda r: r["started_at"])

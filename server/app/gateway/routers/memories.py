@@ -21,7 +21,7 @@ async def list_memories(
 ):
     """列出记忆。可按 scope（session/project/global）与 project_id 过滤；
     include_candidate=false 时隐藏候选区（低置信未注入项）；q 为正文关键词。"""
-    return await memory_service.list_memories(
+    return await memory_service.list_memory_cards(
         db, session_id, scope=scope, project_id=project_id,
         include_candidate=include_candidate, q=q,
     )

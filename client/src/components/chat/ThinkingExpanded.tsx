@@ -1,3 +1,4 @@
+import { Expanded,oldThinking } from "../../plugins/MessageCardThinking";
 /** ThinkingExpanded（v41）：思考内容展开块——ThinkingBlock 与 StreamingText 思考尾部共用。
  * - 内容实时更新（流式期间随 delta 增长）；
  * - useAutoScroll：默认贴底自动跟随；用户在块内上滑即取消自动滚动（以用户滚动为准），
@@ -54,6 +55,10 @@ function useAutoScroll<T extends HTMLElement>(dep: unknown) {
 }
 
 export function ThinkingExpanded({ text }: { text: string }) {
+  return oldThinking()?<LegacyExpanded text={text}/>:<Expanded text={text}/>;
+}
+
+function LegacyExpanded({text}:{text:string}){
   const ref = useAutoScroll<HTMLDivElement>(text);
   return (
     <div className="tc-output thinking-output" ref={ref} tabIndex={0} role="region" aria-label="思考正文">

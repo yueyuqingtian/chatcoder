@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.persistence.database import get_db
-from app.services import session_service, suggestion_service
+from app.services import suggestion_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["suggestions"])
@@ -27,9 +27,10 @@ router = APIRouter(tags=["suggestions"])
 @router.get("/sessions/{session_id}/suggestions/latest")
 async def get_latest_suggestion(session_id: int, db: AsyncSession = Depends(get_db)):
     """取该会话当前待处理建议；没有则返回 {suggestion: null}。"""
-    if await session_service.get_session(db, session_id) is None:
+    exists, pending = await suggestion_service.session_and_pending(db, session_id)
+    if not exists:
         raise HTTPException(404, "会话不存在")
-    return {"suggestion": await suggestion_service.latest_pending(db, session_id)}
+    return {"suggestion": pending}
 
 
 @router.post("/suggestions/{suggestion_id}/accept")

@@ -15,7 +15,9 @@ import { openGallery } from "./gallery";
 import { create } from "zustand";
 import { applyPaneUpdate } from "../perf/paneTransition";
 
-export type PanelTabId = "task-summary" | "browser" | "terminal" | "files" | "subagent" | "debug" | "workflow" | "side" | "git" | "microapp";
+export type PanelTabId = "task-summary" | "browser" | "terminal" | "files" | "subagent" | "workflow" | "side" | "git" | "microapp";
+/** 已下线面板 ID（旧调试拓展）：读到已保存布局时直接跳过，避免留下空白标签或抢走 activeKey。 */
+const RETIRED_TAB_IDS = new Set<string>(["debug"]);
 export interface PanelTab {
   id: PanelTabId;
   /** 同类型标签的展示序号（只用于文案「文件 2」，不再承担唯一标识） */
@@ -150,15 +152,17 @@ function normalizeBucket(b: PanelBucket): PanelBucket {
   const seen = new Set<string>();
   const tabs: PanelTab[] = [];
   for (const t of b.tabs) {
+    if (RETIRED_TAB_IDS.has(t.id)) continue;
     const k = panelTabKey(t);
     if (seen.has(k)) continue;
     seen.add(k);
     tabs.push(t);
   }
+  const closedStack = b.closedStack.filter((t) => !RETIRED_TAB_IDS.has(t.id));
   let activeKey = b.activeKey;
   if (activeKey != null && !seen.has(activeKey)) activeKey = tabs.length ? panelTabKey(tabs[0]) : null;
-  if (tabs.length === b.tabs.length && activeKey === b.activeKey) return b;
-  return { ...b, tabs, activeKey };
+  if (tabs.length === b.tabs.length && activeKey === b.activeKey && closedStack.length === b.closedStack.length) return b;
+  return { ...b, tabs, closedStack, activeKey };
 }
 
 function loadState(): { width: number } {
@@ -175,6 +179,9 @@ interface PanelState extends PanelBucket {
   /** plan-20261015-browser-agent：右面板此刻是否真的显示在屏幕上（展开且不在设置/拓展等页面态）。
    *  由 App 按 rightShown 同步；浏览器面板据此决定 webview 是正常显示还是“停泊”在后台继续运行。 */
   onScreen: boolean;
+  /** 仅主编辑器有焦点且从并排跨入工具抽屉时暂存，不改会话展开偏好与标签。 */
+  parkedForInput: boolean;
+  parkForInput: (park: boolean) => void;
   width: number;
   /** v10: 主窗口顶部任务卡显隐开关（TitleBar 折叠按钮控制） */
   taskCardVisible: boolean;
@@ -237,6 +244,12 @@ interface PanelState extends PanelBucket {
 const initial = loadState();
 export const usePanelStore = create<PanelState>((set, get) => ({
   onScreen: false,
+  parkedForInput: false,
+  parkForInput: (park) => {
+    const s = get();
+    const next = park && s.expanded && !s.fullscreen;
+    if (s.parkedForInput !== next) set({ parkedForInput: next });
+  },
   width: initial.width,
   taskCardVisible: false, // v13: 对齐 zcode——待办在消息流内嵌展示，底部浮窗默认关闭（标题栏可再开）
   buckets: {},
@@ -252,7 +265,7 @@ export const usePanelStore = create<PanelState>((set, get) => ({
       const raw = s.buckets[key] ?? emptyBucket();
       const b = normalizeBucket(raw);
       const buckets = b === raw ? s.buckets : { ...s.buckets, [key]: b };
-      return { buckets, activeBucket: key, ...projectionOf(b) };
+      return { buckets, activeBucket: key, parkedForInput: s.activeBucket === key && s.parkedForInput, ...projectionOf(b) };
     });
   },
 
@@ -263,7 +276,7 @@ export const usePanelStore = create<PanelState>((set, get) => ({
       const buckets = { ...s.buckets };
       delete buckets[key];
       if (s.activeBucket !== key) return { buckets };
-      return { buckets, activeBucket: HOME_BUCKET, ...projectionOf(buckets[HOME_BUCKET] ?? emptyBucket()) };
+      return { buckets, activeBucket: HOME_BUCKET, parkedForInput: false, ...projectionOf(buckets[HOME_BUCKET] ?? emptyBucket()) };
     });
   },
 
@@ -277,6 +290,8 @@ export const usePanelStore = create<PanelState>((set, get) => ({
     })));
   },
   togglePanel: () => {
+    // 工具只是为了输入暂时让位，开关的下一次点击意图是展开，而非关闭。
+    if (get().parkedForInput) { get().parkForInput(false); return; }
     const { activeBucket } = get();
     applyPaneUpdate(() => writeBucket(activeBucket, (b) => ({ ...b, expanded: !b.expanded, fullscreen: false })));
   },
@@ -294,6 +309,7 @@ export const usePanelStore = create<PanelState>((set, get) => ({
   },
 
   openTab: (id) => {
+    if (get().parkedForInput) get().parkForInput(false);
     const key = get().activeBucket;
     const b = get().buckets[key] ?? emptyBucket();
     const existing = b.tabs.find((t) => t.id === id);
@@ -456,7 +472,7 @@ export const usePanelStore = create<PanelState>((set, get) => ({
   reopenClosedTab: (index) => {
     writeBucket(get().activeBucket, (b) => {
       const closed = b.closedStack[index];
-      if (!closed) return b;
+      if (!closed || RETIRED_TAB_IDS.has(closed.id)) return b;
       const stack = b.closedStack.filter((_, i) => i !== index);
       // 同 key 已存在则只激活；否则把标签加回（原实现只出栈未回填，恢复后标签不出现）
       const existing = b.tabs.find((t) => panelTabKey(t) === panelTabKey(closed));
@@ -534,13 +550,15 @@ export const usePanelStore = create<PanelState>((set, get) => ({
     }
   },
 
-  reset: () => set({ buckets: {}, activeBucket: HOME_BUCKET, ...projectionOf(emptyBucket()) }),
+  reset: () => set({ buckets: {}, activeBucket: HOME_BUCKET, parkedForInput: false, ...projectionOf(emptyBucket()) }),
 }));
 
 /** plan-20261122-right-panel：标签和展开状态一次提交，避免打开时先显示该会话的旧标签。 */
 function revealBucket(key: string, update?: (bucket: PanelBucket) => PanelBucket) {
-  if (usePanelStore.getState().buckets[key]?.expanded) {
+  const current = usePanelStore.getState();
+  if (current.buckets[key]?.expanded) {
     if (update) writeBucket(key, update);
+    if (current.activeBucket === key && current.parkedForInput) current.parkForInput(false);
     return;
   }
   applyPaneUpdate(() => writeBucket(key, (b) => ({ ...(update ? update(b) : b), expanded: true })));
@@ -554,6 +572,9 @@ function writeBucket(key: string, fn: (b: PanelBucket) => PanelBucket) {
     // 不给渲染层留「点不动」的机会（plan-20261027-panel-tab）。
     const next = normalizeBucket(fn(s.buckets[key] ?? emptyBucket()));
     const buckets = { ...s.buckets, [key]: next };
-    return key === s.activeBucket ? { buckets, ...projectionOf(next) } : { buckets };
+    return key === s.activeBucket ? {
+      buckets, ...projectionOf(next),
+      parkedForInput: s.parkedForInput && next.expanded && !next.fullscreen,
+    } : { buckets };
   });
 }

@@ -1,7 +1,73 @@
 """API 请求/响应 Pydantic schema（v2：项目任务驱动）。"""
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+# 旧导出路径保持稳定。模型目录和 WS 协议各自维护。
+from .schema_providers import (
+    ModelCreate as ModelCreate,
+    ModelUpdate as ModelUpdate,
+    ModelOut as ModelOut,
+    ProviderCreate as ProviderCreate,
+    ProviderUpdate as ProviderUpdate,
+    ProviderReorder as ProviderReorder,
+    ProviderCredentialOut as ProviderCredentialOut,
+    ProviderCredentialCreate as ProviderCredentialCreate,
+    ProviderCredentialUpdate as ProviderCredentialUpdate,
+    CredentialRevealOut as CredentialRevealOut,
+    ProviderProxyTestOut as ProviderProxyTestOut,
+    ProviderOut as ProviderOut,
+    Ta3LoginStartOut as Ta3LoginStartOut,
+    Ta3LoginStatusOut as Ta3LoginStatusOut,
+    Ta3SyncOut as Ta3SyncOut,
+    KiroLoginStartOut as KiroLoginStartOut,
+    KiroLoginStatusOut as KiroLoginStatusOut,
+    KiroSyncOut as KiroSyncOut,
+    AntigravityLoginImportOut as AntigravityLoginImportOut,
+    AntigravityLoginStartOut as AntigravityLoginStartOut,
+    AntigravityLoginStatusOut as AntigravityLoginStatusOut,
+    AntigravitySyncOut as AntigravitySyncOut,
+    AntigravityQuotaBucketOut as AntigravityQuotaBucketOut,
+    AntigravityQuotaGroupOut as AntigravityQuotaGroupOut,
+    AntigravityQuotaModelOut as AntigravityQuotaModelOut,
+    AntigravityQuotaPoolOut as AntigravityQuotaPoolOut,
+    AntigravityQuotaModelWindowOut as AntigravityQuotaModelWindowOut,
+    AntigravityQuotaOut as AntigravityQuotaOut,
+    WorkBuddyLoginStartOut as WorkBuddyLoginStartOut,
+    WorkBuddyLoginStatusOut as WorkBuddyLoginStatusOut,
+    WorkBuddySyncOut as WorkBuddySyncOut,
+    TraeLoginStartOut as TraeLoginStartOut,
+    TraeLoginStatusOut as TraeLoginStatusOut,
+    TraeSyncOut as TraeSyncOut,
+    ScannedModel as ScannedModel,
+    ProviderScanOut as ProviderScanOut,
+    ProviderModelItem as ProviderModelItem,
+    ProviderModelsBulkIn as ProviderModelsBulkIn,
+    ProviderModelsBatchUpdateIn as ProviderModelsBatchUpdateIn,
+    ProviderModelsBatchDeleteIn as ProviderModelsBatchDeleteIn,
+)
+from .schema_events import (
+    WsEventPayload as WsEventPayload,
+    EvTurnStarted as EvTurnStarted,
+    EvTurnCompleted as EvTurnCompleted,
+    EvTurnFailed as EvTurnFailed,
+    EvTokenDelta as EvTokenDelta,
+    EvToolCall as EvToolCall,
+    EvToolResult as EvToolResult,
+    EvTodoUpdated as EvTodoUpdated,
+    EvTaskUpdated as EvTaskUpdated,
+    EvUsageUpdate as EvUsageUpdate,
+    EvCompactEvent as EvCompactEvent,
+    EvApprovalRequest as EvApprovalRequest,
+    EvApprovalExplain as EvApprovalExplain,
+    EvAgentEvent as EvAgentEvent,
+    EvError as EvError,
+    EvArthasEvent as EvArthasEvent,
+    EvDebugPaused as EvDebugPaused,
+    EvMergeProgress as EvMergeProgress,
+    EvMicroappHostEvent as EvMicroappHostEvent,
+    WS_EVENT_PAYLOAD_MODELS as WS_EVENT_PAYLOAD_MODELS,
+)
 
 
 # ── 通用 ──
@@ -379,6 +445,8 @@ class MemoryEntryOut(BaseModel):
 
 # ── 回滚 ──
 class TurnSnapshotOut(BaseModel):
+    """公开文件名而非内部检查点映射，兼容 v26 前后的同一个响应模型。"""
+
     id: int
     session_id: int
     turn_id: int
@@ -388,6 +456,21 @@ class TurnSnapshotOut(BaseModel):
     new_files: list[str] | None = None
     rolled_back: bool = False
     created_at: str | None = None
+
+    @field_validator("file_list", mode="before")
+    @classmethod
+    def _public_files(cls, value):
+        if not isinstance(value, list):
+            return value
+        result = []
+        for entry in value:
+            if isinstance(entry, str):
+                result.append(entry)
+            elif isinstance(entry, dict):
+                path = entry.get("path")
+                if isinstance(path, str) and path:
+                    result.append(path)
+        return result
 
 
 class RollbackResult(BaseModel):
@@ -505,682 +588,3 @@ class AuditLogOut(BaseModel):
     action: str
     detail: dict[str, Any] | None = None
     created_at: str | None = None
-
-
-# ── 模型（沿用现有字段）──
-class ModelCreate(BaseModel):
-    name: str
-    provider: str | None = None
-    provider_id: int | None = None
-    base_url: str | None = None
-    intelligence_level: int = 2
-    context_window: int | None = None
-    source_type: str = "byok"
-    is_active: bool = True
-    is_multimodal: bool = False
-    api_format: str = "openai"
-    api_key: str | None = None
-    reasoning_efforts: list[str] | None = None
-
-
-class ModelUpdate(BaseModel):
-    name: str | None = None
-    provider: str | None = None
-    provider_id: int | None = None
-    base_url: str | None = None
-    intelligence_level: int | None = None
-    context_window: int | None = None
-    is_active: bool | None = None
-    is_multimodal: bool | None = None
-    api_format: str | None = None
-    api_key: str | None = None
-    reasoning_efforts: list[str] | None = None
-
-
-class ModelOut(BaseModel):
-    id: int
-    name: str
-    provider: str | None = None
-    provider_id: int | None = None
-    provider_name: str | None = None
-    base_url: str | None = None
-    intelligence_level: int = 2
-    context_window: int | None = None
-    source_type: str = "byok"
-    is_active: bool = True
-    is_multimodal: bool = False
-    api_format: str = "openai"
-    has_api_key: bool = False
-    reasoning_efforts: list[str] = []
-    # plan-248-1258 M2.4: 所属供应商启用状态（false 时前端选择器需过滤；
-    # 供应商被禁用但模型仍 active 时，输入框选择器不应再显示其模型）
-    provider_active: bool = True
-    # plan-89-386: 所属供应商的排序位（全局模型选择器按「设置-模型管理」的顺序展示供应商）
-    provider_sort_order: int = 0
-    # ── trae 供应商扩展（源自 trae_meta）──
-    trae_max_context: int | None = None        # max 档上下文（如 1000000 = 1M）
-    trae_consumption_rate: float | None = None  # 积分消耗倍率（max 档更快）
-    trae_available: bool = False               # TRAE 客户端实际可用
-    trae_thinking: bool = False                # 支持思考档位
-
-
-# ── 供应商（v16）──
-class ProviderCreate(BaseModel):
-    ta3_alt_base_urls: list[str] | None = None
-    name: str
-    base_url: str | None = None
-    api_key: str | None = None
-    api_format: str = "openai"
-    is_active: bool = True
-    # plan-248-1258 M2.3: 供应商级代理
-    proxy_mode: str = "inherit"
-    proxy_url: str | None = None
-    # plan-271-1364: 凭据取用策略（sticky | round_robin）
-    credential_strategy: str = "sticky"
-
-
-class ProviderUpdate(BaseModel):
-    ta3_alt_base_urls: list[str] | None = None
-    name: str | None = None
-    base_url: str | None = None
-    api_key: str | None = None  # 传空字符串 = 清除
-    api_format: str | None = None
-    is_active: bool | None = None
-    proxy_mode: str | None = None
-    proxy_url: str | None = None
-    # plan-271-1364: 凭据取用策略（sticky | round_robin）
-    credential_strategy: str | None = None
-
-
-class ProviderReorder(BaseModel):
-    """plan-41-225: 供应商拖拽排序提交（数组下标即目标顺序）。"""
-    ids: list[int]
-
-
-class ProviderCredentialOut(BaseModel):
-    """plan-248-1258 M2.2: 供应商凭据（多 Key/多账号）输出。"""
-    id: int
-    provider_id: int
-    label: str | None = None
-    has_api_key: bool = False
-    # 掩码后的 key 预览（如 sk-…abcd），供 UI 展示而不泄漏完整 key
-    api_key_preview: str | None = None
-    token_ref: str | None = None
-    priority: int = 0
-    is_active: bool = True
-    status: str = "ok"
-    last_error: str | None = None
-    cooldown_until: str | None = None
-    last_ok_at: str | None = None
-    credits: float | None = None
-    extra: dict | None = None
-    # plan-20261020-retry-cred-perf：当前会被优先取用的凭据（模型页「当前使用」徽标）
-    preferred: bool = False
-    # 处于失败暂缓窗口内（模型页展示为「暂缓使用」，窗口到期自动恢复）
-    demoted: bool = False
-
-
-class ProviderCredentialCreate(BaseModel):
-    label: str | None = None
-    api_key: str | None = None
-    token_ref: str | None = None
-    priority: int | None = None
-    is_active: bool = True
-    extra: dict | None = None
-
-
-class ProviderCredentialUpdate(BaseModel):
-    label: str | None = None
-    api_key: str | None = None  # 传空字符串 = 清除
-    priority: int | None = None
-    is_active: bool | None = None
-    extra: dict | None = None
-
-
-class CredentialRevealOut(BaseModel):
-    """用于设置页安全查看明文密钥与复制。"""
-    api_key: str | None = None
-
-
-class ProviderProxyTestOut(BaseModel):
-    ok: bool
-    latency_ms: int = 0
-    proxy: str | None = None
-    error: str | None = None
-
-
-class ProviderOut(BaseModel):
-    ta3_alt_base_urls: list[str] = []
-    ta3_resolved_base_url: str | None = None
-    id: int
-    name: str
-    base_url: str | None = None
-    api_format: str = "openai"
-    is_active: bool = True
-    has_api_key: bool = False
-    model_count: int = 0
-    # v23: ta3 供应商登录态
-    auth_status: str | None = None
-    account_label: str | None = None
-    created_at: str | None = None
-    # plan-248-1258 M2.3: 供应商级代理
-    proxy_mode: str = "inherit"
-    proxy_url: str | None = None
-    # plan-248-1258 M2.2: 凭据数量（多 Key/多账号）
-    credential_count: int = 0
-    active_credential_count: int = 0
-    # plan-271-1364: 凭据取用策略（sticky=粘性优先 | round_robin=按优先级轮转）
-    credential_strategy: str = "sticky"
-    # plan-41-225: 供应商排序位（前端拖拽排序依据）
-    sort_order: int = 0
-    # 方案 antigravity：档位/项目/认证方式常显（从 auth 行读，仅 antigravity 有值）
-    antigravity_tier: str | None = None
-    antigravity_project: str | None = None
-    antigravity_auth_kind: str | None = None
-
-
-# ── ta3 登录/同步（v23）──
-class Ta3LoginStartOut(BaseModel):
-    status: str
-    authorize_url: str | None = None
-    state: str | None = None
-    port: int | None = None
-    expires_in: int | None = None
-
-
-class Ta3LoginStatusOut(BaseModel):
-    status: str  # pending | logged_in | failed
-    account: dict | None = None
-    error: str | None = None
-
-
-class Ta3SyncOut(BaseModel):
-    synced: int
-    models: list[dict]
-
-
-# ── kiro（AWS Kiro）登录/同步（v26）──
-class KiroLoginStartOut(BaseModel):
-    status: str  # logged_in | failed
-    account: dict | None = None
-    region: str | None = None
-    error: str | None = None
-
-
-class KiroLoginStatusOut(BaseModel):
-    status: str  # pending | logged_in | failed
-    account: dict | None = None
-    region: str | None = None
-    error: str | None = None
-
-
-class KiroSyncOut(BaseModel):
-    synced: int
-    models: list[dict]
-
-
-# ── antigravity（Google Antigravity）登录/同步（方案 §6）──
-class AntigravityLoginImportOut(BaseModel):
-    ok: bool = True
-    account: str | None = None
-    project: str | None = None
-    tier: str | None = None
-    error: str | None = None
-
-
-class AntigravityLoginStartOut(BaseModel):
-    ok: bool = True
-    auth_url: str | None = None
-    state: str | None = None
-    error: str | None = None
-
-
-class AntigravityLoginStatusOut(BaseModel):
-    status: str  # idle | pending | success | failed | cancelled
-    message: str | None = None
-    account: str | None = None
-
-
-class AntigravitySyncOut(BaseModel):
-    ok: bool = True
-    added: int = 0
-    total: int = 0
-    error: str | None = None
-
-
-class AntigravityQuotaBucketOut(BaseModel):
-    bucket_id: str = ""
-    display_name: str = ""
-    window: str = ""
-    reset_time: str | None = None
-    description: str | None = None
-    # 剩余百分比（0-100，一位小数）；网关未给时为 None
-    remaining_percent: float | None = None
-
-
-class AntigravityQuotaGroupOut(BaseModel):
-    display_name: str = ""
-    description: str | None = None
-    buckets: list[AntigravityQuotaBucketOut] = []
-
-
-class AntigravityQuotaModelOut(BaseModel):
-    model_id: str
-    token_type: str = ""
-    reset_time: str | None = None
-    remaining_percent: float | None = None
-
-
-class AntigravityQuotaPoolOut(BaseModel):
-    name: str = ""
-    pool: str = ""
-    used_percent: float | None = None
-    remaining_percent: float | None = None
-    reset_time: str | None = None
-    aside: bool = True
-    span_seconds: int | None = None
-
-
-class AntigravityQuotaModelWindowOut(BaseModel):
-    name: str = ""
-    model_id: str = ""
-    vendor: str = ""
-    used_percent: float | None = None
-    remaining_percent: float | None = None
-    reset_time: str | None = None
-    pool: str = ""
-    span_seconds: int | None = None
-
-
-class AntigravityQuotaOut(BaseModel):
-    ok: bool = True
-    summary: dict | None = None
-    models: list[AntigravityQuotaModelOut] = []
-    pools: list[AntigravityQuotaPoolOut] = []
-    model_windows: list[AntigravityQuotaModelWindowOut] = []
-    project: str | None = None
-    tier: str | None = None
-    account: str | None = None
-    error: str | None = None
-
-
-# ── workbuddy（腾讯 CodeBuddy/WorkBuddy）登录/同步（v24）──
-class WorkBuddyLoginStartOut(BaseModel):
-    status: str  # pending | logged_in
-    auth_url: str | None = None
-    state: str | None = None
-    expires_in: int | None = None
-    account: dict | None = None
-    # plan-271-1364: 多账号——登录成功后回传新建的账号凭据 id 与显示名
-    credential_id: int | None = None
-    account_label: str | None = None
-
-
-class WorkBuddyLoginStatusOut(BaseModel):
-    status: str  # pending | logged_in | failed
-    account: dict | None = None
-    error: str | None = None
-    # plan-271-1364: 多账号——供前端定位刚登录的账号
-    credential_id: int | None = None
-    account_label: str | None = None
-
-
-class WorkBuddySyncOut(BaseModel):
-    synced: int
-    models: list[dict]
-
-
-# ── TRAE SOLO CN 登录/同步（v25）──
-class TraeLoginStartOut(BaseModel):
-    status: str  # pending | logged_in | failed
-    authorize_url: str | None = None
-    state: str | None = None
-    port: int | None = None
-    expires_in: int | None = None
-
-
-class TraeLoginStatusOut(BaseModel):
-    status: str  # pending | logged_in | failed
-    account: dict | None = None
-    error: str | None = None
-
-
-class TraeSyncOut(BaseModel):
-    synced: int
-    models: list[dict]
-
-
-class ScannedModel(BaseModel):
-    """供应商扫描到的模型条目。"""
-    id: str
-    context_window: int | None = None
-    owned_by: str | None = None
-
-
-class ProviderScanOut(BaseModel):
-    models: list[ScannedModel]
-
-
-class ProviderModelItem(BaseModel):
-    """批量保存时单个模型的配置。"""
-    name: str
-    is_active: bool = True
-    context_window: int | None = None
-    is_multimodal: bool = False
-    reasoning_efforts: list[str] | None = None
-
-
-class ProviderModelsBulkIn(BaseModel):
-    models: list[ProviderModelItem]
-
-
-class ProviderModelsBatchUpdateIn(BaseModel):
-    """plan-20261123-ux-fixes：批量修改供应商下多个模型的配置（未传字段保持各模型原值）。"""
-    model_ids: list[int]
-    is_active: bool | None = None
-    is_multimodal: bool | None = None
-    context_window: int | None = None
-    reasoning_efforts: list[str] | None = None
-
-
-class ProviderModelsBatchDeleteIn(BaseModel):
-    """plan-20261123-ux-fixes：批量删除供应商下多个模型。"""
-    model_ids: list[int]
-
-
-# ─────────────────────────────────────────────────────────────
-# WS 事件协议镜像（v2.1，对齐 zcode 方案 3.2：packages/shared/src/events.ts 的 pydantic 侧）
-# 规则：新增事件必须同时在 packages/shared/src/events.ts 与本表登记；
-# broadcast 前用 payload 模型做宽松校验（失败仅告警不阻断广播，避免影响主流程）。
-# ─────────────────────────────────────────────────────────────
-
-class WsEventPayload(BaseModel):
-    """宽松基类：事件 payload 允许任意附加字段。"""
-
-    model_config = {"extra": "allow"}
-
-
-class EvTurnStarted(WsEventPayload):
-    turn_id: int | None = None
-
-
-class EvTurnCompleted(WsEventPayload):
-    turn_id: int | None = None
-    summary: str | None = None
-    artifact_ids: list[int] | None = None
-
-
-class EvTurnFailed(WsEventPayload):
-    """v45 (plan-73-323)：失败单独事件。
-
-    此前 turn.failed 未登记在事件表中，每次广播都会打「未登记的事件名」告警；
-    桌面宠物的任务卡还要取其中的 error 作为失败原因展示。
-    """
-
-    turn_id: int | None = None
-    status: str | None = None
-    summary: str | None = None
-    error: str | None = None
-    artifact_ids: list[int] | None = None
-
-
-class EvTokenDelta(WsEventPayload):
-    agent_id: int | None = None
-    turn_id: int | None = None
-    delta: str = ""
-
-
-class EvToolCall(WsEventPayload):
-    turn_id: int | None = None
-    agent_id: int | None = None
-    tool: str = ""
-    args_preview: str | None = None
-    args_partial: str | None = None
-
-
-class EvToolResult(WsEventPayload):
-    turn_id: int | None = None
-    tool: str = ""
-    ok: bool = True
-    duration_ms: int | None = None
-    output_preview: str | None = None
-    change_stat: dict | None = None
-    # plan-20261015-browser-agent：截图类工具的预览（url / width / height / page / title）
-    image: dict | None = None
-
-
-class EvTodoUpdated(WsEventPayload):
-    turn_id: int | None = None
-    todos: list | None = None
-    persisted: bool = False
-    # 续接清单（上一轮未完成的清单，新一轮尚未更新）：前端按「待续接」展示，不当作本轮进度
-    carried: bool = False
-
-
-class EvTaskUpdated(WsEventPayload):
-    task_id: int | None = None
-    status: str | None = None
-    note: str | None = None
-
-
-class EvUsageUpdate(WsEventPayload):
-    agent_id: int | None = None
-    turn_id: int | None = None
-    prompt_tokens: int | None = None
-    completion_tokens: int | None = None
-    total_tokens: int | None = None
-    context_window: int | None = None
-    breakdown: dict | None = None
-
-
-class EvCompactEvent(WsEventPayload):
-    """压缩事件载荷（compact.started / compact.summary / compact.completed）。
-
-    started: used_tokens/context_window/ratio 为触发时的占用信息；
-    summary/completed: compaction_id/shadowed_range/shadowed_seqs/saved_tokens/
-    summary_message_id 为落库后的压缩结果（阴影定价），供前端渲染压缩卡片。
-    """
-    agent_id: int | None = None
-    turn_id: int | None = None
-    used_tokens: int | None = None
-    context_window: int | None = None
-    ratio: float | None = None
-    # v30: 压缩结果字段
-    compaction_id: str | None = None
-    shadowed_range: list[int] | None = None
-    shadowed_seqs: list[int] | None = None
-    shadowed_tokens: int | None = None
-    saved_tokens: int | None = None
-    summary_message_id: int | None = None
-    summary: str | None = None
-    summary_source: str | None = None
-    trigger: str | None = None
-
-
-class EvApprovalRequest(WsEventPayload):
-    approval_id: str = ""
-    detail: dict | None = None
-
-
-class EvApprovalExplain(WsEventPayload):
-    """审批卡「解释」的流式增量与终态事件（plan-75-332）。
-
-    三类事件共用一份 payload 模型：delta 只填 delta，done 填 text/model/reasoning_effort，
-    error 填 message；字段均给默认值，缺失不报校验错。
-    """
-    approval_id: str = ""
-    delta: str | None = None
-    text: str | None = None
-    model: str | None = None
-    reasoning_effort: str | None = None
-    truncated: bool | None = None
-    message: str | None = None
-
-
-class EvAgentEvent(WsEventPayload):
-    agent_id: int | None = None
-    kind: str | None = None
-    status: str | None = None
-    summary: str | None = None
-    artifact_ids: list[int] | None = None
-    subagent_mode: str | None = None
-    subagent_role: str | None = None
-    # plan-20261030-subagent-resume-status：resume_subagent / continue_subagent 再次广播
-    # agent.started 时置 True——前端据此区分「续跑」与「迟到的重放启动」（后者不得把终态改回运行中）
-    resumed: bool | None = None
-
-
-class EvError(WsEventPayload):
-    code: str | None = None
-    message: str | None = None
-
-
-class EvArthasEvent(WsEventPayload):
-    """Arthas 现场诊断事件（arthas.event）——右侧调试面板据此实时可视化观测结果。
-
-    phase：attached / detached / job_started / observed / error
-    entries：watch/trace 命中条目（服务端从命令结果里抽出来的），面板列表即读它。
-    """
-    session_id: int | None = None
-    phase: str | None = None
-    pid: int | None = None
-    http_port: int | None = None
-    version: str | None = None
-    command: str | None = None
-    # Arthas 的 jobId 是整数（实测），前端/模型可能传字符串，两者都收
-    job_id: str | int | None = None
-    summary: str | None = None
-    entries: list[dict] | None = None
-    time_expired: bool | None = None
-    reason: str | None = None
-    at: int | None = None
-
-
-class EvDebugPaused(WsEventPayload):
-    """调试命中事件（debug.paused）——此前未登记，广播时会打告警；此处补齐。"""
-    session_id: int | None = None
-    target: str | None = None
-    phase: str | None = None
-    file: str | None = None
-    line: int | None = None
-    function: str | None = None
-    breakpoints: int | None = None
-    hitCount: int | None = None
-    reason: str | None = None
-    stack: list[dict] | None = None
-    variables: list[dict] | None = None
-
-
-class EvMergeProgress(WsEventPayload):
-    """plan-308-1542 需求3-A：AI 自动合并的实时进度事件。
-
-    用户要求"像消息流那样展示 AI 进度、工具调用、消息，并汇报结果"：
-    后端边执行边广播 prepare/detect/file_start/tool/file_done/done，
-    done 时携带完整 summary（MergeReport）供前端渲染汇总报告卡。
-    """
-    merge_id: str | None = None
-    session_id: int | None = None
-    direction: str | None = None
-    phase: str | None = None
-    path: str | None = None
-    index: int | None = None
-    total: int | None = None
-    tool: str | None = None
-    detail: str | None = None
-    ok: bool | None = None
-    elapsed_ms: int | None = None
-    summary: dict | None = None
-
-
-class EvMicroappHostEvent(WsEventPayload):
-    """微应用宿主桥（plan-693-2868 · docs/app1/11-host-bridge-protocol.md §4/§5）。
-
-    `microapp.host.response`：按 reqId 与上行请求配对（ok + result / reason + message）。
-    `microapp.host.push`：流式下行（stream.log 带 lines / stream.state 带 state[+code]），
-    两者都自带 uid 与 streamId，渲染层再转给主进程投递到对应 guest。
-    """
-    reqId: str | None = None
-    uid: str | None = None
-    ok: bool | None = None
-    result: dict | None = None
-    reason: str | None = None
-    message: str | None = None
-    streamId: str | None = None
-    seq: int | None = None
-    lines: list | None = None
-    stream: str | None = None
-    state: str | None = None
-    code: int | None = None
-
-
-# 事件名 → payload 模型（broadcast 校验用；未登记的兜底 WsEventPayload）
-WS_EVENT_PAYLOAD_MODELS: dict[str, type[WsEventPayload]] = {
-    "message.created": WsEventPayload,
-    "turn.started": EvTurnStarted,
-    "turn.updated": EvTurnStarted,
-    "turn.completed": EvTurnCompleted,
-    "turn.failed": EvTurnFailed,
-    "turn.interrupted": EvTurnStarted,
-    "turn.rolled_back": WsEventPayload,
-    "agent.started": EvAgentEvent,
-    "agent.updated": EvAgentEvent,
-    "agent.completed": EvAgentEvent,
-    "thinking.delta": EvTokenDelta,
-    "thinking.done": WsEventPayload,
-    "token.delta": EvTokenDelta,
-    "token.done": WsEventPayload,
-    # v35: turn 级瞬态状态（重试/恢复提示），前端流式状态行展示，不落库
-    "turn.status": WsEventPayload,
-    "tool.call": EvToolCall,
-    "tool.result": EvToolResult,
-    "file.change": WsEventPayload,
-    "todo.updated": EvTodoUpdated,
-    "task.proposed": WsEventPayload,
-    "task.planned": WsEventPayload,
-    "task.updated": EvTaskUpdated,
-    "usage.update": EvUsageUpdate,
-    "compact.started": EvCompactEvent,
-    "compact.summary": EvCompactEvent,
-    "compact.completed": EvCompactEvent,
-    "approval.request": EvApprovalRequest,
-    "approval.response": WsEventPayload,
-    # plan-75-332: 审批卡「解释」（请求方向 approval.explain 不经广播，无需登记）
-    "approval.explain.delta": EvApprovalExplain,
-    "approval.explain.done": EvApprovalExplain,
-    "approval.explain.error": EvApprovalExplain,
-    "api.retry": WsEventPayload,
-    "config.changed": WsEventPayload,
-    "scheduled.triggered": WsEventPayload,
-    "session.updated": WsEventPayload,
-    "session.completed": WsEventPayload,
-    # v44: 子代理运行态事件（运行数变化 / 完成唤醒）——侧栏运行标记与等待行的数据源
-    "subagent.pending": WsEventPayload,
-    "subagent.wakeup": WsEventPayload,
-    "subagent.failed": WsEventPayload,
-    # plan-20261020-bgtask：后台命令启动 / 退出（右上角「后台任务」栏据此增删行；payload 带 session_id）
-    "bg.process.started": WsEventPayload,
-    "bg.process.exited": WsEventPayload,
-    # 工作流运行时（设计 §5.7）：运行 / 节点 / 闸门 / 日志；payload.run_seq 为程序内序号
-    "workflow.run.updated": WsEventPayload,
-    "workflow.node.updated": WsEventPayload,
-    "workflow.gate.opened": WsEventPayload,
-    "workflow.log.appended": WsEventPayload,
-    "workflow.conflict.detected": WsEventPayload,
-    "workflow.conflict.resolved": WsEventPayload,
-    # 工作流结束 → 主代理被唤醒之间的状态（pending / 接管的 turn_id / 放弃），前端据此接上忙碌指示的空档
-    "workflow.wakeup": WsEventPayload,
-    "error": EvError,
-    "ack": WsEventPayload,
-    "sync.response": WsEventPayload,
-    # 客户端事件转发（terminal/browser 面板协作预留通道）
-    "terminal.input": WsEventPayload,
-    "browser.command": WsEventPayload,
-    "cancel": WsEventPayload,
-    # 调试通道：debug.paused（CDP/JDWP 断点命中）+ arthas.event（Arthas 现场观测）
-    "debug.paused": EvDebugPaused,
-    "merge.progress": EvMergeProgress,
-    "arthas.event": EvArthasEvent,
-    # plan-693-2868 宿主桥 v2：后端 → 渲染层（上行 microapp.host.request 不经广播，无需登记）
-    "microapp.host.response": EvMicroappHostEvent,
-    "microapp.host.push": EvMicroappHostEvent,
-}

@@ -8,10 +8,11 @@ const cache = new Map<string, { lines: string[]; chars: number }>();
 let cacheChars = 0;
 
 /** 借助共享 Highlight Worker 异步按行高亮代码，命中缓存时同步回调。 */
-export function highlightCodeLines(source: string, language: string, done: (lines: string[] | null) => void): () => void {
+export function highlightCodeLines(source: string, language: string, done: (lines: string[] | null) => void, store = true): () => void {
   const key = language + "\0" + source;
-  const hit = cache.get(key);
+  const hit = store && cache.get(key);
   if (hit) { cache.delete(key); cache.set(key, hit); done(hit.lines); return () => {}; }
+  let id: number | undefined;
   try {
     if (!worker) {
       worker = new Worker(new URL("./highlight.worker.ts", import.meta.url), { type: "module" });
@@ -25,10 +26,11 @@ export function highlightCodeLines(source: string, language: string, done: (line
         pending.clear(); worker?.terminate(); worker = null;
       };
     }
-    const id = ++serial;
-    pending.set(id, (lines) => {
+    id = ++serial;
+    const request = id;
+    pending.set(request, (lines) => {
       const chars = lines ? key.length + lines.reduce((sum, line) => sum + line.length, 0) : 0;
-      if (lines && chars <= 512 * 1024 && !cache.has(key)) {
+      if (store && lines && chars <= 512 * 1024 && !cache.has(key)) {
         cache.set(key, { lines, chars }); cacheChars += chars;
         while (cache.size > 16 || cacheChars > 1024 * 1024) {
           const oldest = cache.keys().next().value!;
@@ -38,8 +40,12 @@ export function highlightCodeLines(source: string, language: string, done: (line
       done(lines);
     });
     worker.postMessage({ id, source, language });
-    return () => { pending.delete(id); };
-  } catch { done(null); return () => {}; }
+    return () => { pending.delete(request); };
+  } catch {
+    if (id !== undefined) pending.delete(id);
+    done(null);
+    return () => {};
+  }
 }
 
 /** plan-20261101-performance：只挂载附近的代码行，复制按钮仍取完整原文。 */

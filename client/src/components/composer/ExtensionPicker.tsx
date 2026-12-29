@@ -1,3 +1,4 @@
+import { oldMenus,ExtensionOptions } from "../../plugins/ComposerMenuFloats";
 /** 拓展二级浮窗（plan-20261009-ui U2，参考图5）：搜索 + 条目列表 + 「管理 / 探索更多」。
  *  点击条目即插入对应引用 chip（与 / 菜单同一套引用语义），键盘上下选择、回车插入、Esc 返回上一级。 */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -43,7 +44,7 @@ function hit(item: ExtItem, q: string): boolean {
   return i >= q.length;
 }
 
-export function ExtensionPicker({ open, kind, items, onPick, onClose, onLeaveMenu }: {
+type ExtensionProps={
   open: boolean;
   kind: ExtKind;
   items: ExtItem[];
@@ -51,7 +52,20 @@ export function ExtensionPicker({ open, kind, items, onPick, onClose, onLeaveMen
   onClose: () => void;
   /** 「管理 / 探索更多」跳转前关闭整个 + 浮窗 */
   onLeaveMenu: () => void;
-}) {
+};
+export function ExtensionPicker(props:ExtensionProps){
+  if(oldMenus())return <LegacyExtensionPicker {...props}/>;
+  const {open,kind,items,onPick,onClose,onLeaveMenu}=props;
+  const {noun,empty}=KIND_TEXT[kind];
+  return <Popover open={open} onClose={onClose} placement="right-end" className="cc-ext-pop"
+    role="dialog" aria-label={`选择${noun}`} closeOnOutside={false}>
+    {open&&<ExtensionOptions kind={kind} title={noun} empty={empty} items={items} pick={onPick} close={onClose}
+      manage={()=>{onLeaveMenu();openExtensionsManager(kind);}}
+      explore={()=>{onLeaveMenu();openExtensionMarket(kind);}}/>}
+  </Popover>;
+}
+
+function LegacyExtensionPicker({open,kind,items,onPick,onClose,onLeaveMenu}:ExtensionProps) {
   const [query, setQuery] = useState("");
   const [hl, setHl] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);

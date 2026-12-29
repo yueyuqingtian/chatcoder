@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.persistence.database import Base
+from tests.empty_schema import empty_database
 from app.persistence.models import Message, Session, Turn  # noqa: F401  注册全部模型
 from app.persistence.models.rollback import TurnSnapshot
 from app.services import rollback_service
@@ -17,10 +17,9 @@ from app.services import rollback_service
 
 @pytest.fixture
 async def db(monkeypatch, tmp_path):
-    db_url = f"sqlite+aiosqlite:///{tmp_path}/rb_at.db"
+    db_path = empty_database(tmp_path, "rb_at.db")
+    db_url = f"sqlite+aiosqlite:///{db_path}"
     engine = create_async_engine(db_url)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     # plan-644: rollback_turn -> engine.cancel_turn 内部用全局
     # async_session_factory 连库（此前误连真实库文件的旧 schema，模型加列后暴露）；
