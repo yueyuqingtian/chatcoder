@@ -33,13 +33,17 @@ $refs = @(
     (Join-Path $wpf 'UIAutomationTypes.dll'),
     (Join-Path $wpf 'WindowsBase.dll'),
     # proccmd op（读取进程命令行以提取 CDP 调试端口）需要 WMI
-    (Join-Path $fw 'System.Management.dll')
+    (Join-Path $fw 'System.Management.dll'),
+    (Join-Path $fw 'System.Web.Extensions.dll'),
+    # plan-r0108-2：零下载兜底离线语音识别
+    (Join-Path $wpf 'System.Speech.dll')
 )
 foreach ($r in $refs) {
     if (-not (Test-Path $r)) { throw "缺少引用程序集：$r" }
 }
 
-$sources = @('Interop.cs', 'Sensing.cs', 'Input.cs', 'Apps.cs', 'Program.cs') | ForEach-Object {
+$sources = @('Interop.cs', 'Sensing.cs', 'StreamBuffer.cs', 'Input.cs', 'Apps.cs', 'Speech.cs', 'Program.cs',
+    'ProgramObserve.cs', 'ProgramActions.cs', 'InputDispatch.cs', 'SensingScan.cs', 'SensingHit.cs', 'SensingCapture.cs', 'SensingDraw.cs', 'StreamBufferCapture.cs', 'Safety.cs', 'StreamSamples.cs', 'FrameFence.cs', 'PointCheck.cs', 'Batch.cs', 'WatchClick.cs', 'DxgiCapture.cs') | ForEach-Object {
     Join-Path $root "src\$_"
 }
 foreach ($s in $sources) {
@@ -53,7 +57,7 @@ if (-not (Test-Path $manifest)) { throw "缺少应用清单：$manifest" }
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Force -Path $OutDir | Out-Null }
 $out = Join-Path $OutDir 'desktop-core.exe'
 
-$args = @('/nologo', '/target:exe', '/optimize+')
+$args = @('/nologo', '/codepage:65001', '/target:exe', '/optimize+')
 if ($CheckOnly) { $args += '/target:library'; $args += "/out:$env:TEMP\desktop-core-check.dll" }
 else { $args += "/out:$out"; $args += "/win32manifest:$manifest" }
 foreach ($r in $refs) { $args += "/reference:$r" }

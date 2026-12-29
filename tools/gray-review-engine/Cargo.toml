@@ -1,0 +1,22 @@
+[package]
+name = "chatcoder-gray-review"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+ring = "=0.17.14"
+rusqlite = { version = "=0.44.0", features = ["bundled", "hooks", "serialize"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+tokio = { version = "=1.54.2", features = ["macros", "rt", "net", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
+
+[profile.release]
+strip = true

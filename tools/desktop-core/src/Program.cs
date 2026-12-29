@@ -6,10 +6,7 @@
 // Flat request parsing (not a full JSON DOM) keeps the hot path allocation-free and lets
 // the kernel run on a stock .NET Framework without extra dependencies.
 //
-// LIFECYCLE: the process is meant to outlive individual calls. It is started once by the
-// Python backend and reused; the caller sends {"op":"shutdown"} to stop it. It exits on its
-// own if the pipe closes and no client returns within a grace period, so a crashed backend
-// cannot leave an orphan running forever.
+// plan-core4-1228：正常断连允许重新连接，宿主退出必须停止输入并释放本地采帧资源。
 //
 // SAFETY: exactly one accepted command-line argument ("serve"). Anything else exits
 // immediately. This process never starts another process or itself.
@@ -25,15 +22,22 @@ using System.Threading;
 
 namespace DesktopCore
 {
-    internal static class Program
+    internal static partial class Program
     {
         private const string DefaultPipeName = "chatcoder_desktop_core";
         // 1.1（plan-20261019-desktop-targeting）：DPI 自检与显示器信息、落点读回校正、
         // Chromium 网页元素读取（预热 + 可见节点快查）、点击前命中元素、按键重复。
-        private const double ServerVersion = 1.1;
+        private const double ServerVersion = 2.1;
 
         private static string _pipeName = DefaultPipeName;
         private static volatile bool _shutdown;
+
+        internal static void RequestShutdown()
+        {
+            _shutdown = true;
+            CancelEvent.Set();
+        }
+
 
         [STAThread]
         private static int Main(string[] args)
@@ -66,6 +70,7 @@ namespace DesktopCore
             }
 
             Console.OutputEncoding = new UTF8Encoding(false);
+            CancelEvent.Reset();
 
             // The pipe server MUST exist before we announce readiness. Previously we printed
             // "ready" first and created the pipe afterwards, so a fast client could try to
@@ -82,6 +87,13 @@ namespace DesktopCore
                 return 3;
             }
 
+            if (!IdleWatchdog.Start())
+            {
+                first.Dispose();
+                Console.Error.WriteLine("无法确认桌面操控宿主，已停止启动");
+                return 4;
+            }
+
             Console.WriteLine("{\"ready\":true,\"version\":" + ServerVersion.ToString("F1", CultureInfo.InvariantCulture)
                 + ",\"pid\":" + Process.GetCurrentProcess().Id
                 + ",\"dpiAwareness\":\"" + Native.DpiAwarenessName() + "\""
@@ -94,8 +106,6 @@ namespace DesktopCore
                 + Native.GetSystemMetrics(Native.SM_CYVIRTUALSCREEN) + "]}");
             Console.Out.Flush();
 
-            IdleWatchdog.Start();
-
             bool reuse = true;
             while (!_shutdown)
             {
@@ -106,11 +116,14 @@ namespace DesktopCore
                     Console.Error.WriteLine("serve error: " + ex.GetType().Name + " | " + ex.Message);
                     Console.Error.Flush();
                 }
+                finally { IdleWatchdog.MarkDisconnected(); }
                 first = null;   // only the first iteration uses the pre-created instance
                 reuse = false;
             }
 
-            Console.WriteLine("{\"bye\":true}");
+            StreamBuffer.Stop();
+            try { Console.WriteLine("{\"bye\":true}"); }
+            catch (IOException) { }
             return 0;
         }
 
@@ -136,27 +149,32 @@ namespace DesktopCore
                 while (!wait.Wait(250))
                 {
                     if (_shutdown) return;
-                    IdleWatchdog.MarkIdleStart();
                 }
 
-                IdleWatchdog.MarkBusy();
+                if (_shutdown || !IdleWatchdog.TryConnect()) return;
 
                 using (StreamReader reader = new StreamReader(server, new UTF8Encoding(false), false, 65536, true))
                 using (StreamWriter writer = new StreamWriter(server, new UTF8Encoding(false), 65536, true))
                 {
                     writer.AutoFlush = true;
                     string line;
-                    while ((line = reader.ReadLine()) != null)
+                    while (!_shutdown && (line = reader.ReadLine()) != null)
                     {
+                        if (_shutdown) return;
                         if (line.Trim().Length == 0) continue;
 
                         Stopwatch sw = Stopwatch.StartNew();
+                        string reqId = Js.GetStr(line, "reqId", "");
                         string data = Dispatch(line);
                         sw.Stop();
 
-                        writer.WriteLine("{\"ok\":true,\"serverMs\":"
-                            + sw.Elapsed.TotalMilliseconds.ToString("F3", CultureInfo.InvariantCulture)
-                            + ",\"data\":" + data + "}");
+                        StringBuilder resp = new StringBuilder(data.Length + 96);
+                        resp.Append("{\"ok\":true");
+                        if (reqId.Length > 0) resp.Append(",\"reqId\":\"").Append(Js.Esc(reqId)).Append('"');
+                        resp.Append(",\"serverMs\":")
+                            .Append(sw.Elapsed.TotalMilliseconds.ToString("F3", CultureInfo.InvariantCulture))
+                            .Append(",\"data\":").Append(data).Append('}');
+                        writer.WriteLine(resp.ToString());
 
                         if (_shutdown) return;
                     }
@@ -169,16 +187,30 @@ namespace DesktopCore
             string op = Js.GetStr(line, "op", "");
             try
             {
+                if (op == "click" || op == "type" || op == "keys" || op == "drag" || op == "scroll"
+                    || op == "wait_click" || op == "move" || op == "invoke" || op == "settext" || op == "calib")
+                {
+                    string reason = CheckGuard();
+                    if (reason.Length > 0) return Refused(reason);
+                }
                 switch (op)
                 {
                     case "ping":
                         return "{\"pong\":true}";
+                    case "caps":
+                        return "{\"protocolVersion\":2,\"version\":2.1"
+                             + ",\"ops\":[\"ping\",\"caps\",\"cancel\",\"info\",\"calib\",\"observe\",\"act\",\"wait_click\",\"stream_start\",\"stream_stop\",\"stream_status\",\"stream_clear_override\",\"wait_settle\",\"guard_check\",\"notify_action\",\"batch\",\"watch_click\"]"
+                             + ",\"features\":[\"windowIdentity\",\"ownedPopupGuard\",\"strictMismatch\",\"newFrameStatus\",\"noSecondaryLockCapture\",\"boundedUia\",\"clipboardRestore\",\"actionState\",\"cancelFlag\",\"cancel_event\",\"batch\",\"watch_click\",\"frameFence\",\"dxgi\",\"roi\"]}";
+                    case "cancel":
+                        CancelEvent.Set();
+                        StreamBuffer.Stop();
+                        return "{\"cancelled\":true}";
                     case "info":
                         return Info();
                     case "calib":
                         return Calib(line);
                     case "shutdown":
-                        _shutdown = true;
+                        RequestShutdown();
                         return "{\"stopping\":true}";
 
                     // ---- sensing ----
@@ -188,6 +220,40 @@ namespace DesktopCore
                         return Snapshot(line);
                     case "hit":
                         return Hit(line);
+                    case "observe":
+                        return ObserveOp(line);
+                    case "batch":
+                        return BatchOp(line);
+                    case "watch_click":
+                        return WatchOp(line);
+                    case "act":
+                        return ActOp(line);
+                    case "stream_start":
+                        StreamBuffer.EnsureActive(Js.GetInt(line, "ttlMs", 20000));
+                        return StreamBuffer.StatusJson();
+                    case "stream_stop":
+                        StreamBuffer.Stop();
+                        return "{\"stopped\":true}";
+                    case "stream_status":
+                        return StreamBuffer.StatusJson();
+                    case "stream_clear_override":
+                        CancelEvent.Reset();
+                        StreamBuffer.ClearOverride();
+                        return StreamBuffer.StatusJson();
+                    case "wait_settle":
+                        return StreamBuffer.WaitSettle(
+                            Js.GetInt(line, "minMs", 30),
+                            Js.GetInt(line, "timeoutMs", 1400),
+                            Js.GetInt(line, "stillMs", 110),
+                            Js.GetInt(line, "noChangeMs", 360));
+                    case "guard_check":
+                        return StreamBuffer.GuardCheck(
+                            Js.GetLong(line, "sinceFrame", 0),
+                            Js.GetInt(line, "x", 0), Js.GetInt(line, "y", 0),
+                            Js.GetInt(line, "w", 0), Js.GetInt(line, "h", 0));
+                    case "notify_action":
+                        StreamBuffer.NotifyAction();
+                        return StreamBuffer.StatusJson();
                     case "shot":
                         return Shot(line);
                     case "zoom":
@@ -214,6 +280,8 @@ namespace DesktopCore
                         return FocusOp(line);
                     case "click":
                         return ClickOp(line);
+                    case "wait_click":
+                        return WaitClickOp(line);
                     case "type":
                         return TypeOp(line);
                     case "keys":
@@ -228,6 +296,8 @@ namespace DesktopCore
                         return InvokeOp(line);
                     case "settext":
                         return SetTextOp(line);
+                    case "stt":
+                        return Speech.RecognizeFile(Js.GetStr(line, "path", ""), Js.GetStr(line, "lang", "zh-CN"));
 
                     default:
                         return "{\"error\":\"unknown op: " + Js.Esc(op) + "\"}";
@@ -571,477 +641,96 @@ namespace DesktopCore
             return "{\"pid\":" + pid + ",\"ports\":[" + sb + "]}";
         }
 
-        private static string Snapshot(string line)
-        {
-            long handle = Js.GetLong(line, "handle", 0);
-            IntPtr h = Sensing.Resolve(handle, Js.GetStr(line, "title", ""), Js.GetStr(line, "proc", ""));
-            if (h == IntPtr.Zero) return "{\"error\":\"未找到目标窗口\"}";
-            int budget = Js.GetInt(line, "budget", 400);
-            bool interactiveOnly = Js.GetBool(line, "interactiveOnly", true);
-            int depth = Js.GetInt(line, "depth", 0);
-            int timeBudgetMs = Js.GetInt(line, "timeBudgetMs", 0);
-            // 预热上限：Chromium 窗口首次读取时等网页无障碍树就绪的最长时间；0 = 不等（旧调用方的默认行为）
-            int warmupMs = Js.GetInt(line, "warmupMs", 0);
-            return Sensing.Snapshot(h, budget, interactiveOnly, depth, timeBudgetMs, warmupMs);
-        }
-
-        private static string Hit(string line)
-        {
-            int x = Js.GetInt(line, "x", 0), y = Js.GetInt(line, "y", 0);
-            bool chain = Js.GetBool(line, "chain", true);
-            return Sensing.HitAt(x, y, chain);
-        }
-
-        private static string Shot(string line)
-        {
-            return Sensing.Capture(
-                Js.GetStr(line, "path", ""),
-                Js.GetInt(line, "x", 0), Js.GetInt(line, "y", 0),
-                Js.GetInt(line, "w", 0), Js.GetInt(line, "h", 0),
-                Js.GetInt(line, "maxDim", 1600),
-                Js.GetStr(line, "format", "jpg"),
-                Js.GetInt(line, "quality", 75),
-                Js.GetBool(line, "fit", false));
-        }
-
-        /// <summary>
-        /// 围绕给定屏幕坐标放大截取一小块（plan-365-1757 A5）。
-        ///
-        /// 用途：列表里的小目标（复选框、缩略图、16px 级图标）在全屏缩放图上看不清，
-        /// 业界（Anthropic 官方建议、通义 InnerZoom）验证「先粗定位、再放大复核」能显著提准。
-        /// 裁剪范围自动夹在虚拟桌面内，避免越界取到黑边。
-        /// </summary>
-        private static string ZoomOp(string line)
-        {
-            int x = Js.GetInt(line, "x", 0), y = Js.GetInt(line, "y", 0);
-            int radius = Js.GetInt(line, "radius", 160);
-            if (radius < 20) radius = 20;
-            if (radius > 1200) radius = 1200;
-
-            int vx = Native.GetSystemMetrics(Native.SM_XVIRTUALSCREEN);
-            int vy = Native.GetSystemMetrics(Native.SM_YVIRTUALSCREEN);
-            int vw = Native.GetSystemMetrics(Native.SM_CXVIRTUALSCREEN);
-            int vh = Native.GetSystemMetrics(Native.SM_CYVIRTUALSCREEN);
-            if (vw <= 0) vw = Native.GetSystemMetrics(Native.SM_CXSCREEN);
-            if (vh <= 0) vh = Native.GetSystemMetrics(Native.SM_CYSCREEN);
-
-            int left = Math.Max(vx, x - radius);
-            int top = Math.Max(vy, y - radius);
-            int right = Math.Min(vx + vw, x + radius);
-            int bottom = Math.Min(vy + vh, y + radius);
-            int w = Math.Max(1, right - left);
-            int h = Math.Max(1, bottom - top);
-
-            return Sensing.Capture(
-                Js.GetStr(line, "path", ""), left, top, w, h,
-                Js.GetInt(line, "maxDim", 1200),
-                Js.GetStr(line, "format", "jpg"),
-                Js.GetInt(line, "quality", 75));
-        }
-
-        /// <summary>等待界面稳定（旧 op，保留兼容）：口径已改为容差比较，见 Sensing.Settle。</summary>
-        private static string WaitStableOp(string line)
-        {
-            return Sensing.WaitStable(
-                Js.GetInt(line, "x", 0), Js.GetInt(line, "y", 0),
-                Js.GetInt(line, "w", 0), Js.GetInt(line, "h", 0),
-                Js.GetInt(line, "timeout", 3000),
-                Js.GetInt(line, "settle", 60));
-        }
-
-        /// <summary>
-        /// 独立的稳定等待（plan-20261019-desktop-precision）：截图前 wait_stable、批量动作收尾时用，
-        /// 只判稳定、不比较动作前后。区域缺省为整个虚拟桌面。
-        /// </summary>
-        private static string SettleOp(string line)
-        {
-            return Sensing.Settle(
-                Js.GetInt(line, "x", 0), Js.GetInt(line, "y", 0),
-                Js.GetInt(line, "w", 0), Js.GetInt(line, "h", 0),
-                null, false, 0, 0,
-                Js.GetInt(line, "minMs", 0), Js.GetInt(line, "timeout", 1500),
-                Js.GetInt(line, "interval", 60), 0);
-        }
-
-        // 请求里没有动作点（lx/ly）时的占位值
-        private const int NoPoint = int.MinValue;
-
-        /// <summary>
-        /// 动作前按需采样（请求带 settle=true 时，plan-20261019-desktop-precision）。
-        /// 区域 sx/sy/sw/sh 为调用方的当前画面范围（窗口或整屏），缺省为整个虚拟桌面。
-        /// </summary>
-        private static Sensing.Sample BeginSettle(string line, int px, int py)
-        {
-            if (!Js.GetBool(line, "settle", false)) return null;
-            return Sensing.TakeSample(
-                Js.GetInt(line, "sx", 0), Js.GetInt(line, "sy", 0),
-                Js.GetInt(line, "sw", 0), Js.GetInt(line, "sh", 0),
-                px != NoPoint, px, py);
-        }
-
-        /// <summary>动作后等待稳定并判断有无可见变化，返回拼到响应里的 ,"settle":{...} 片段。</summary>
-        private static string EndSettle(string line, Sensing.Sample before, int px, int py)
-        {
-            if (before == null) return "";
-            return ",\"settle\":" + Sensing.Settle(
-                Js.GetInt(line, "sx", 0), Js.GetInt(line, "sy", 0),
-                Js.GetInt(line, "sw", 0), Js.GetInt(line, "sh", 0),
-                before, px != NoPoint, px, py,
-                Js.GetInt(line, "settleMinMs", 150), Js.GetInt(line, "settleMs", 1500),
-                Js.GetInt(line, "settleIntervalMs", 60), Js.GetInt(line, "noChangeMs", 900));
-        }
-
-        /// <summary>
-        /// 窗口可见边界（plan-365-1757 A6）：同时给出 DWM 扩展帧与 GetWindowRect 两种矩形，
-        /// 调用方据此把 CDP 的视口坐标换算到屏幕，消除不可见边框带来的系统偏差。
-        /// </summary>
-        private static string FrameOp(string line)
-        {
-            IntPtr h = Sensing.Resolve(Js.GetLong(line, "handle", 0),
-                                       Js.GetStr(line, "title", ""), Js.GetStr(line, "proc", ""));
-            if (h == IntPtr.Zero) return "{\"error\":\"未找到目标窗口\"}";
-
-            Native.RECT fr = Sensing.VisibleFrame(h);
-            Native.RECT wr;
-            Native.GetWindowRect(h, out wr);
-            return "{\"handle\":" + h.ToInt64()
-                 + ",\"frame\":[" + fr.Left + "," + fr.Top + ","
-                 + (fr.Right - fr.Left) + "," + (fr.Bottom - fr.Top) + "]"
-                 + ",\"window\":[" + wr.Left + "," + wr.Top + ","
-                 + (wr.Right - wr.Left) + "," + (wr.Bottom - wr.Top) + "]}";
-        }
-
-        // ── applications ─────────────────────────────────────────────────────
-
-        private static string FindApp(string line)
-        {
-            System.Collections.Generic.List<AppHit> hits =
-                Apps.Find(Js.GetStr(line, "keyword", ""), Js.GetInt(line, "limit", 10));
-            StringBuilder sb = new StringBuilder(2048);
-            int n = 0;
-            foreach (AppHit h in hits)
-            {
-                if (n > 0) sb.Append(',');
-                sb.Append("{\"name\":\"").Append(Js.Esc(h.Name))
-                  .Append("\",\"exe\":\"").Append(Js.Esc(h.Exe))
-                  .Append("\",\"score\":").Append(h.Score).Append('}');
-                n++;
-            }
-            return "{\"count\":" + n + ",\"items\":[" + sb + "]}";
-        }
-
-        private static string StartApp(string line)
-        {
-            return Apps.Start(Js.GetStr(line, "exe", ""), Js.GetStr(line, "keyword", ""),
-                              Js.GetInt(line, "timeout", 8000));
-        }
-
-        // ── execution ops ────────────────────────────────────────────────────
-
-        private static string FocusOp(string line)
-        {
-            IntPtr h = Sensing.Resolve(Js.GetLong(line, "handle", 0),
-                                       Js.GetStr(line, "title", ""), Js.GetStr(line, "proc", ""));
-            if (h == IntPtr.Zero) return "{\"error\":\"未找到目标窗口\"}";
-            bool ok = Sensing.Focus(h);
-            // Chromium 窗口：后台提前触发网页无障碍树构建，之后取元素时树已就绪
-            Sensing.WarmAsync(h);
-            return "{\"focused\":" + (ok ? "true" : "false")
-                 + ",\"handle\":" + h.ToInt64()
-                 + ",\"foreground\":" + (Native.GetForegroundWindow() == h ? "true" : "false") + "}";
-        }
-
-        /// <summary>
-        /// 字段是否存在（plan-537-2251 M11）：区分「调用方没给坐标」与「给了 0 / 负坐标」。
-        /// 副屏位于主屏左侧或上方时负坐标是合法的，不能用 x &lt; 0 当成「未提供」。
-        /// </summary>
-        private static bool HasField(string line, string key)
-        {
-            if (string.IsNullOrEmpty(line)) return false;
-            return line.IndexOf("\"" + key + "\":", StringComparison.Ordinal) >= 0;
-        }
-
-        /// <summary>
-        /// focusFirst=true 表示调用方显式授权本次操作主动激活目标窗口：先激活，再做前台校验，
-        /// 使「激活 + 操作」一步完成，省掉模型单独跑一次 focus 的往返；
-        /// 激活失败时前台校验照样拦截，安全护栏没有被绕过。
-        /// </summary>
-        private static bool MaybeFocusFirst(string line)
-        {
-            if (!Js.GetBool(line, "focusFirst", false)) return false;
-            Input.Target t0 = Input.ResolveTarget(
-                Js.GetLong(line, "handle", 0), Js.GetStr(line, "title", ""),
-                Js.GetStr(line, "proc", ""), false);
-            if (t0.Handle == IntPtr.Zero) return false;
-            return Sensing.Focus(t0.Handle);
-        }
-
-        private static string ClickOp(string line)
-        {
-            int x = Js.GetInt(line, "x", 0), y = Js.GetInt(line, "y", 0);
-            bool requireFg = Js.GetBool(line, "requireForeground", true);
-
-            bool focusedNow = MaybeFocusFirst(line);
-
-            Input.Target t = Input.ResolveTarget(
-                Js.GetLong(line, "handle", 0), Js.GetStr(line, "title", ""),
-                Js.GetStr(line, "proc", ""), requireFg);
-            if (t.Error.Length > 0) return "{\"error\":\"" + Js.Esc(t.Error) + "\"}";
-
-            // 先移到目标、等悬停态生效，再采样「动作前」画面（plan-20261019-desktop-precision），
-            // 最后按下：悬停效果不会被算成点击引起的变化
-            Input.MoveTo(x, y);
-            System.Threading.Thread.Sleep(30);
-            // 点击点下的元素（点前取，悬停态已生效）：让调用方能告诉模型「你点到的是什么」，
-            // 点偏时模型立刻看得出来，而不是对着「已点击」三个字继续往下猜
-            string hit = Js.GetBool(line, "verifyHit", true) ? Sensing.HitBrief(x, y, 250) : null;
-            Sensing.Sample before = BeginSettle(line, x, y);
-            // 悬停等待与命中测试期间用户可能碰了鼠标：按下前最后一刻再确认并拉回目标点
-            Input.EnsureAt(x, y);
-            int landX = Input.LastX, landY = Input.LastY, landErr = Input.LastErr;
-            bool landFixed = Input.LastCorrected;
-            bool ok = Input.Press(Js.GetStr(line, "button", "left"), Js.GetInt(line, "count", 1));
-
-            // Optional "click then type then press Enter" in one call: this is the single
-            // biggest step-count saver, because each round trip to the model is where the
-            // real latency lives.
-            StringBuilder extra = new StringBuilder();
-            string thenText = Js.GetStr(line, "text", "");
-            if (thenText.Length > 0)
-            {
-                System.Threading.Thread.Sleep(120);
-                if (Js.GetBool(line, "clearFirst", false))
-                {
-                    // 先全选再输入：一步完成「清空 + 覆盖」（plan-365-1774）。
-                    Input.Keys("ctrl+a");
-                    System.Threading.Thread.Sleep(60);
-                }
-                int n = Input.TypeText(thenText, Js.GetInt(line, "charDelay", 0));
-                extra.Append(",\"typed\":").Append(n);
-            }
-            string thenKeys = Js.GetStr(line, "keys", "");
-            if (thenKeys.Length > 0)
-            {
-                System.Threading.Thread.Sleep(80);
-                int thenPressed;
-                string err = Input.KeysSeq(thenKeys, Js.GetInt(line, "repeat", 1), out thenPressed);
-                if (err.Length > 0) extra.Append(",\"keysError\":\"").Append(Js.Esc(err)).Append('"');
-            }
-            extra.Append(EndSettle(line, before, x, y));
-
-            return "{\"clicked\":" + (ok ? "true" : "false")
-                 + ",\"at\":[" + x + "," + y + "]"
-                 + ",\"cursor\":[" + landX + "," + landY + "],\"landErr\":" + landErr
-                 + ",\"landFixed\":" + (landFixed ? "true" : "false")
-                 + (hit != null ? ",\"hit\":" + hit : "")
-                 + ",\"target\":\"" + Js.Esc(t.Title) + "\""
-                 + ",\"targetProc\":\"" + Js.Esc(t.ProcessName) + "\""
-                 + ",\"foreground\":" + (t.IsForeground ? "true" : "false")
-                 + ",\"focusedNow\":" + (focusedNow ? "true" : "false")
-                 + extra + "}";
-        }
-
-        private static string TypeOp(string line)
-        {
-            bool requireFg = Js.GetBool(line, "requireForeground", true);
-
-            bool focusedNow = MaybeFocusFirst(line);
-
-            Input.Target t = Input.ResolveTarget(
-                Js.GetLong(line, "handle", 0), Js.GetStr(line, "title", ""),
-                Js.GetStr(line, "proc", ""), requireFg);
-            if (t.Error.Length > 0) return "{\"error\":\"" + Js.Esc(t.Error) + "\"}";
-
-            // 输入没有天然的动作点：调用方可用 lx/ly 传最近一次点击的位置（通常就是输入框）
-            int lx = Js.GetInt(line, "lx", NoPoint), ly = Js.GetInt(line, "ly", NoPoint);
-            Sensing.Sample before = BeginSettle(line, lx, lx == NoPoint ? NoPoint : ly);
-
-            string text = Js.GetStr(line, "text", "");
-            if (Js.GetBool(line, "clearFirst", false))
-            {
-                // Select-all then overwrite: works across most editors without knowing the
-                // control type, and avoids a separate model round trip.
-                Input.Keys("ctrl+a");
-                System.Threading.Thread.Sleep(60);
-            }
-            int n = Input.TypeText(text, Js.GetInt(line, "charDelay", 0));
-
-            // 输入完顺手按键（如 ENTER 提交）：一步完成「输入 + 回车」（plan-365-1774）。
-            string afterKeys = Js.GetStr(line, "keys", "");
-            string keysErr = "";
-            if (afterKeys.Length > 0)
-            {
-                System.Threading.Thread.Sleep(80);
-                int afterPressed;
-                keysErr = Input.KeysSeq(afterKeys, Js.GetInt(line, "repeat", 1), out afterPressed);
-            }
-
-            return "{\"typed\":" + n + ",\"target\":\"" + Js.Esc(t.Title) + "\""
-                 + ",\"focusedNow\":" + (focusedNow ? "true" : "false")
-                 + (keysErr.Length > 0 ? ",\"keysError\":\"" + Js.Esc(keysErr) + "\"" : "")
-                 + EndSettle(line, before, lx, lx == NoPoint ? NoPoint : ly)
-                 + "}";
-        }
-
-        private static string KeysOp(string line)
-        {
-            bool requireFg = Js.GetBool(line, "requireForeground", true);
-
-            bool focusedNow = MaybeFocusFirst(line);
-
-            Input.Target t = Input.ResolveTarget(
-                Js.GetLong(line, "handle", 0), Js.GetStr(line, "title", ""),
-                Js.GetStr(line, "proc", ""), requireFg);
-            if (t.Error.Length > 0) return "{\"error\":\"" + Js.Esc(t.Error) + "\"}";
-
-            int lx = Js.GetInt(line, "lx", NoPoint), ly = Js.GetInt(line, "ly", NoPoint);
-            if (lx == NoPoint) ly = NoPoint;
-            Sensing.Sample before = BeginSettle(line, lx, ly);
-
-            // 空格分隔的多个按键依次发送（"TAB TAB TAB"、"DOWN DOWN ENTER"），repeat 把整串重复若干次：
-            // 模型常这样写，旧实现把整串当成一个未知按键报错，或忽略 repeat 只按一次却报告成功
-            int pressed;
-            string err = Input.KeysSeq(Js.GetStr(line, "keys", ""), Js.GetInt(line, "repeat", 1), out pressed);
-            if (err.Length > 0) return "{\"error\":\"" + Js.Esc(err) + "\"}";
-            return "{\"sent\":true,\"pressed\":" + pressed + ",\"target\":\"" + Js.Esc(t.Title) + "\""
-                 + ",\"focusedNow\":" + (focusedNow ? "true" : "false")
-                 + EndSettle(line, before, lx, ly) + "}";
-        }
-
-        private static string ScrollOp(string line)
-        {
-            // plan-537-2251 M11：此前用 x < 0 || y < 0 判定「未提供坐标」，副屏在主屏左侧 / 上方时
-            // 合法的负坐标会被替换成主屏中心，滚动落到错误的显示器。改为按「字段是否存在」判断；
-            // 上游若显式给了 has_point / hasPoint 则以它为准。
-            bool hasPoint = HasField(line, "x") && HasField(line, "y");
-            if (HasField(line, "has_point")) hasPoint = Js.GetBool(line, "has_point", hasPoint);
-            if (HasField(line, "hasPoint")) hasPoint = Js.GetBool(line, "hasPoint", hasPoint);
-            int x = Js.GetInt(line, "x", 0), y = Js.GetInt(line, "y", 0);
-            if (!hasPoint)
-            {
-                // Default to the centre of the screen so scroll works without a hit test.
-                x = Native.GetSystemMetrics(Native.SM_CXSCREEN) / 2;
-                y = Native.GetSystemMetrics(Native.SM_CYSCREEN) / 2;
-            }
-            int delta = Js.GetInt(line, "delta", 0);
-            if (delta == 0)
-            {
-                int clicks = Js.GetInt(line, "clicks", 3);
-                delta = clicks * 120;   // WHEEL_DELTA
-            }
-
-            // plan-537-2251 L3：点名了窗口就做与点击相同的前台校验；没点名时放行（滚动当前画面）
-            bool focusedNow = MaybeFocusFirst(line);
-            Input.Target t = Input.ResolveTarget(
-                Js.GetLong(line, "handle", 0), Js.GetStr(line, "title", ""),
-                Js.GetStr(line, "proc", ""), Js.GetBool(line, "requireForeground", true));
-            if (t.Error.Length > 0) return "{\"error\":\"" + Js.Esc(t.Error) + "\"}";
-
-            Input.MoveTo(x, y);
-            System.Threading.Thread.Sleep(20);
-            Sensing.Sample before = BeginSettle(line, x, y);
-            bool ok = Input.Wheel(delta, Js.GetBool(line, "horizontal", false));
-            return "{\"scrolled\":" + (ok ? "true" : "false") + ",\"delta\":" + delta
-                 + ",\"at\":[" + x + "," + y + "]"
-                 + ",\"target\":\"" + Js.Esc(t.Title) + "\""
-                 + ",\"focusedNow\":" + (focusedNow ? "true" : "false")
-                 + EndSettle(line, before, x, y) + "}";
-        }
-
-        private static string DragOp(string line)
-        {
-            // plan-537-2251 L3：与点击一致的前台校验（起点 / 终点坐标不做 <0 判定，负坐标在多显示器下合法）
-            bool focusedNow = MaybeFocusFirst(line);
-            Input.Target t = Input.ResolveTarget(
-                Js.GetLong(line, "handle", 0), Js.GetStr(line, "title", ""),
-                Js.GetStr(line, "proc", ""), Js.GetBool(line, "requireForeground", true));
-            if (t.Error.Length > 0) return "{\"error\":\"" + Js.Esc(t.Error) + "\"}";
-
-            int x2 = Js.GetInt(line, "x2", 0), y2 = Js.GetInt(line, "y2", 0);
-            Sensing.Sample before = BeginSettle(line, x2, y2);
-            bool ok = Input.Drag(Js.GetInt(line, "x1", 0), Js.GetInt(line, "y1", 0),
-                                 x2, y2, Js.GetInt(line, "duration", 300));
-            return "{\"dragged\":" + (ok ? "true" : "false")
-                 + ",\"cursor\":[" + Input.LastX + "," + Input.LastY + "],\"landErr\":" + Input.LastErr
-                 + ",\"target\":\"" + Js.Esc(t.Title) + "\""
-                 + ",\"focusedNow\":" + (focusedNow ? "true" : "false")
-                 + EndSettle(line, before, x2, y2) + "}";
-        }
-
-        /// <summary>移动鼠标（悬停）：悬停才展开的菜单、提示需要它（plan-20261019-desktop-precision）。</summary>
-        private static string MoveOp(string line)
-        {
-            // plan-537-2251 L3：与点击一致的前台校验；坐标按原值使用（负坐标在多显示器下合法）
-            bool focusedNow = MaybeFocusFirst(line);
-            Input.Target t = Input.ResolveTarget(
-                Js.GetLong(line, "handle", 0), Js.GetStr(line, "title", ""),
-                Js.GetStr(line, "proc", ""), Js.GetBool(line, "requireForeground", true));
-            if (t.Error.Length > 0) return "{\"error\":\"" + Js.Esc(t.Error) + "\"}";
-
-            int x = Js.GetInt(line, "x", 0), y = Js.GetInt(line, "y", 0);
-            Sensing.Sample before = BeginSettle(line, x, y);
-            bool ok = Input.MoveTo(x, y);
-            return "{\"moved\":" + (ok ? "true" : "false") + ",\"at\":[" + x + "," + y + "]"
-                 + ",\"cursor\":[" + Input.LastX + "," + Input.LastY + "],\"landErr\":" + Input.LastErr
-                 + ",\"target\":\"" + Js.Esc(t.Title) + "\""
-                 + ",\"focusedNow\":" + (focusedNow ? "true" : "false")
-                 + EndSettle(line, before, x, y) + "}";
-        }
-
-        private static string InvokeOp(string line)
-        {
-            IntPtr h = Sensing.Resolve(Js.GetLong(line, "handle", 0),
-                                       Js.GetStr(line, "title", ""), Js.GetStr(line, "proc", ""));
-            if (h == IntPtr.Zero) return "{\"error\":\"未找到目标窗口\"}";
-            string err = Input.InvokePattern(h, Js.GetStr(line, "automationId", ""),
-                                                Js.GetStr(line, "name", ""));
-            if (err.Length > 0) return "{\"error\":\"" + Js.Esc(err) + "\"}";
-            return "{\"invoked\":true}";
-        }
-
-        private static string SetTextOp(string line)
-        {
-            IntPtr h = Sensing.Resolve(Js.GetLong(line, "handle", 0),
-                                       Js.GetStr(line, "title", ""), Js.GetStr(line, "proc", ""));
-            if (h == IntPtr.Zero) return "{\"error\":\"未找到目标窗口\"}";
-            string err = Input.SetValuePattern(h, Js.GetStr(line, "automationId", ""),
-                                                   Js.GetStr(line, "name", ""),
-                                                   Js.GetStr(line, "text", ""));
-            if (err.Length > 0) return "{\"error\":\"" + Js.Esc(err) + "\"}";
-            return "{\"set\":true}";
-        }
     }
 
-    /// <summary>
-    /// Exits the process when no client has connected for a while. Without this, a backend
-    /// crash leaves the kernel running forever holding a pipe name.
-    /// </summary>
+    // plan-core4-1228：只在真正断开时重新计时。等待连接的轮询不能续命，也不能把仍在工作的连接判作空闲。
     internal static class IdleWatchdog
     {
-        private static volatile bool _busy;
-        private static DateTime _idleSince = DateTime.UtcNow;
-        private const int IdleExitSeconds = 600;   // 10 minutes
+        private static readonly object Gate = new object();
+        private static readonly Stopwatch Idle = Stopwatch.StartNew();
+        private const int IdleExitSeconds = 600;
+        private static bool connected, stopping;
 
-        public static void MarkBusy() { _busy = true; }
-        public static void MarkIdleStart() { if (!_busy) _idleSince = DateTime.UtcNow; }
-
-        public static void Start()
+        internal static bool TryConnect()
         {
-            Thread t = new Thread(() =>
+            lock (Gate)
+            {
+                if (stopping) return false;
+                connected = true;
+                Idle.Stop();
+                return true;
+            }
+        }
+
+        internal static void MarkDisconnected()
+        {
+            lock (Gate)
+            {
+                if (!connected) return;
+                connected = false;
+                Idle.Restart();
+            }
+        }
+
+        internal static bool Start()
+        {
+            Process owner = null;
+            string raw = Environment.GetEnvironmentVariable("CHATCODER_SERVER_PID");
+            if (!String.IsNullOrEmpty(raw))
+            {
+                // 固定到已启动的进程句柄。过期的进程号若被复用，不能把新进程认作原来的宿主。
+                try
+                {
+                    int id;
+                    if (!Int32.TryParse(raw, out id) || id <= 0) return false;
+                    owner = Process.GetProcessById(id);
+                    using (Process current = Process.GetCurrentProcess())
+                    {
+                        if (id == current.Id || owner.Handle == IntPtr.Zero || owner.HasExited
+                            || owner.StartTime.ToUniversalTime() > current.StartTime.ToUniversalTime())
+                        {
+                            owner.Dispose();
+                            return false;
+                        }
+                    }
+                }
+                catch
+                {
+                    if (owner != null) owner.Dispose();
+                    return false;
+                }
+            }
+            Thread thread = new Thread(() => Watch(owner));
+            thread.IsBackground = true;
+            thread.Start();
+            return true;
+        }
+
+        private static void Watch(Process owner)
+        {
+            using (owner)
             {
                 while (true)
                 {
-                    Thread.Sleep(30000);
-                    if (!_busy && (DateTime.UtcNow - _idleSince).TotalSeconds > IdleExitSeconds)
+                    bool gone = false;
+                    if (owner == null) Thread.Sleep(1000);
+                    else
                     {
-                        Console.WriteLine("{\"bye\":\"idle\"}");
-                        Console.Out.Flush();
-                        Environment.Exit(0);
+                        try { gone = owner.WaitForExit(1000); }
+                        catch { gone = true; }
+                    }
+                    lock (Gate)
+                    {
+                        if (!gone && (connected || Idle.Elapsed.TotalSeconds < IdleExitSeconds)) continue;
+                        stopping = true;
+                        break;
                     }
                 }
-            });
-            t.IsBackground = true;
-            t.Start();
+            }
+            // 先唤醒所有可取消的等待，让输入线程释放按下的键；仍卡在管道或外部 UIA 中时才兜底退出。
+            Program.RequestShutdown();
+            Thread.Sleep(1600);
+            Environment.Exit(0);
         }
     }
 }

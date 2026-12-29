@@ -12,25 +12,358 @@
 // whether focusing is acceptable.
 
 using System;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Automation;
 
 namespace DesktopCore
 {
-    internal static class Input
+    internal static partial class Input
     {
+        private static readonly uint SelfPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        private static readonly uint OwnerPid = ReadEnvPid("CHATCODER_OWNER_PID");
+        private static readonly uint MainPid = ReadEnvPid("CHATCODER_MAIN_PID");
+        private static readonly uint ServerPid = ReadEnvPid("CHATCODER_SERVER_PID");
+
+        private static uint ReadEnvPid(string name)
+        {
+            uint v;
+            string raw = Environment.GetEnvironmentVariable(name);
+            return (!string.IsNullOrEmpty(raw) && uint.TryParse(raw.Trim(), out v)) ? v : 0;
+        }
+
+        /// <summary>
+        /// plan-r0108-14：判定给定窗口句柄是否属于 ChatCoder 主窗口自身（不自动最小化，仅做防误点硬护栏）。
+        /// </summary>
+        public static bool IsOwnChatCoderWindow(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            IntPtr root = Native.GetAncestor(hwnd, Native.GA_ROOT);
+            if (root != IntPtr.Zero) hwnd = root;
+
+            uint pid;
+            Native.GetWindowThreadProcessId(hwnd, out pid);
+            if (pid == 0) return false;
+
+            StringBuilder titleSb = new StringBuilder(256);
+            Native.GetWindowTextW(hwnd, titleSb, 256);
+            string title = titleSb.ToString();
+            // 透明悬浮指示层不视为阻断主窗（其本身穿透点击）
+            if (title.IndexOf("overlay", StringComparison.OrdinalIgnoreCase) >= 0)
+                return false;
+
+            if (pid == SelfPid || (OwnerPid > 0 && pid == OwnerPid)
+                || (MainPid > 0 && pid == MainPid) || (ServerPid > 0 && pid == ServerPid))
+            {
+                return true;
+            }
+            string proc = Sensing.ProcName(pid);
+            if (proc.Equals("chatcoder", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (proc.Equals("electron", StringComparison.OrdinalIgnoreCase)
+                && title.IndexOf("chatcoder", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return false;
+        }
+
+        /// <summary>
+        /// plan-r0108-14：点击/输入/按键前防误触 ChatCoder 自身硬护栏；若传入了外部业务窗口 lockedHandle 则尝试切回后再复检。
+        /// </summary>
+        public static bool EnsureNotOwnWindow(bool hasPoint, int x, int y, long lockedHandle, string reqTitle, bool allowSelf, out string blockErr)
+        {
+            blockErr = "";
+            if (allowSelf) return true;
+            if (!string.IsNullOrEmpty(reqTitle) && reqTitle.IndexOf("chatcoder", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                bool fgOwn = IsOwnChatCoderWindow(Native.GetForegroundWindow());
+                bool ptOwn = false;
+                if (hasPoint)
+                {
+                    Native.POINT pt;
+                    pt.X = x; pt.Y = y;
+                    ptOwn = IsOwnChatCoderWindow(Native.WindowFromPoint(pt));
+                }
+                if (!fgOwn && !ptOwn) return true;
+
+                if (attempt == 0 && lockedHandle > 0)
+                {
+                    IntPtr ext = new IntPtr(lockedHandle);
+                    if (ext != IntPtr.Zero && !IsOwnChatCoderWindow(ext))
+                    {
+                        Sensing.Focus(ext);
+                        Program.Pause(60);
+                        continue;
+                    }
+                }
+                blockErr = "目标点或前台窗口属于 ChatCoder 自身，已拦截防误点（如确需操作请先切回目标软件）";
+                return false;
+            }
+            blockErr = "目标点或前台窗口属于 ChatCoder 自身，已拦截防误点（如确需操作请先切回目标软件）";
+            return false;
+        }
+
+        /// <summary>当前焦点控件的快速 UIA 读回快照（plan-r0108-14）。</summary>
+        internal sealed class FocusedInfo
+        {
+            public string Name = "";
+            public string Ct = "";
+            public bool IsPassword;
+            public bool HasValue, CanClear;
+            public string RuntimeId = "";
+            public string Value = "";
+
+            internal bool IsSame(FocusedInfo other)
+            {
+                return RuntimeId.Length > 0 && RuntimeId == other.RuntimeId && Ct == other.Ct && IsPassword == other.IsPassword;
+            }
+        }
+
+        public static FocusedInfo ReadFocusedInfo()
+        {
+            FocusedInfo info = new FocusedInfo();
+            try
+            {
+                AutomationElement el = AutomationElement.FocusedElement;
+                if (el == null) return info;
+                try { info.Name = el.Current.Name ?? ""; } catch { }
+                try { info.Ct = Sensing.CtName(el.Current.ControlType); } catch { }
+                try { info.IsPassword = el.Current.IsPassword; } catch { }
+                try { info.RuntimeId = string.Join(".", el.GetRuntimeId()); } catch { }
+                object pat;
+                bool editableType = info.Ct == "Edit" || info.Ct == "ComboBox" || info.Ct == "Document" || info.Ct == "Custom";
+                if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
+                {
+                    var value = ((ValuePattern)pat).Current;
+                    info.CanClear = editableType && !value.IsReadOnly;
+                    if (!info.IsPassword)
+                    {
+                        info.Value = value.Value ?? "";
+                        info.HasValue = true;
+                    }
+                }
+                else if (editableType && el.TryGetCurrentPattern(TextPattern.Pattern, out pat))
+                {
+                    var readOnly = ((TextPattern)pat).DocumentRange.GetAttributeValue(TextPattern.IsReadOnlyAttribute);
+                    info.CanClear = readOnly is bool && !(bool)readOnly;
+                }
+                else if (info.IsPassword && info.Ct == "Edit") info.CanClear = true;
+            }
+            catch { }
+            return info;
+        }
+
+        private static bool TryOpenClipboard()
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                if (Native.OpenClipboard(IntPtr.Zero)) return true;
+                Program.Pause(10);
+            }
+            return false;
+        }
+
+        private static bool WriteClipboardUnicodeLocked(string text)
+        {
+            string safe = text ?? "";
+            int bytes = (safe.Length + 1) * 2;
+            IntPtr hMem = Native.GlobalAlloc(Native.GMEM_MOVEABLE, new UIntPtr((uint)bytes));
+            if (hMem == IntPtr.Zero) return false;
+            IntPtr ptr = Native.GlobalLock(hMem);
+            if (ptr == IntPtr.Zero)
+            {
+                Native.GlobalFree(hMem);
+                return false;
+            }
+            try
+            {
+                char[] chars = new char[safe.Length + 1];
+                safe.CopyTo(0, chars, 0, safe.Length);
+                chars[safe.Length] = '\0';
+                Marshal.Copy(chars, 0, ptr, chars.Length);
+            }
+            finally
+            {
+                Native.GlobalUnlock(hMem);
+            }
+            if (!Native.EmptyClipboard() || Native.SetClipboardData(Native.CF_UNICODETEXT, hMem) == IntPtr.Zero)
+            {
+                Native.GlobalFree(hMem);
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// plan-r0108-14：长文本（>=20 字且非密码框）剪贴板安全粘贴，粘贴前备份用户原有剪贴板文本并在完成后自动还原。
+        /// </summary>
+        public static bool PasteTextWithRestore(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            bool hadBackup = false;
+            string backup = null;
+            if (!TryOpenClipboard()) return false;
+            try
+            {
+                if (Native.IsClipboardFormatAvailable(Native.CF_UNICODETEXT))
+                {
+                    IntPtr hData = Native.GetClipboardData(Native.CF_UNICODETEXT);
+                    if (hData != IntPtr.Zero)
+                    {
+                        IntPtr p = Native.GlobalLock(hData);
+                        if (p != IntPtr.Zero)
+                        {
+                            try
+                            {
+                                backup = Marshal.PtrToStringUni(p);
+                                hadBackup = true;
+                            }
+                            finally { Native.GlobalUnlock(hData); }
+                        }
+                    }
+                }
+                if (!WriteClipboardUnicodeLocked(text)) return false;
+            }
+            finally
+            {
+                Native.CloseClipboard();
+            }
+
+            try
+            {
+                Keys("ctrl+v");
+                Program.Pause(45);
+                return true;
+            }
+            finally
+            {
+                if (TryOpenClipboard())
+                {
+                    try
+                    {
+                        if (hadBackup) WriteClipboardUnicodeLocked(backup);
+                        else Native.EmptyClipboard();
+                    }
+                    finally { Native.CloseClipboard(); }
+                }
+            }
+        }
+
+        /// <summary>
+        /// plan-r0108-14：防丢字可靠输入管线——自动填充弹窗逃逸 + 安全清空 + 分节奏键入/剪贴板粘贴 + UIA 回读与缺尾字自愈。
+        /// </summary>
+        public static void DeliverTextVerified(
+            string text, int charDelayMs, bool clearFirst, bool useClipboard, bool triggerSearch,
+            bool canReclick, int clickX, int clickY,
+            out int typedCount, out bool usedPaste, out bool verified, out bool healed, out FocusedInfo afterInfo)
+        {
+            typedCount = 0;
+            usedPaste = false;
+            verified = false;
+            healed = false;
+            afterInfo = new FocusedInfo();
+            if (string.IsNullOrEmpty(text)) return;
+
+            // 1. 输入前检查焦点是否被浏览器自动填充下拉项劫持
+            FocusedInfo pre = ReadFocusedInfo();
+            if (pre.Ct == "ListItem" || pre.Ct == "MenuItem")
+            {
+                Keys("ESC");
+                Program.Pause(45);
+                if (canReclick)
+                {
+                    if (!MoveTo(clickX, clickY) || !EnsureAt(clickX, clickY) || !Press("left", 1)) return;
+                    Program.Pause(60);
+                }
+                pre = ReadFocusedInfo();
+            }
+
+            // 2. 可靠清空（Ctrl+A + BackSpace）；仅在焦点为可编辑/空类型控件时发送，防止误触发整页全选或浏览器后退
+            if (clearFirst)
+            {
+                // plan-core4-1228：同窗内目标可能在全选后变化，未确认可编辑性时不能删除已有内容。
+                if (!pre.CanClear || pre.RuntimeId.Length == 0)
+                {
+                    if (FrameFence.Active != null) FrameFence.Active.Failure = "未确认焦点位于可编辑控件，未执行清空";
+                    return;
+                }
+                if (Keys("ctrl+a").Length > 0 || Program.Pause(35)) return;
+                FocusedInfo selected = ReadFocusedInfo();
+                if (!pre.IsSame(selected) || !selected.CanClear) return;
+                if (Keys("BACKSPACE").Length > 0 || Program.Pause(25)) return;
+                FocusedInfo empty = ReadFocusedInfo();
+                if (!pre.IsSame(empty) || !empty.CanClear || (empty.HasValue && !string.IsNullOrEmpty(empty.Value))) return;
+            }
+
+            // 3. 长非密码文本优先剪贴板安全粘贴，短文本或密码框走 CJK 14ms / ASCII 5ms 节奏键入
+            bool tryPaste = useClipboard && !pre.IsPassword && text.Length >= 20;
+            if (tryPaste && PasteTextWithRestore(text))
+            {
+                usedPaste = true;
+                typedCount = text.Length;
+                if (triggerSearch)
+                {
+                    TypeText(" ", 10);
+                    Program.Pause(25);
+                    Keys("BACKSPACE");
+                }
+            }
+            else
+            {
+                typedCount = TypeText(text, charDelayMs);
+            }
+
+            // 4. UIA 回读校验与丢尾字/落空自动自愈（密码框绝不读回明文）
+            Program.Pause(45);
+            afterInfo = ReadFocusedInfo();
+            if (clearFirst && (!pre.IsSame(afterInfo) || (pre.HasValue && !afterInfo.HasValue)))
+            {
+                if (FrameFence.Active != null) FrameFence.Active.Failure = "输入后焦点或回读能力已改变，已停止后续动作";
+                typedCount = 0;
+                return;
+            }
+            if (!Program.Interrupted && afterInfo.HasValue && !afterInfo.IsPassword)
+            {
+                string actual = afterInfo.Value ?? "";
+                if (actual == text)
+                {
+                    verified = true;
+                }
+                else if (clearFirst && actual.Length > 0 && actual.Length < text.Length
+                         && text.StartsWith(actual, StringComparison.Ordinal))
+                {
+                    // plan-core4-1228：异步表单可能延迟回读，不能仅凭前缀判断少打并重输。
+                    if (Program.Pause(55)) return;
+                    FocusedInfo latest = ReadFocusedInfo();
+                    verified = pre.IsSame(latest) && latest.HasValue && latest.Value == text;
+                    if (verified) afterInfo = latest;
+                }
+                // plan-core4-1228：空回读可能来自异步渲染。再次点击或重放全部文本有重复提交风险。
+            }
+        }
         /// <summary>Result of resolving and validating a write target.</summary>
         internal sealed class Target
         {
             public IntPtr Handle = IntPtr.Zero;
+            public uint Pid;
+            public long StartTicks;
             public string Title = "";
             public string ProcessName = "";
             public bool IsForeground;
+            public bool IsOwnedPopup;
             public string Error = "";
         }
 
         public static Target ResolveTarget(long handle, string title, string processName, bool requireForeground)
+        {
+            return ResolveTarget(handle, title, processName, requireForeground, 0, 0);
+        }
+
+        public static Target ResolveTarget(long handle, string title, string processName, bool requireForeground,
+                                           uint expectedPid, long expectedStartTicks)
         {
             Target t = new Target();
             IntPtr h = Sensing.Resolve(handle, title, processName);
@@ -41,7 +374,15 @@ namespace DesktopCore
                 // This is the "click where the user is already looking" case.
                 if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(processName) && handle == 0)
                 {
+                    IntPtr fg = Native.GetForegroundWindow();
                     t.IsForeground = true;
+                    if (fg != IntPtr.Zero)
+                    {
+                        uint fgPid;
+                        Native.GetWindowThreadProcessId(fg, out fgPid);
+                        t.Pid = fgPid;
+                        t.StartTicks = Native.ProcessStartTicks(fgPid);
+                    }
                     return t;
                 }
                 t.Error = "未找到目标窗口"
@@ -56,10 +397,29 @@ namespace DesktopCore
             t.Title = sb.ToString();
             uint pid;
             Native.GetWindowThreadProcessId(h, out pid);
-            try { t.ProcessName = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; }
-            catch { t.ProcessName = ""; }
+            t.Pid = pid;
+            t.StartTicks = Native.ProcessStartTicks(pid);
+            t.ProcessName = Sensing.ProcName(pid);
 
-            t.IsForeground = (Native.GetForegroundWindow() == h);
+            // plan-dkbw-1226：校验窗口身份三元组 (HWND, PID, StartTicks)，防止窗口关闭后操作系统复用旧 HWND
+            if (expectedPid > 0 && pid != expectedPid)
+            {
+                t.Error = "目标窗口进程已变更（预期 PID=" + expectedPid + "，实际 PID=" + pid + "），句柄可能已被复用，已中止操作";
+                return t;
+            }
+            if (expectedStartTicks > 0 && t.StartTicks != expectedStartTicks)
+            {
+                t.Error = "目标窗口进程实例已重启或句柄已被复用，已中止操作";
+                return t;
+            }
+
+            IntPtr fgNow = Native.GetForegroundWindow();
+            t.IsForeground = (fgNow == h);
+            if (!t.IsForeground && fgNow != IntPtr.Zero && Native.IsOwnedPopupOrMenu(fgNow, h))
+            {
+                t.IsOwnedPopup = true;
+                t.IsForeground = true;
+            }
             if (requireForeground && !t.IsForeground)
             {
                 t.Error = "目标窗口不在前台（" + t.Title + "）。出于安全考虑已拒绝输入；"
@@ -75,397 +435,5 @@ namespace DesktopCore
         public static int LastRawErr;
         public static bool LastCorrected;
 
-        public static bool MoveTo(int x, int y)
-        {
-            return MoveTo(x, y, true);
-        }
-
-        /// <summary>
-        /// 把光标移到屏幕物理像素 (x, y)，并读回系统实际位置。
-        ///
-        /// 为什么要读回（plan-20261019-desktop-targeting）：SendInput 的绝对坐标要经过 0..65535 归一化再由系统
-        /// 反算回像素，多显示器、混合 DPI 或个别驱动下会差几个像素，而「发出去的坐标」与「光标实际所在」之间
-        /// 过去没有任何校验。这里读回光标，不一致就用 SetCursorPos（本进程是 Per-Monitor-V2，按物理像素）直接校正，
-        /// 并把偏差记到 LastErr 供调用方上报。拖动的中间步骤传 verify=false 以免拖慢手势。
-        /// </summary>
-        public static bool MoveTo(int x, int y, bool verify)
-        {
-            int nx, ny;
-            Native.Normalize(x, y, out nx, out ny);
-            bool ok = Native.Send(new[] {
-                Native.MouseInput(Native.MOUSEEVENTF_MOVE | Native.MOUSEEVENTF_ABSOLUTE | Native.MOUSEEVENTF_VIRTUALDESK, nx, ny, 0)
-            });
-            if (!verify) return ok;
-
-            Native.POINT p = new Native.POINT();
-            bool landed = false;
-            // SendInput 只是入队，光标位置要等输入线程处理完才更新：最多轮询约 24 ms
-            for (int i = 0; i < 12; i++)
-            {
-                Native.GetCursorPos(out p);
-                if (p.X == x && p.Y == y) { landed = true; break; }
-                Thread.Sleep(2);
-            }
-            LastCorrected = false;
-            LastRawErr = Math.Max(Math.Abs(p.X - x), Math.Abs(p.Y - y));
-            if (!landed)
-            {
-                Native.SetCursorPos(x, y);
-                LastCorrected = true;
-                Thread.Sleep(2);
-                Native.GetCursorPos(out p);
-            }
-            LastX = p.X; LastY = p.Y;
-            LastErr = Math.Max(Math.Abs(p.X - x), Math.Abs(p.Y - y));
-            return ok;
-        }
-
-        /// <summary>
-        /// 按下之前再确认一次光标就在目标点上，不在就用 SetCursorPos 拉回来。
-        ///
-        /// 为什么需要（plan-20261019-desktop-targeting）：从 MoveTo 到真正按下之间要等悬停态生效、还要做点击点命中测试
-        /// （最长 250 ms），这段时间里用户的真实鼠标一动，按下就落在别处。点击前最后一刻读回并校正，
-        /// 把「被用户碰了一下鼠标」造成的偏移压到最小。校正过才会改写 LastX / LastY / LastErr。
-        /// </summary>
-        public static bool EnsureAt(int x, int y)
-        {
-            Native.POINT p = new Native.POINT();
-            Native.GetCursorPos(out p);
-            if (p.X == x && p.Y == y) return true;
-            Native.SetCursorPos(x, y);
-            LastCorrected = true;
-            Thread.Sleep(2);
-            Native.GetCursorPos(out p);
-            LastX = p.X; LastY = p.Y;
-            LastErr = Math.Max(Math.Abs(p.X - x), Math.Abs(p.Y - y));
-            return LastErr == 0;
-        }
-
-        public static bool Click(int x, int y, string button, int count, bool restoreCursor)
-        {
-            Native.POINT original;
-            original.X = 0; original.Y = 0;
-            GetCursor(out original);
-
-            MoveTo(x, y);
-            Thread.Sleep(20);   // let the hover state settle so the target receives the press
-            bool ok = Press(button, count);
-
-            if (restoreCursor) Native.SetCursorPos(original.X, original.Y);
-            return ok;
-        }
-
-        /// <summary>
-        /// 在当前光标位置按下并抬起（不移动鼠标）。与移动拆开，调用方可在悬停态生效后、按下之前
-        /// 采样画面（plan-20261019-desktop-precision）：悬停效果不会被误算成点击引起的变化。
-        /// 按下与抬起之间留 10 ms，贴近真实点击，个别按下即开始计时的控件不再漏判。
-        /// </summary>
-        public static bool Press(string button, int count)
-        {
-            uint down, up;
-            switch ((button ?? "left").ToLowerInvariant())
-            {
-                case "right": down = Native.MOUSEEVENTF_RIGHTDOWN; up = Native.MOUSEEVENTF_RIGHTUP; break;
-                case "middle": down = Native.MOUSEEVENTF_MIDDLEDOWN; up = Native.MOUSEEVENTF_MIDDLEUP; break;
-                default: down = Native.MOUSEEVENTF_LEFTDOWN; up = Native.MOUSEEVENTF_LEFTUP; break;
-            }
-
-            // 按键事件只带按钮标志、不带 ABSOLUTE：位置由前面的 MoveTo 决定。
-            // 旧写法给按键事件也挂了 ABSOLUTE|VIRTUALDESK 且坐标为 (0,0)，一旦系统把它当作位置事件处理，
-            // 点击就会落到屏幕左上角——这是不必要的风险（plan-20261019-desktop-targeting）。
-            bool ok = true;
-            for (int i = 0; i < Math.Max(1, count); i++)
-            {
-                ok &= Native.Send(new[] { Native.MouseInput(down, 0, 0, 0) });
-                Thread.Sleep(10);
-                ok &= Native.Send(new[] { Native.MouseInput(up, 0, 0, 0) });
-                if (i + 1 < count) Thread.Sleep(60);
-            }
-            return ok;
-        }
-
-        private static void GetCursor(out Native.POINT p)
-        {
-            p = new Native.POINT();
-            try { Native.GetCursorPos(out p); }
-            catch { }
-        }
-
-        public static bool Scroll(int x, int y, int delta, bool horizontal)
-        {
-            MoveTo(x, y);
-            Thread.Sleep(20);
-            return Wheel(delta, horizontal);
-        }
-
-        /// <summary>在当前光标位置滚动滚轮（不移动鼠标），用法同 Press。</summary>
-        public static bool Wheel(int delta, bool horizontal)
-        {
-            uint flag = horizontal ? Native.MOUSEEVENTF_HWHEEL : Native.MOUSEEVENTF_WHEEL;
-            return Native.Send(new[] { Native.MouseInput(flag, 0, 0, (uint)delta) });
-        }
-
-        public static bool Drag(int x1, int y1, int x2, int y2, int durationMs)
-        {
-            MoveTo(x1, y1);
-            Thread.Sleep(40);
-            Native.Send(new[] { Native.MouseInput(Native.MOUSEEVENTF_LEFTDOWN, 0, 0, 0) });
-
-            int steps = Math.Max(4, Math.Min(40, durationMs / 15));
-            for (int i = 1; i <= steps; i++)
-            {
-                int px = x1 + (x2 - x1) * i / steps;
-                int py = y1 + (y2 - y1) * i / steps;
-                // 中间步骤不读回光标（逐步轮询会拖慢手势）；终点步骤读回并校正
-                MoveTo(px, py, i == steps);
-                Thread.Sleep(Math.Max(1, durationMs / steps));
-            }
-
-            return Native.Send(new[] { Native.MouseInput(Native.MOUSEEVENTF_LEFTUP, 0, 0, 0) });
-        }
-
-        /// <summary>Types a string with KEYEVENTF_UNICODE so non-ASCII arrives intact.</summary>
-        public static int TypeText(string text, int charDelayMs)
-        {
-            if (string.IsNullOrEmpty(text)) return 0;
-            int sent = 0;
-
-            foreach (char c in text)
-            {
-                // Surrogate pairs must go out as one unit to form a valid code point.
-                if (char.IsHighSurrogate(c)) continue;
-
-                if (c == '\n' || c == '\r')
-                {
-                    PressVirtualKey(0x0D);   // VK_RETURN
-                    sent++;
-                    if (c == '\r' && text.IndexOf('\n') < 0) continue;
-                    if (charDelayMs > 0) Thread.Sleep(charDelayMs);
-                    continue;
-                }
-                if (c == '\t')
-                {
-                    PressVirtualKey(0x09);   // VK_TAB
-                    sent++;
-                    if (charDelayMs > 0) Thread.Sleep(charDelayMs);
-                    continue;
-                }
-
-                Native.INPUT[] pair = new Native.INPUT[2];
-                pair[0] = Native.KeyInput(0, c, Native.KEYEVENTF_UNICODE);
-                pair[1] = Native.KeyInput(0, c, Native.KEYEVENTF_UNICODE | Native.KEYEVENTF_KEYUP);
-                if (Native.Send(pair)) sent++;
-                if (charDelayMs > 0) Thread.Sleep(charDelayMs);
-            }
-            return sent;
-        }
-
-        private static readonly System.Collections.Generic.Dictionary<string, ushort> VkMap =
-            new System.Collections.Generic.Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase)
-        {
-            {"ENTER", 0x0D}, {"RETURN", 0x0D}, {"TAB", 0x09}, {"ESC", 0x1B}, {"ESCAPE", 0x1B},
-            {"SPACE", 0x20}, {"BACKSPACE", 0x08}, {"DELETE", 0x2E}, {"DEL", 0x2E}, {"INSERT", 0x2D},
-            {"HOME", 0x24}, {"END", 0x23}, {"PAGEUP", 0x21}, {"PAGEDOWN", 0x22},
-            {"UP", 0x26}, {"DOWN", 0x28}, {"LEFT", 0x25}, {"RIGHT", 0x27},
-            {"CTRL", 0x11}, {"CONTROL", 0x11}, {"SHIFT", 0x10}, {"ALT", 0x12},
-            {"LWIN", 0x5B}, {"WIN", 0x5B}, {"RWIN", 0x5C},
-            {"F1", 0x70}, {"F2", 0x71}, {"F3", 0x72}, {"F4", 0x73}, {"F5", 0x74}, {"F6", 0x75},
-            {"F7", 0x76}, {"F8", 0x77}, {"F9", 0x78}, {"F10", 0x79}, {"F11", 0x7A}, {"F12", 0x7B},
-        };
-
-        private static void PressVirtualKey(ushort vk)
-        {
-            Native.Send(new[] {
-                Native.KeyInput(vk, 0, 0),
-                Native.KeyInput(vk, 0, Native.KEYEVENTF_KEYUP),
-            });
-        }
-
-        /// <summary>
-        /// Parses "ctrl+shift+s" / "ENTER" / "alt+F4" style key chords and sends them as one
-        /// combination: modifiers are held down for the whole chord rather than pressed in
-        /// sequence, which is what applications expect.
-        /// </summary>
-        public static string Keys(string chord)
-        {
-            if (string.IsNullOrEmpty(chord)) return "未提供按键";
-            string[] parts = chord.Split(new[] { '+' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 0) return "未提供按键";
-
-            var mods = new System.Collections.Generic.List<ushort>();
-            var keys = new System.Collections.Generic.List<ushort>();
-
-            foreach (string raw in parts)
-            {
-                string p = raw.Trim();
-                if (p.Length == 0) continue;
-
-                if (p.Length == 1)
-                {
-                    char c = char.ToUpperInvariant(p[0]);
-                    if (c == '^') { mods.Add(0x11); continue; }
-                    if (c == '%') { mods.Add(0x12); continue; }
-                    if (c == '+') { mods.Add(0x10); continue; }
-                    keys.Add((ushort)c);
-                    continue;
-                }
-
-                ushort vk;
-                if (VkMap.TryGetValue(p, out vk))
-                {
-                    bool isMod = (p.Equals("CTRL", StringComparison.OrdinalIgnoreCase)
-                               || p.Equals("CONTROL", StringComparison.OrdinalIgnoreCase)
-                               || p.Equals("SHIFT", StringComparison.OrdinalIgnoreCase)
-                               || p.Equals("ALT", StringComparison.OrdinalIgnoreCase)
-                               || p.Equals("WIN", StringComparison.OrdinalIgnoreCase));
-                    if (isMod) mods.Add(vk); else keys.Add(vk);
-                    continue;
-                }
-                return "未知按键: " + p;
-            }
-
-            if (keys.Count == 0) return "未提供有效按键";
-
-            foreach (ushort m in mods)
-                Native.Send(new[] { Native.KeyInput(m, 0, 0) });
-
-            try
-            {
-                foreach (ushort k in keys)
-                    Native.Send(new[] {
-                        Native.KeyInput(k, 0, 0),
-                        Native.KeyInput(k, 0, Native.KEYEVENTF_KEYUP),
-                    });
-            }
-            finally
-            {
-                foreach (ushort m in mods)
-                    Native.Send(new[] { Native.KeyInput(m, 0, Native.KEYEVENTF_KEYUP) });
-            }
-
-            return "";
-        }
-
-        /// <summary>
-        /// 按键序列：空格分隔的多个按键依次发送（"TAB TAB TAB"、"DOWN DOWN ENTER"、"ctrl+c ctrl+v"），
-        /// repeat 把整串重复若干次（1–50）。返回错误文本，空串表示全部发送成功；pressed 为成功发出的按键次数。
-        ///
-        /// 为什么要支持（plan-20261019-desktop-targeting）：模型习惯把连按写成「TAB TAB TAB」或额外传 repeat，
-        /// 旧实现把整串当成一个未知按键报错，或忽略 repeat 只按一次却回报成功，模型据此误判焦点位置。
-        /// </summary>
-        public static string KeysSeq(string raw, int repeat, out int pressed)
-        {
-            pressed = 0;
-            if (string.IsNullOrEmpty(raw) || raw.Trim().Length == 0) return "未提供按键";
-            // 「ctrl + a」这类带空格的写法先收成「ctrl+a」，免得被当成三个按键
-            raw = System.Text.RegularExpressions.Regex.Replace(raw, @"\s*\+\s*", "+");
-            string[] chords = raw.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            if (chords.Length == 0) return "未提供按键";
-            if (repeat < 1) repeat = 1;
-            if (repeat > 50) repeat = 50;
-            bool many = chords.Length * repeat > 1;
-            for (int r = 0; r < repeat; r++)
-            {
-                for (int c = 0; c < chords.Length; c++)
-                {
-                    string err = Keys(chords[c]);
-                    if (err.Length > 0) return err;
-                    pressed++;
-                    if (many) Thread.Sleep(35);
-                }
-            }
-            return "";
-        }
-
-        /// <summary>
-        /// Sets text through the UIA ValuePattern. This works without the window being
-        /// foreground and without stealing focus, so it is the preferred path for filling
-        /// text fields when the control exposes the pattern.
-        /// </summary>
-        public static string SetValuePattern(IntPtr root, string automationId, string nameContains, string text)
-        {
-            AutomationElement el = AutomationElement.FromHandle(root);
-            CacheRequest cr = new CacheRequest();
-            cr.Add(AutomationElement.AutomationIdProperty);
-            cr.Add(AutomationElement.NameProperty);
-            cr.Add(AutomationElement.ControlTypeProperty);
-            cr.TreeScope = TreeScope.Element | TreeScope.Descendants;
-            cr.TreeFilter = Automation.ControlViewCondition;
-
-            using (cr.Activate())
-            {
-                AutomationElementCollection col = el.FindAll(TreeScope.Descendants, Automation.ControlViewCondition);
-                for (int i = 0; i < col.Count; i++)
-                {
-                    AutomationElement e;
-                    try { e = col[i]; } catch { continue; }
-
-                    string id = "", nm = "";
-                    try { id = e.Cached.AutomationId ?? ""; nm = e.Cached.Name ?? ""; } catch { continue; }
-
-                    bool idOk = !string.IsNullOrEmpty(automationId) && id == automationId;
-                    bool nameOk = !string.IsNullOrEmpty(nameContains)
-                                  && nm.IndexOf(nameContains, StringComparison.OrdinalIgnoreCase) >= 0;
-                    if (string.IsNullOrEmpty(automationId) && string.IsNullOrEmpty(nameContains)) continue;
-                    if (!idOk && !nameOk) continue;
-
-                    try
-                    {
-                        object pattern;
-                        if (e.TryGetCurrentPattern(ValuePattern.Pattern, out pattern))
-                        {
-                            ((ValuePattern)pattern).SetValue(text);
-                            return "";
-                        }
-                    }
-                    catch (Exception ex) { return "UIA 设置值失败: " + ex.Message; }
-                }
-            }
-            return "未找到支持 ValuePattern 的控件";
-        }
-
-        /// <summary>Invokes a control through UIA without moving the mouse.</summary>
-        public static string InvokePattern(IntPtr root, string automationId, string nameContains)
-        {
-            AutomationElement el = AutomationElement.FromHandle(root);
-            CacheRequest cr = new CacheRequest();
-            cr.Add(AutomationElement.AutomationIdProperty);
-            cr.Add(AutomationElement.NameProperty);
-            cr.Add(AutomationElement.ControlTypeProperty);
-            cr.TreeScope = TreeScope.Element | TreeScope.Descendants;
-            cr.TreeFilter = Automation.ControlViewCondition;
-
-            using (cr.Activate())
-            {
-                AutomationElementCollection col = el.FindAll(TreeScope.Descendants, Automation.ControlViewCondition);
-                for (int i = 0; i < col.Count; i++)
-                {
-                    AutomationElement e;
-                    try { e = col[i]; } catch { continue; }
-                    string id = "", nm = "";
-                    try { id = e.Cached.AutomationId ?? ""; nm = e.Cached.Name ?? ""; } catch { continue; }
-
-                    bool idOk = !string.IsNullOrEmpty(automationId) && id == automationId;
-                    bool nameOk = !string.IsNullOrEmpty(nameContains)
-                                  && nm.IndexOf(nameContains, StringComparison.OrdinalIgnoreCase) >= 0;
-                    if (string.IsNullOrEmpty(automationId) && string.IsNullOrEmpty(nameContains)) continue;
-                    if (!idOk && !nameOk) continue;
-
-                    try
-                    {
-                        object pattern;
-                        // Fully qualified: this method is itself named InvokePattern, so the
-                        // bare type name would resolve to the method.
-                        if (e.TryGetCurrentPattern(System.Windows.Automation.InvokePattern.Pattern, out pattern))
-                        {
-                            ((System.Windows.Automation.InvokePattern)pattern).Invoke();
-                            return "";
-                        }
-                    }
-                    catch (Exception ex) { return "UIA 调用失败: " + ex.Message; }
-                }
-            }
-            return "未找到支持 InvokePattern 的控件";
-        }
     }
 }

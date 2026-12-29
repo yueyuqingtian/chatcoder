@@ -81,10 +81,14 @@ v[0-9]*/
 0.10.2a/
 0.10.3/
 0.10.3a/
+0.10.8/
 releasev1/
 
 # 第三方参考仓库（deepseek-harness 等）
 /deepseek-harness/
+
+# 本地工具误建的 PowerShell 模块分析缓存目录（非项目内容）
+/Microsoft/
 
 # ========================================
 # 内置浏览器（构建期由 server/prepare-playwright-browsers.ps1 生成，约 430MB，不入库）
@@ -306,3 +310,15 @@ server/*_out.txt
 # 本地设计预览页（无应用代码引用）
 /preview-design.html
 /preview-pet-and-panel.html
+/preview-chatcoder-bot.html
+/docs/prototypes/
+
+# ========================================
+# 新版整改过程中暂不入库的产物（需要入库时移除对应规则）
+# ========================================
+# 历史交接与对账文档（过程产物，约 20MB）
+/docs/refactor-handoffs/
+# 新版扩展微应用
+/microapps-ext/
+# 新版架构总纲文档
+/docs/native-master/

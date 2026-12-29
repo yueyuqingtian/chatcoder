@@ -246,6 +246,7 @@ namespace DesktopCore
                 System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo(target);
                 psi.UseShellExecute = true;
                 psi.WorkingDirectory = Path.GetDirectoryName(target);
+                if (Program.Interrupted) return "{\"error\":\"已中止启动\"}";
                 proc = System.Diagnostics.Process.Start(psi);
             }
             catch (Exception ex)
@@ -261,7 +262,7 @@ namespace DesktopCore
             DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs <= 0 ? 8000 : timeoutMs);
             while (DateTime.UtcNow < deadline)
             {
-                System.Threading.Thread.Sleep(150);
+                if (Program.Pause(150)) break;
                 try { proc.Refresh(); } catch { }
                 uint pid = (uint)proc.Id;
                 Native.EnumWindows((h, lp) =>

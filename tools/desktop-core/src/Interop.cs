@@ -61,6 +61,102 @@ namespace DesktopCore
         [DllImport("user32.dll")] public static extern IntPtr SetActiveWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool fAttach);
         [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT pt);
+        [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+        [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool GetProcessTimes(IntPtr hProcess, out long creation, out long exit, out long kernel, out long user);
+        public const uint GA_ROOT = 2;
+        public const uint GA_ROOTOWNER = 3;
+        public const uint GW_OWNER = 4;
+        public const int GWL_STYLE = -16;
+        public const uint WS_POPUP = 0x80000000;
+
+        public static long GetWindowStyle(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return 0;
+            try
+            {
+                if (IntPtr.Size == 8) return GetWindowLongPtr64(hwnd, GWL_STYLE).ToInt64();
+                return GetWindowLong32(hwnd, GWL_STYLE);
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>读取进程创建时间 FILETIME ticks，与 (HWND, PID) 组成窗口身份三元组防句柄复用。</summary>
+        public static long ProcessStartTicks(uint pid)
+        {
+            if (pid == 0) return 0;
+            IntPtr hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (hp == IntPtr.Zero) return 0;
+            try
+            {
+                long c, e, k, u;
+                return GetProcessTimes(hp, out c, out e, out k, out u) ? c : 0;
+            }
+            catch { return 0; }
+            finally { CloseHandle(hp); }
+        }
+
+        /// <summary>判定 candidate 是否属于 anchorRoot 对应的合法模态子窗、弹窗或系统菜单/IME 候选窗。</summary>
+        public static bool IsOwnedPopupOrMenu(IntPtr candidate, IntPtr anchorRoot)
+        {
+            if (candidate == IntPtr.Zero) return false;
+            if (anchorRoot != IntPtr.Zero && candidate == anchorRoot) return true;
+
+            StringBuilder clsSb = new StringBuilder(64);
+            GetClassNameW(candidate, clsSb, 64);
+            string cls = clsSb.ToString();
+            // 系统右键菜单 (#32768)、通用弹出层/IME 候选窗
+            bool isSysMenu = cls == "#32768" || cls == "MSCTFIME UI" || cls == "IME"
+                || cls == "ComboLBox" || cls == "PopupHost" || cls == "DropShadow";
+
+            if (anchorRoot == IntPtr.Zero) return isSysMenu;
+
+            IntPtr anchorTop = GetAncestor(anchorRoot, GA_ROOT);
+            if (anchorTop == IntPtr.Zero) anchorTop = anchorRoot;
+
+            uint candPid, anchorPid;
+            GetWindowThreadProcessId(candidate, out candPid);
+            GetWindowThreadProcessId(anchorTop, out anchorPid);
+
+            if (isSysMenu && (candPid == anchorPid || candPid == 0)) return true;
+
+            // 沿 GW_OWNER / GA_ROOTOWNER 归属链判断是否隶属同一目标窗口
+            IntPtr cur = candidate;
+            for (int depth = 0; depth < 8 && cur != IntPtr.Zero; depth++)
+            {
+                if (cur == anchorTop || cur == anchorRoot) return true;
+                IntPtr owner = GetWindow(cur, GW_OWNER);
+                if (owner == IntPtr.Zero) break;
+                cur = owner;
+            }
+            IntPtr rootOwner = GetAncestor(candidate, GA_ROOTOWNER);
+            if (rootOwner != IntPtr.Zero && (rootOwner == anchorTop || rootOwner == anchorRoot)) return true;
+
+            // 同进程弹出窗（如无 owner 的自绘下拉/Toast/Electron 子弹窗）
+            if (candPid != 0 && candPid == anchorPid)
+            {
+                long style = GetWindowStyle(candidate);
+                if ((style & WS_POPUP) != 0) return true;
+            }
+            return false;
+        }
+        // plan-r0108-14：长文本安全剪贴板粘贴与原内容备份恢复（零 WinForms 依赖）
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool OpenClipboard(IntPtr hWndNewOwner);
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool CloseClipboard();
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool EmptyClipboard();
+        [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr GetClipboardData(uint uFormat);
+        [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+        [DllImport("user32.dll")] public static extern bool IsClipboardFormatAvailable(uint format);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalLock(IntPtr hMem);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GlobalUnlock(IntPtr hMem);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalFree(IntPtr hMem);
+        public const uint CF_UNICODETEXT = 13;
+        public const uint GMEM_MOVEABLE = 0x0002;
         [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
         // 光标读回：点击落点校验要读「系统实际把光标放在了哪」，而不是相信发出去的坐标
         [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
@@ -137,6 +233,17 @@ namespace DesktopCore
         [DllImport("dwmapi.dll")]
         public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT rect, int size);
         public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+
+        [DllImport("dwmapi.dll",EntryPoint="DwmGetWindowAttribute")]
+        private static extern int DwmGetCloak(IntPtr hwnd, int attr, out int flags, int size);
+        public static bool IsCloaked(IntPtr h)
+        {
+            int flags;
+            try { return DwmGetCloak(h, 14, out flags, 4) == 0 && flags != 0; }
+            catch (DllNotFoundException) { return false; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+        [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT { public int Left, Top, Right, Bottom; }
@@ -255,6 +362,15 @@ namespace DesktopCore
 
         public static bool Send(INPUT[] arr)
         {
+            if (Program.Interrupted || !StreamBuffer.HooksAlive || !FrameFence.Permit(arr) || Program.Interrupted) return false;
+            bool ok = SendRelease(arr);
+            if (!ok && FrameFence.Active != null) FrameFence.Active.Failure = "系统未完整接收输入，已停止后续动作";
+            return ok;
+        }
+
+        // plan-core4-1228：中止后仅允许配对松开已经按下的键，防止鼠标拖拽或修饰键保持按下。
+        public static bool SendRelease(INPUT[] arr)
+        {
             if (arr == null || arr.Length == 0) return true;
             uint sent = SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT)));
             return sent == arr.Length;
@@ -278,112 +394,74 @@ namespace DesktopCore
         }
     }
 
-    /// <summary>Minimal sentinel readers for the flat request objects this kernel defines.</summary>
+    // plan-core4-1228：整批包含多层同名字段。顶层严格取值，进程创建时间绝不能先转 double 丢失低位。
     internal static class Js
     {
+        [ThreadStatic] private static string last;
+        [ThreadStatic] private static Dictionary<string, object> fields;
+        public static System.Web.Script.Serialization.JavaScriptSerializer Json()
+        {
+            return new System.Web.Script.Serialization.JavaScriptSerializer {
+                MaxJsonLength = 8 * 1024 * 1024, RecursionLimit = 24
+            };
+        }
+        public static Dictionary<string, object> Object(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return null;
+            if (object.ReferenceEquals(last, s)) return fields;
+            last = null; fields = null;
+            if (s.Length > 8 * 1024 * 1024) return null;
+            try { fields = Json().DeserializeObject(s) as Dictionary<string, object>; }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+            last = s;
+            return fields;
+        }
+        public static object Field(string s, string key)
+        {
+            Dictionary<string, object> o = Object(s);
+            object val;
+            return o != null && o.TryGetValue(key, out val) ? val : null;
+        }
         public static string GetStr(string s, string key, string dflt)
         {
-            if (string.IsNullOrEmpty(s)) return dflt;
-            string pat = "\"" + key + "\":";
-            int i = s.IndexOf(pat, StringComparison.Ordinal);
-            if (i < 0) return dflt;
-            i += pat.Length;
-            while (i < s.Length && s[i] == ' ') i++;
-            if (i >= s.Length || s[i] != '"') return dflt;
-            i++;
-            StringBuilder sb = new StringBuilder();
-            while (i < s.Length && s[i] != '"')
-            {
-                if (s[i] == '\\' && i + 1 < s.Length)
-                {
-                    i++;
-                    char c = s[i];
-                    if (c == 'n') sb.Append('\n');
-                    else if (c == 'r') sb.Append('\r');
-                    else if (c == 't') sb.Append('\t');
-                    else sb.Append(c);
-                }
-                else sb.Append(s[i]);
-                i++;
-            }
-            return sb.ToString();
+            return Field(s, key) as string ?? dflt;
         }
-
         public static long GetLong(string s, string key, long dflt)
         {
-            if (string.IsNullOrEmpty(s)) return dflt;
-            string pat = "\"" + key + "\":";
-            int i = s.IndexOf(pat, StringComparison.Ordinal);
-            if (i < 0) return dflt;
-            i += pat.Length;
-            while (i < s.Length && s[i] == ' ') i++;
-            int j = i;
-            while (j < s.Length && (char.IsDigit(s[j]) || s[j] == '-' || s[j] == '.')) j++;
-            double d;
-            if (double.TryParse(s.Substring(i, j - i), NumberStyles.Float, CultureInfo.InvariantCulture, out d))
-                return (long)d;
+            object v = Field(s, key);
+            if (v is int) return (int)v;
+            if (v is long) return (long)v;
+            if (v is decimal && (decimal)v <= long.MaxValue && (decimal)v >= long.MinValue)
+                return (long)(decimal)v;
             return dflt;
         }
-
-        public static int GetInt(string s, string key, int dflt) { return (int)GetLong(s, key, dflt); }
-
-        /// <summary>读取浮点数（plan-365-1757：复用截图时需要调用方传入的缩放比）。</summary>
+        public static int GetInt(string s, string key, int dflt)
+        {
+            long n = GetLong(s, key, dflt);
+            return n >= int.MinValue && n <= int.MaxValue ? (int)n : dflt;
+        }
         public static double GetDouble(string s, string key, double dflt)
         {
-            if (string.IsNullOrEmpty(s)) return dflt;
-            string pat = "\"" + key + "\":";
-            int i = s.IndexOf(pat, StringComparison.Ordinal);
-            if (i < 0) return dflt;
-            i += pat.Length;
-            while (i < s.Length && s[i] == ' ') i++;
-            int j = i;
-            while (j < s.Length && (char.IsDigit(s[j]) || s[j] == '-' || s[j] == '.')) j++;
-            double d;
-            if (double.TryParse(s.Substring(i, j - i), NumberStyles.Float,
-                                CultureInfo.InvariantCulture, out d))
-                return d;
-            return dflt;
+            object v = Field(s, key);
+            return v is int || v is long || v is decimal || v is double
+                ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : dflt;
         }
-
         public static bool GetBool(string s, string key, bool dflt)
         {
-            if (string.IsNullOrEmpty(s)) return dflt;
-            string pat = "\"" + key + "\":";
-            int i = s.IndexOf(pat, StringComparison.Ordinal);
-            if (i < 0) return dflt;
-            i += pat.Length;
-            while (i < s.Length && s[i] == ' ') i++;
-            if (i + 4 <= s.Length && s.Substring(i, Math.Min(4, s.Length - i)).StartsWith("true", StringComparison.Ordinal)) return true;
-            if (i + 5 <= s.Length && s.Substring(i, Math.Min(5, s.Length - i)).StartsWith("false", StringComparison.Ordinal)) return false;
-            return dflt;
+            object v = Field(s, key);
+            return v is bool ? (bool)v : dflt;
         }
-
-        /// <summary>Reads a JSON array of numbers, e.g. "[1,2,3]".</summary>
         public static List<int> GetIntList(string s, string key)
         {
-            List<int> outp = new List<int>();
-            if (string.IsNullOrEmpty(s)) return outp;
-            string pat = "\"" + key + "\":";
-            int i = s.IndexOf(pat, StringComparison.Ordinal);
-            if (i < 0) return outp;
-            i += pat.Length;
-            while (i < s.Length && s[i] == ' ') i++;
-            if (i >= s.Length || s[i] != '[') return outp;
-            i++;
-            StringBuilder cur = new StringBuilder();
-            while (i < s.Length && s[i] != ']')
+            List<int> result = new List<int>();
+            object[] arr = Field(s, key) as object[];
+            if (arr != null) foreach (object item in arr)
             {
-                char c = s[i];
-                if (char.IsDigit(c) || c == '-') cur.Append(c);
-                else if (cur.Length > 0)
-                {
-                    int v; if (int.TryParse(cur.ToString(), out v)) outp.Add(v);
-                    cur.Length = 0;
-                }
-                i++;
+                if (!(item is int)) { result.Clear(); break; }
+                result.Add((int)item);
             }
-            if (cur.Length > 0) { int v; if (int.TryParse(cur.ToString(), out v)) outp.Add(v); }
-            return outp;
+            return result;
         }
 
         public static string Esc(string s)

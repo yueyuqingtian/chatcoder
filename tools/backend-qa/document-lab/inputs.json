@@ -1,0 +1,142 @@
+[
+  {
+    "name": "tools/bench-native-only.cjs",
+    "before": "26cca075131705623e8790bc003e1cff0d5f974865d10315b0e0190d789b09cf",
+    "after": "f17b96c0e208c31f52f32bdd36bba38d076c6d97b39cc072216a7acbc42e472b",
+    "changes": [
+      [
+        "  const p = path.join(root,name);\n  fs.mkdirSync(p);\n  return p;\n}\nconst profile = folder(\"profile\");\nconst project = folder(\"合成项目\");\nconst db = path.join(profile,\"chatcoder.sqlite3\");\nconst origin = \"chatcoder-ui://workspace\";\nconst windows = process.env.SystemRoot;\n",
+        "  const p = path.join(root,name);\n  fs.mkdirSync(p);\n  return p;\n}\nconst profile = folder(process.argv[4]===\"--documents\"?\"rust-profile\":\"profile\");\nconst project = folder(\"合成项目\");\nconst db = path.join(profile,\"chatcoder.sqlite3\");\nconst origin = \"chatcoder-ui://workspace\";\nconst windows = process.env.SystemRoot;\n"
+      ],
+      [
+        "  const run = spawnSync(exe,[mode],{cwd:root,env:{...env,CHATCODER_DESKTOP_TOKEN:fresh(),...patch},\n    windowsHide:true,timeout:6000,encoding:\"utf8\",input:\"\"});\n  assert(!run.error && run.status!==0 && run.stderr.includes(message), \"unexpected rejection mode: \"+message);\n}\nasync function launch(mode) {\n  const started=performance.now();\n  token = fresh();\n  child=spawn(exe,[mode],{cwd:root,windowsHide:true,stdio:[\"ignore\",\"pipe\",\"pipe\"],\n    env:{...env,CHATCODER_DESKTOP_TOKEN:token}});\n  closed = once(child,\"exit\");\n  let stdout=\"\",stderr=\"\";\n  child.stderr.on(\"data\", b=>{stderr+=b.toString()});\n  const connected = await new Promise((resolve,reject)=>{\n    const deadline=setTimeout(()=>reject(Error(\"readiness timeout\")),15000);\n    child.once(\"error\",e=>{clearTimeout(deadline);reject(e)});\n",
+        "  const run = spawnSync(exe,[mode],{cwd:root,env:{...env,CHATCODER_DESKTOP_TOKEN:fresh(),...patch},\n    windowsHide:true,timeout:6000,encoding:\"utf8\",input:\"\"});\n  assert(!run.error && run.status!==0 && run.stderr.includes(message), \"unexpected rejection mode: \"+message);\n}\nconst documents=process.argv[4]===\"--documents\";\nconst hmac=require(\"node:crypto\").createHmac;\nconst logs=[];\nconst secrets=[];\nconst privateValues=(s)=>[root,root.replaceAll(\"\\\\\",\"\\\\\\\\\"),root.replaceAll(\"\\\\\",\"/\"),\"abs_path\",...secrets].some(x=>s.includes(x));\nasync function launch(mode,proofKind=\"ok\") {\n  const started=performance.now();\n  token = fresh();\n  const vars={...env,CHATCODER_DESKTOP_TOKEN:token};\n  if(documents){\n    const proof=hmac(\"sha256\",token).update(\"chatcoder-synthetic-only:v1\\n\"+env.CHATCODER_LOCAL_CHAT_URL).digest(\"hex\");\n    if(proofKind!==\"absent\")vars.CHATCODER_SYNTHETIC_UPLOAD_TOKEN=proofKind===\"ok\"?proof:fresh();\n    secrets.push(token,proof);\n  }\n  child=spawn(exe,[mode],{cwd:root,windowsHide:true,stdio:[\"ignore\",\"pipe\",\"pipe\"],\n    env:vars});\n  closed = once(child,\"exit\");\n  let stdout=\"\",stderr=\"\";\n  logs.push(()=>stdout+stderr);\n  child.stderr.on(\"data\", b=>{stderr+=b.toString()});\n  const connected = await new Promise((resolve,reject)=>{\n    const deadline=setTimeout(()=>reject(Error(\"readiness timeout\")),15000);\n    child.once(\"error\",e=>{clearTimeout(deadline);reject(e)});\n"
+      ],
+      [
+        "  assert.deepEqual(await api(\"GET\",\"projects\"),[]);\n  checks.rejected=8;\n  checks.trustedPreflight=true;\n}\nconst protocols=process.argv[4]===\"--protocols\"?require(\"./backend-qa/native-protocols.cjs\")():null;\nconst model=http.createServer(async(req,res)=>{\n  if(protocols)return protocols.serve(req,res);\n  try {\n    assert.equal(req.url,\"/v1/chat/completions\");\n",
+        "  assert.deepEqual(await api(\"GET\",\"projects\"),[]);\n  checks.rejected=8;\n  checks.trustedPreflight=true;\n}\nconst protocols=process.argv[4]===\"--documents\"?require(\"./backend-qa/native-documents.cjs\")():\n  process.argv[4]===\"--protocols\"?require(\"./backend-qa/native-protocols.cjs\")():null;\nconst model=http.createServer(async(req,res)=>{\n  if(protocols)return protocols.serve(req,res);\n  try {\n    assert.equal(req.url,\"/v1/chat/completions\");\n"
+      ],
+      [
+        "  checks.duplicateRefused=true;\n  await denyAndAllow();\n  if (protocols || process.argv[4]===\"--capabilities\") {\n    const verify=protocols?protocols.run:require(\"./backend-qa/native-capabilities.cjs\");\n    await verify({port,\n      request,api,auth,env,checks,stop,launch,project,modelCalls:()=>modelCalls,base\n    });\n    await stop();\n    out.httpRequests=requests;\n    assert.equal(sha(fs.readFileSync(exe)),out.sha256);\n    console.log(JSON.stringify(out));\n    return;\n",
+        "  checks.duplicateRefused=true;\n  await denyAndAllow();\n  if (protocols || process.argv[4]===\"--capabilities\") {\n    const verify=protocols?protocols.run:require(\"./backend-qa/native-capabilities.cjs\");\n    await verify({port,listenPort:()=>port,privateValues,logs,refuse,\n      request,api,auth,env,checks,stop,launch,project,modelCalls:()=>modelCalls,base\n    });\n    await stop();\n    if(documents)for(const log of logs)assert(!privateValues(log()),\"private data in logs\");\n    out.httpRequests=requests;\n    assert.equal(sha(fs.readFileSync(exe)),out.sha256);\n    console.log(JSON.stringify(out));\n    return;\n"
+      ]
+    ]
+  },
+  {
+    "name": "tools/backend-qa/native-capabilities.cjs",
+    "before": "0e514f93746e6c2c52e269c19dee84525f7d658ae7e57af2d9361e524dd2c27e",
+    "after": "00f019c3b512eef8d874e6877497866e20f98ff610cd8fb53232160cd945c6ab",
+    "changes": [
+      [
+        "  await request(\"GET\",\"/api/models?desktop=1\",null,403,{});\n  const info=async protocols=>{\n    const h=await request(\"GET\",health);\n    assert.equal(h.headers[\"cache-control\"],\"no-store\");\n    assert.deepEqual(h.json.desktop_capabilities,{profile:\"isolated\",git:false,model_protocols:protocols});\n    assert(!JSON.stringify(h.json).includes(base));\n    assert.equal(modelCalls(),0);\n  };\n  await info([\"openai\"]);\n",
+        "  await request(\"GET\",\"/api/models?desktop=1\",null,403,{});\n  const info=async protocols=>{\n    const h=await request(\"GET\",health);\n    assert.equal(h.headers[\"cache-control\"],\"no-store\");\n    assert.deepEqual(h.json.desktop_capabilities,{profile:\"isolated\",git:false,model_protocols:protocols,text_uploads:false});\n    assert(!JSON.stringify(h.json).includes(base));\n    assert.equal(modelCalls(),0);\n  };\n  await info([\"openai\"]);\n"
+      ]
+    ]
+  },
+  {
+    "name": "server-rs/src/generation.rs",
+    "before": "8116f7edfd759ab6d6b8ac7a1e39d5259d3262467f40d577bc47b078daa2dff0",
+    "after": "f95441dec0fa44f7e84ca9be34115d2bf85715088b8a333c781bcebc5497046f",
+    "changes": [
+      [
+        "    wire: &Transport,\n    offer: Option<crate::live_inputs::Suggestion>,\n    documents: Option<&crate::model_uploads::Prepared>,\n    selected_refs: Option<&refs::Selected>,\n) -> Result<Start> {\n    let target = if i.route.ends_with(\"/resume\") {\n        Some(crate::live_inputs::resume(c, i)?)\n    } else {\n        None\n    };\n    let sid = check_body(i, documents.is_some())?;\n    if let Some(offer) = offer {\n        if offer.sid != sid {\n            return Err(fail(409, \"建议所属会话错误\"));\n        }\n",
+        "    wire: &Transport,\n    offer: Option<crate::live_inputs::Suggestion>,\n    documents: Option<&crate::model_uploads::Prepared>,\n    selected_refs: Option<&refs::Selected>,\n    desktop: Option<&crate::model_uploads::desktop::Desktop>,\n) -> Result<Start> {\n    let target = if i.route.ends_with(\"/resume\") {\n        Some(crate::live_inputs::resume(c, i)?)\n    } else {\n        None\n    };\n    let sid = check_body(i, documents.is_some() || desktop.is_some())?;\n    if let Some(offer) = offer {\n        if offer.sid != sid {\n            return Err(fail(409, \"建议所属会话错误\"));\n        }\n"
+      ],
+      [
+        "    let budget = selected[\"context_window\"]\n        .as_u64()\n        .unwrap_or(64 * 1024)\n        .clamp(1, 256 * 1024) as usize;\n    let prompt = documents.map_or(text, |bundle| bundle.prompt.as_str());\n    let required = prompt.len() + selected_refs.map_or(0, refs::Selected::len);\n    if required > budget {\n        return Err(fail(413, \"消息超过本机模型上下文预算\"));\n    }\n    let draft = i.route == \"/api/turns\" && i.text(\"mode\")? == Some(\"plan\");\n",
+        "    let budget = selected[\"context_window\"]\n        .as_u64()\n        .unwrap_or(64 * 1024)\n        .clamp(1, 256 * 1024) as usize;\n    if let Some(refs) = selected_refs {\n        refs.verify(c, sid)?;\n    }\n    let ref_size = selected_refs.map_or(0, refs::Selected::len);\n    let once = match desktop {\n        Some(d)\n            if !i.body[\"attachments\"].is_null()\n                && !i.body[\"attachments\"].as_array().is_some_and(Vec::is_empty) =>\n        {\n            Some(d.consume(c, wire, (i, sid, mid), budget.saturating_sub(ref_size))?)\n        }\n        _ => None,\n    };\n    let prompt = once\n        .as_deref()\n        .unwrap_or_else(|| documents.map_or(text, |b| b.prompt.as_str()));\n    let required = prompt.len() + ref_size;\n    if required > budget {\n        return Err(fail(413, \"消息超过本机模型上下文预算\"));\n    }\n    let draft = i.route == \"/api/turns\" && i.text(\"mode\")? == Some(\"plan\");\n"
+      ],
+      [
+        "    } else {\n        history(c, sid, budget - required, target.map(|v| v.1))?\n    };\n    if let Some(refs) = selected_refs {\n        refs.verify(c, sid)?;\n        messages.push(refs.for_model());\n    }\n    messages.push(json!({\"role\":\"user\",\"content\":prompt}));\n    let mut request = json!({\"messages\":messages,\"model\":model,\"stream\":true,\"stream_options\":{\"include_usage\":true}});\n    if documents.is_none()\n        && format == Format::Chat\n        && i.route == \"/api/turns\"\n        && i.text(\"mode\")? == Some(\"agent\")\n        && std::env::var(\"CHATCODER_LOCAL_QUESTIONS\").as_deref() == Ok(\"1\")\n",
+        "    } else {\n        history(c, sid, budget - required, target.map(|v| v.1))?\n    };\n    if let Some(refs) = selected_refs {\n        messages.push(refs.for_model());\n    }\n    messages.push(json!({\"role\":\"user\",\"content\":prompt}));\n    let mut request = json!({\"messages\":messages,\"model\":model,\"stream\":true,\"stream_options\":{\"include_usage\":true}});\n    if documents.is_none()\n        && once.is_none()\n        && format == Format::Chat\n        && i.route == \"/api/turns\"\n        && i.text(\"mode\")? == Some(\"agent\")\n        && std::env::var(\"CHATCODER_LOCAL_QUESTIONS\").as_deref() == Ok(\"1\")\n"
+      ],
+      [
+        "        content[\"refs\"] = refs.content();\n    }\n    if let Some(bundle) = documents {\n        content[\"attachments\"] = bundle.metadata.clone();\n    }\n    let scheduled = if i.route == \"/internal/schedule\" {\n        let id = i\n            .number(\"scheduled_task_id\")?\n",
+        "        content[\"refs\"] = refs.content();\n    }\n    if let Some(bundle) = documents {\n        content[\"attachments\"] = bundle.metadata.clone();\n    } else if once.is_some() {\n        content[\"attachments\"] = i.body[\"attachments\"].clone();\n    }\n    let scheduled = if i.route == \"/internal/schedule\" {\n        let id = i\n            .number(\"scheduled_task_id\")?\n"
+      ],
+      [
+        "    }\n    let planned=(i.route==\"/internal/schedule\").then(||json!({\"task_id\":i.body[\"scheduled_task_id\"],\"name\":i.body[\"scheduled_task_name\"],\"next_run_at\":i.body[\"next_run_at\"]}));\n    let wire = app.engine.wire.clone();\n    // 文件校验和读取放在写事务之外，启动许可也限制并发读取。客户端无权指定内部提示。\n    let docs = if let Some(session) = sid {\n        crate::model_uploads::prepare(session, &i.body).await?\n    } else {\n        None\n    };\n",
+        "    }\n    let planned=(i.route==\"/internal/schedule\").then(||json!({\"task_id\":i.body[\"scheduled_task_id\"],\"name\":i.body[\"scheduled_task_name\"],\"next_run_at\":i.body[\"next_run_at\"]}));\n    let wire = app.engine.wire.clone();\n    // 文件校验和读取放在写事务之外，启动许可也限制并发读取。客户端无权指定内部提示。\n    let desktop = app.text_uploads.clone();\n    let docs = if app.isolated {\n        None\n    } else if let Some(session) = sid {\n        crate::model_uploads::prepare(session, &i.body).await?\n    } else {\n        None\n    };\n"
+      ],
+      [
+        "                &wire,\n                offer,\n                docs.as_ref(),\n                selected_refs.as_ref(),\n            )?;\n            Ok((work, docs))\n        })\n        .await?;\n",
+        "                &wire,\n                offer,\n                docs.as_ref(),\n                selected_refs.as_ref(),\n                desktop.as_ref(),\n            )?;\n            Ok((work, docs))\n        })\n        .await?;\n"
+      ]
+    ]
+  },
+  {
+    "name": "server-rs/src/main.rs",
+    "before": "ed89056dae016e15912d9835eb1076c719c42fb5be0df8ce67aff67fdea22e72",
+    "after": "0945f3205783372f458a50be9daf4a4856b93f9ff40881928b1ccc52b67b82cd",
+    "changes": [
+      [
+        "\n#[derive(Clone)]\nstruct App {\n    isolated: bool,\n    db: Db,\n    settings: config::Config,\n    extensions: extensions::Catalog,\n    engine: generation::Engine,\n",
+        "\n#[derive(Clone)]\nstruct App {\n    isolated: bool,\n    text_uploads: Option<model_uploads::desktop::Desktop>,\n    db: Db,\n    settings: config::Config,\n    extensions: extensions::Catalog,\n    engine: generation::Engine,\n"
+      ],
+      [
+        "        let mut health = json!({\"service\":\"chatcoder\",\"status\":\"ok\",\"version\":desktop_info::version(),\"engine\":\"rust\",\"pid\":std::process::id(),\"build_revision\":env::var(\"CHATCODER_BUILD_REVISION\").unwrap_or_else(|_|\"source\".into()),\"database\":{\"kind\":\"sqlite\",\"path\":db.path,\"wal\":db.wal,\"busy_timeout_ms\":1200,\"autoflush\":false},\"index_worker_mode\":\"native-process\",\"index_worker\":symbols::info()});\n        if app.isolated {\n            health[\"desktop_capabilities\"] = json!({\n                \"profile\":\"isolated\",\n                \"model_protocols\":app.engine.wire.protocols(),\n                \"git\":matches!(desktop_git::current(),Some(Ok(_)))\n            });\n        }\n",
+        "        let mut health = json!({\"service\":\"chatcoder\",\"status\":\"ok\",\"version\":desktop_info::version(),\"engine\":\"rust\",\"pid\":std::process::id(),\"build_revision\":env::var(\"CHATCODER_BUILD_REVISION\").unwrap_or_else(|_|\"source\".into()),\"database\":{\"kind\":\"sqlite\",\"path\":db.path,\"wal\":db.wal,\"busy_timeout_ms\":1200,\"autoflush\":false},\"index_worker_mode\":\"native-process\",\"index_worker\":symbols::info()});\n        if app.isolated {\n            health[\"desktop_capabilities\"] = json!({\n                \"profile\":\"isolated\",\n                \"text_uploads\":app.text_uploads.is_some(),\n                \"model_protocols\":app.engine.wire.protocols(),\n                \"git\":matches!(desktop_git::current(),Some(Ok(_)))\n            });\n        }\n"
+      ],
+      [
+        "    let settings = config::Config::new(&file, writable);\n    let db = Db::start(file, create, writable, index)?;\n    profile.seal(&db.path, create)?;\n    let guard = profile.guard(bind.local_addr()?.port());\n    let state = App {\n        isolated: guard.is_some(),\n        settings,\n        db,\n        engine: generation::Engine::init()?,\n        rooms: Default::default(),\n        workflow: Default::default(),\n        approvals: Default::default(),\n        fetches: Default::default(),\n",
+        "    let settings = config::Config::new(&file, writable);\n    let db = Db::start(file, create, writable, index)?;\n    profile.seal(&db.path, create)?;\n    let guard = profile.guard(bind.local_addr()?.port());\n    let engine = generation::Engine::init()?;\n    let text_uploads = model_uploads::desktop::Desktop::open(guard.is_some(), &engine.wire);\n    let state = App {\n        isolated: guard.is_some(),\n        text_uploads,\n        settings,\n        db,\n        engine,\n        rooms: Default::default(),\n        workflow: Default::default(),\n        approvals: Default::default(),\n        fetches: Default::default(),\n"
+      ]
+    ]
+  },
+  {
+    "name": "server-rs/src/messages.rs",
+    "before": "d9dfbbabd7ef505a80677d3c6147c3b052ea20d0d74c1ea34ae5fd79017d2d87",
+    "after": "37f678c887c6018b7978ea0616d70a1b58db3cb02a34b5a2a7ec1940a8b33212",
+    "changes": [
+      [
+        "mod batch;\npub(crate) use batch::full;\n\nfn uploads_root() -> Option<std::path::PathBuf> {\n    std::env::var_os(\"UPLOADS_DIR\")\n        .map(std::path::PathBuf::from)\n        .or_else(|| std::env::current_dir().ok().map(|p| p.join(\"uploads\")))\n}\n",
+        "mod batch;\npub(crate) use batch::full;\n\nfn uploads_root() -> Option<std::path::PathBuf> {\n    // 受限桌面只返回上传时的相对元数据，不在历史记录中推算本机路径。\n    if std::env::var_os(\"CHATCODER_DESKTOP_PROFILE\").is_some() {\n        return None;\n    }\n    std::env::var_os(\"UPLOADS_DIR\")\n        .map(std::path::PathBuf::from)\n        .or_else(|| std::env::current_dir().ok().map(|p| p.join(\"uploads\")))\n}\n"
+      ]
+    ]
+  },
+  {
+    "name": "server-rs/src/model_uploads.rs",
+    "before": "5d5a42cd1c508eca15ba6a3dedb6e6aad6663029ff5be663d0af59a8d9bb92c1",
+    "after": "854ca3a24675145a50947558bd7522034d288cfd885a895172f0c41819771cb5",
+    "changes": [
+      [
+        "    path::{Path, PathBuf},\n    sync::Mutex,\n    time::{Duration, Instant},\n};\nconst FILE_BYTES: usize = 64 * 1024;\nconst TOTAL: usize = 128 * 1024;\nconst MAX_DOCS: usize = 4;\nconst CACHE: usize = 256;\nconst TTL: Duration = Duration::from_secs(900);\n",
+        "    path::{Path, PathBuf},\n    sync::Mutex,\n    time::{Duration, Instant},\n};\n#[path = \"desktop_documents.rs\"]\npub(crate) mod desktop;\npub(crate) const FILE_BYTES: usize = 64 * 1024;\nconst TOTAL: usize = 128 * 1024;\nconst MAX_DOCS: usize = 4;\nconst CACHE: usize = 256;\nconst TTL: Duration = Duration::from_secs(900);\n"
+      ],
+      [
+        "fn disabled() -> Fault {\n    fail(409, \"当前本机模型不接收此类附件或引用\")\n}\nfn root() -> Option<PathBuf> {\n    let configured = PathBuf::from(env::var_os(\"CHATCODER_LOCAL_TEXT_UPLOAD_ROOT\")?);\n    if !configured.is_absolute()\n        || configured.file_name().is_none()\n        || configured != env::var_os(\"UPLOADS_DIR\")?\n",
+        "fn disabled() -> Fault {\n    fail(409, \"当前本机模型不接收此类附件或引用\")\n}\nfn root() -> Option<PathBuf> {\n    // 专属桌面绝不借用旧 CLI 按文件读取的票据。\n    if env::var_os(\"CHATCODER_DESKTOP_PROFILE\").is_some() {\n        return None;\n    }\n    let configured = PathBuf::from(env::var_os(\"CHATCODER_LOCAL_TEXT_UPLOAD_ROOT\")?);\n    if !configured.is_absolute()\n        || configured.file_name().is_none()\n        || configured != env::var_os(\"UPLOADS_DIR\")?\n"
+      ]
+    ]
+  },
+  {
+    "name": "server-rs/src/preview.rs",
+    "before": "4f5534c4f298496932075e1b203169020fda97e6fb9e86cfce1426aa419ab949",
+    "after": "1eb91949668818ca0edec029d539cffb1c73982416688c038f3e18a68b76d1d3",
+    "changes": [
+      [
+        "    if i.route == \"/api/upload\" {\n        if !app.db.writable() {\n            return Err(fail(403, \"当前数据库为只读\"));\n        }\n        let (name, bytes) = tokio::time::timeout(\n            std::time::Duration::from_secs(45),\n            crate::transfers::receive(req),\n        )\n        .await\n        .map_err(|_| fail(408, \"上传超时\"))??;\n        let saved = tokio::task::spawn_blocking(move || {\n            let _slot = slot;\n            crate::transfers::save(uploads, name, bytes)\n        })\n        .await\n        .map_err(|_| fail(500, \"上传任务中断\"))??;\n        return Ok(axum::Json(saved).into_response());\n",
+        "    if i.route == \"/api/upload\" {\n        if !app.db.writable() {\n            return Err(fail(403, \"当前数据库为只读\"));\n        }\n        let binding = crate::model_uploads::desktop::Desktop::authorize(app, &i, &uploads).await?;\n        let (name, bytes) = tokio::time::timeout(\n            std::time::Duration::from_secs(45),\n            crate::transfers::receive(req, binding.is_some()),\n        )\n        .await\n        .map_err(|_| fail(408, \"上传超时\"))??;\n        let saved = tokio::task::spawn_blocking(move || {\n            let _slot = slot;\n            if let Some((owner, bound)) = binding {\n                owner.save(bound, name, bytes)\n            } else {\n                crate::transfers::save(uploads, name, bytes)\n            }\n        })\n        .await\n        .map_err(|_| fail(500, \"上传任务中断\"))??;\n        return Ok(axum::Json(saved).into_response());\n"
+      ]
+    ]
+  },
+  {
+    "name": "server-rs/src/transfers.rs",
+    "before": "95716829f5b4cf1425a847e2fd788e9b7b7cc9b4e5b187f393bcc4e56e0aa63b",
+    "after": "293abff667a30b9f51790f0bd47d7a86ac368536174d828651a068aa1f72330a",
+    "changes": [
+      [
+        "        | \"dart\" | \"lock\" | \"gitignore\" | \"env\" => \"text\",\n        _ => \"file\",\n    }\n}\npub async fn receive(req: Request) -> Result<(String, Vec<u8>)> {\n    let mut multipart = Multipart::from_request(req, &())\n        .await\n        .map_err(|_| fail(400, \"附件格式不正确\"))?;\n    let invalid = |err: axum::extract::multipart::MultipartError| {\n",
+        "        | \"dart\" | \"lock\" | \"gitignore\" | \"env\" => \"text\",\n        _ => \"file\",\n    }\n}\npub async fn receive(req: Request, text: bool) -> Result<(String, Vec<u8>)> {\n    let mut multipart = Multipart::from_request(req, &())\n        .await\n        .map_err(|_| fail(400, \"附件格式不正确\"))?;\n    let invalid = |err: axum::extract::multipart::MultipartError| {\n"
+      ],
+      [
+        "            return Err(fail(400, \"非法文件名\"));\n        }\n        let mut bytes = vec![];\n        while let Some(chunk) = file.chunk().await.map_err(invalid)? {\n            if chunk.len() + bytes.len() > LIMIT {\n                return Err(fail(413, \"文件过大: 10240KB, 超过 10MB 限制\"));\n            }\n            bytes.extend_from_slice(&chunk)\n",
+        "            return Err(fail(400, \"非法文件名\"));\n        }\n        let mut bytes = vec![];\n        while let Some(chunk) = file.chunk().await.map_err(invalid)? {\n            if text && chunk.len() + bytes.len() > crate::model_uploads::FILE_BYTES {\n                return Err(fail(413, \"本机文本附件每个最多 64 KiB\"));\n            }\n            if chunk.len() + bytes.len() > LIMIT {\n                return Err(fail(413, \"文件过大: 10240KB, 超过 10MB 限制\"));\n            }\n            bytes.extend_from_slice(&chunk)\n"
+      ],
+      [
+        "    Err(crate::input::invalid(\"body\", \"file\", \"missing\", V::Null))\n}\npub fn save(root: PathBuf, name: String, bytes: Vec<u8>) -> Result {\n    let bad = || fail(500, \"无法写入上传目录\");\n    fs::create_dir_all(&root).map_err(|_| bad())?;\n    let mut key = [0u8; 8];\n    SystemRandom::new().fill(&mut key).map_err(|_| bad())?;\n    let id = format!(\"{:016x}\", u64::from_be_bytes(key));\n    let dir = root.canonicalize().map_err(|_| bad())?.join(&id);\n    fs::create_dir(&dir).map_err(|_| bad())?;\n    let target = dir.join(&name);\n    let Ok(mut file) = fs::File::create_new(&target) else {\n        let _ = fs::remove_dir(&dir);\n        return Err(bad());\n",
+        "    Err(crate::input::invalid(\"body\", \"file\", \"missing\", V::Null))\n}\npub fn save(root: PathBuf, name: String, bytes: Vec<u8>) -> Result {\n    let bad = || fail(500, \"无法写入上传目录\");\n    let synthetic = std::env::var_os(\"CHATCODER_DESKTOP_PROFILE\").is_some();\n    if synthetic {\n        if !crate::desktop_profile::ordinary(&root) || !root.is_dir() {\n            return Err(bad());\n        }\n    } else {\n        fs::create_dir_all(&root).map_err(|_| bad())?;\n    }\n    let mut key = [0u8; 8];\n    SystemRandom::new().fill(&mut key).map_err(|_| bad())?;\n    let id = format!(\"{:016x}\", u64::from_be_bytes(key));\n    let parent = root.canonicalize().map_err(|_| bad())?;\n    if synthetic {\n        #[cfg(windows)]\n        let expected = PathBuf::from(format!(r\"\\\\?\\{}\", root.display()));\n        #[cfg(not(windows))]\n        let expected = root.clone();\n        if !crate::desktop_profile::ordinary(&root) || parent != expected {\n            return Err(bad());\n        }\n    }\n    let dir = parent.join(&id);\n    fs::create_dir(&dir).map_err(|_| bad())?;\n    if synthetic\n        && (!crate::desktop_profile::ordinary(&root.join(&id))\n            || root.join(&id).canonicalize().ok().as_ref() != Some(&dir))\n    {\n        return Err(bad());\n    }\n    let target = dir.join(&name);\n    let Ok(mut file) = fs::File::create_new(&target) else {\n        let _ = fs::remove_dir(&dir);\n        return Err(bad());\n"
+      ]
+    ]
+  }
+]

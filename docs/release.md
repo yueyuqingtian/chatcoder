@@ -8,7 +8,7 @@
         │
         ▼
 GitHub Actions（.github/workflows/release.yml，windows-latest）
-  build-release.ps1 -CI：内置 Chromium / 桌面操控内核 → 前端（含设计规范守卫）→ PyInstaller 后端
+  build-release.ps1 -CI：桌面操控内核 / ripgrep / 厂商运行时 → 纯 Vue 前端审计 → Rust release --locked
                        → 更新说明（CHANGELOG 当前版本区块）→ electron-builder → 安装包自检
   发布：先建草稿、上传三件套（安装包 / blockmap / latest.yml），再公开
         │
@@ -23,7 +23,7 @@ GitHub Actions（.github/workflows/release.yml，windows-latest）
 
 ## 发一个新版本
 
-1. 把 `package.json` 的 `version` 改成新版本号，`CHANGELOG.md` 写好对应的 `## v<版本>` 区块（规范见 CLAUDE.md 第 3 节），提交并推送。
+1. 把 `package.json` 的 `version` 改成新版本号，`CHANGELOG.md` 写好对应的 `## v<版本>` 区块（规范见 AGENTS.md 第 3 节），提交并推送。
 2. 打 tag 并推送：
 
    ```bash
@@ -43,11 +43,9 @@ Actions →「发布安装包」→ Run workflow：
 - 填已有的 tag：按该 tag 重新打包，并覆盖同名 Release 的资产与说明；
 - 不填 tag：只打包当前分支，三件套作为本次运行的 Artifacts 保留 7 天，不发布。
 
-## 仓库 Secret（可选）
+## 凭据与发布配置
 
-| 名称 | 作用 |
-|---|---|
-| `SERVER_ENV` | 后端默认配置（本地 `server/.env` 的全文），打包时写入安装包的 `resources/server/chatcoder-server/.env`。不配置时安装包不带默认模型，用户在设置里添加自己的模型即可。注意：Release 是公开下载的，写进去的内容所有人都能拿到。 |
+新版安装包不携带模型账号、真实数据库、旧 Python 后端或 `.env`；模型凭据由使用者在本地配置。旧版的 SERVER_ENV 打包参数不再适用，不要将密钥作为公共安装包的默认配置。
 
 ## 自建更新源（一次性安装）
 
@@ -86,8 +84,11 @@ powershell -ExecutionPolicy Bypass -File build-release.ps1            # 只打�
 powershell -ExecutionPolicy Bypass -File build-release.ps1 -Publish   # 打包并发布（需 gh auth login）
 ```
 
-产物目录取 `package.json` 的 `build.directories.output`。后端打包依赖锁定在 `server/requirements-build.txt`，
-本地升级 Python 依赖后需要按文件头的说明重新生成，CI 才会用上同样的版本。
+产物目录取 `package.json` 的 `build.directories.output`。本地构建依赖与 CI 一致：根目录、`client/`、`frontend/` 分别 npm ci，Rust 依赖由 `server-rs/Cargo.lock` 锁定。
+
+`npm run dist` 与 `npm run build:all` 调用同一正式打包脚本；`npm run dist:dir` 仅生成 `<版本产物目录>-dir/win-unpacked`，不生成或发布安装器和更新文件，且运行时仍使用正式版身份。
+
+直接运行根目录 electron-builder 或旧 `tools/run-desktop-builder.cjs` 已被禁止。老版 React+Python 仅作对照，不能产出与正式版同名的安装器。
 
 ## 发布前的自动检查
 
@@ -95,6 +96,6 @@ powershell -ExecutionPolicy Bypass -File build-release.ps1 -Publish   # 打包�
 |---|---|---|
 | tag 与版本号一致、CHANGELOG 有本版本区块 | 工作流第一步 | 发错版本、没有更新说明 |
 | 设计规范守卫（`npm run lint:design`） | 前端构建 | 新增非令牌圆角、字面量过渡时长、左侧装饰色条、原生 title |
-| 内置 Chromium / 桌面操控内核 / 后端产物齐全 | build-release.ps1 | 浏览器工具、电脑操控在用户端不可用 |
-| 安装包自检（`tools/verify-package.cjs`） | electron-builder 之后 | 主进程模块漏打包（启动即报 Cannot find module）、资源缺失 |
+| Vue 审计、Rust 正式产物、桌面操控内核和厂商运行时齐全 | build-release.ps1 | 混入旧运行时、桌面能力或供应商运行时缺失 |
+| 正式版自检（`tools/verify-package.cjs --release`） | electron-builder 之后 | 错误主入口/版本/发布身份、Rust 指纹不匹配、旧 Python 残留、模块/资源缺失 |
 | latest.yml 版本号与更新说明 | electron-builder 之后 | 客户端检查不到新版本、看不到「更新了什么」 |
