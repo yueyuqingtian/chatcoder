@@ -54,6 +54,21 @@ const values = ref<Entry[]>([]);
 const step = ref(0);
 const card = ref<HTMLElement>();
 const body = ref<HTMLElement>();
+const titleEl = ref<HTMLElement>();
+const titleTip = ref<{ setShow: (v: boolean) => void }>();
+const titleTipOpen = ref(false);
+const titleTipStyle = { maxWidth: "min(640px, calc(100vw - 32px))", maxHeight: "min(45vh, 360px)" };
+const titleTipContentStyle = { whiteSpace: "pre-wrap" as const, overflowWrap: "anywhere" as const, lineHeight: "1.55" };
+// plan-qtip-1229：仅在问题标题被两行省略时弹出完整内容；已打开态不禁用，避免窗口变宽后 mouseleave 被拦截导致浮层残留。
+const isTitleTruncated = () => {
+  const el = titleEl.value;
+  return !!el && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+};
+const isTitleTipDisabled = () => !titleTipOpen.value && !isTitleTruncated();
+function closeTitleTip() {
+  titleTipOpen.value = false;
+  titleTip.value?.setShow(false);
+}
 const fileInput = ref<HTMLInputElement>();
 const fileState = ref(emptyFiles());
 const stepFiles = computed(() => fileState.value.groups);
@@ -66,6 +81,7 @@ watch([step,()=>current.value.id,explainOpen],()=>{
 },{flush:"post"});
 let timer: number | undefined;
 const at = computed(() => items.value[step.value]);
+watch([step, () => current.value.id, () => at.value?.label], closeTitleTip);
 const currentFiles = computed(() => stepFiles.value[step.value] ?? []);
 const hasAnswer = computed(() => !!(values.value[step.value]?.choices.length || values.value[step.value]?.text.trim() || currentFiles.value.length));
 async function addFiles(files: File[]) {
@@ -289,6 +305,11 @@ function onAllowMenu(key: string) {
   }
 }
 function onKeydown(e: KeyboardEvent) {
+  if (e.key === "Escape" && titleTipOpen.value && !e.defaultPrevented && !e.isComposing) {
+    e.preventDefault();
+    closeTitleTip();
+    return;
+  }
   const target=e.target as HTMLElement|null;
   if(!question.value||waiting.value||!at.value||e.defaultPrevented||e.isComposing||e.repeat||e.ctrlKey||e.metaKey||e.altKey) return;
   if(!card.value?.isConnected||!card.value.getClientRects().length||current.value.sessionId!==props.model.sessionId)return;
@@ -351,7 +372,21 @@ onBeforeUnmount(() => {
           <div class="question-wizard-header">
             <div class="question-wizard-title-group">
               <span class="question-wizard-tag">{{fromSubagent||'提问'}}</span>
-              <span class="question-wizard-title-text">{{at.label}}</span>
+              <NTooltip
+                ref="titleTip"
+                placement="top-start"
+                :delay="250"
+                scrollable
+                :get-disabled="isTitleTipDisabled"
+                :style="titleTipStyle"
+                :content-style="titleTipContentStyle"
+                @update:show="v => { titleTipOpen = v; }"
+              >
+                <template #trigger>
+                  <span ref="titleEl" class="question-wizard-title-text">{{at.label}}</span>
+                </template>
+                {{at.label}}
+              </NTooltip>
             </div>
             <div class="question-wizard-pager">
               <span v-if="at.options.length" class="question-wizard-mode" :class="{'is-multiple':at.multiple}">{{at.multiple?'多选':'单选'}}</span>
